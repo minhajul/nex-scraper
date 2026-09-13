@@ -88,10 +88,10 @@ curl -s -o /dev/null "http://127.0.0.1:${S3_PORT}/" || die "fake S3 did not star
 log "Starting worker + API entrypoints"
 FIRECRAWL_API_URL="http://127.0.0.1:${FIRECRAWL_PORT}" FIRECRAWL_API_KEY=fc-nex-local \
   S3_ENDPOINT="http://127.0.0.1:${S3_PORT}" S3_ACCESS_KEY_ID=S3RVER S3_SECRET_ACCESS_KEY=S3RVER \
-  S3_BUCKET_NAME=nex-e2e DATABASE_URL="$DB_URL" \
+  S3_BUCKET_NAME=nex-e2e DATABASE_URL="$DB_URL" API_KEY=e2e-test-key \
   node "$API_DIR/dist/worker.js" > "$LOG_DIR/worker.log" 2>&1 &
 PIDS+=($!)
-PORT="$API_PORT" DATABASE_URL="$DB_URL" \
+PORT="$API_PORT" DATABASE_URL="$DB_URL" API_KEY=e2e-test-key \
   node "$API_DIR/dist/main.js" > "$LOG_DIR/api.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 40); do
@@ -114,18 +114,20 @@ log "Failure path: stopping fake S3 — the job must fail with a persisted error
 kill "$S3_PID" >/dev/null 2>&1 || true
 sleep 1
 FAIL_ID=$(curl -s -X POST "http://127.0.0.1:${API_PORT}/api/scrape" \
-  -H 'content-type: application/json' \
+  -H 'content-type: application/json' -H 'authorization: Bearer e2e-test-key' \
   -d '{"url":"https://example.com/failure-path"}' \
   | node -pe "JSON.parse(require('fs').readFileSync(0, 'utf8')).id")
 STATUS=""
 for _ in $(seq 1 30); do
   STATUS=$(curl -s "http://127.0.0.1:${API_PORT}/api/scrape/${FAIL_ID}" \
+    -H 'authorization: Bearer e2e-test-key' \
     | node -pe "JSON.parse(require('fs').readFileSync(0, 'utf8')).status" 2>/dev/null || echo "")
   [ "$STATUS" = "failed" ] && break
   sleep 1
 done
 [ "$STATUS" = "failed" ] || die "job did not fail during storage outage (last status: '$STATUS')"
 ERROR_TEXT=$(curl -s "http://127.0.0.1:${API_PORT}/api/scrape/${FAIL_ID}" \
+  -H 'authorization: Bearer e2e-test-key' \
   | node -pe "JSON.parse(require('fs').readFileSync(0, 'utf8')).error" 2>/dev/null || echo "")
 case "$ERROR_TEXT" in
   *"Object storage upload failed"*) info "job failed with persisted error: $ERROR_TEXT" ;;

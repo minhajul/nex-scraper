@@ -9,6 +9,7 @@ NAMESPACE ?= nex-scraper
 APP_DIR   := apps/api
 IMAGE     ?= nex-scraper-api
 TAG       ?= 0.1.0
+API_KEY ?= CHANGE_ME_API_KEY
 FIRECRAWL_RELEASE ?= firecrawl
 CHART_DIR ?= .firecrawl-chart/examples/kubernetes/firecrawl-helm
 
@@ -80,8 +81,8 @@ port-forward-firecrawl: ## Forward localhost:3002 -> firecrawl-api:3002
 psql: ## Open a psql shell inside the Postgres pod
 	kubectl -n $(NAMESPACE) exec -it deployment/postgres -- psql -U postgres -d nex_scraper
 
-scrape: ## POST to /api/scrape (API on :3000) — e.g. make scrape URL=https://example.com
+scrape: ## POST to /api/scrape (API on :3000) — e.g. make scrape URL=https://example.com API_KEY=my-key
 ifndef URL
 	$(error URL is required, e.g. make scrape URL=https://example.com)
 endif
-	@curl -s -X POST "http://localhost:3000/api/scrape" -H 'content-type: application/json' -d "{\"url\":\"$(URL)\"}" -w '\n'
+	@curl -s -X POST "http://localhost:3000/api/scrape" -H 'content-type: application/json' -H "authorization: Bearer $(API_KEY)" -d "{\"url\":\"$(URL)\"}" -w '\n'

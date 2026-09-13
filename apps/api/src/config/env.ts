@@ -44,6 +44,7 @@ export interface ApiEnv {
   NODE_ENV: string;
   PORT: number;
   DATABASE_URL: string;
+  API_KEY: string;
 }
 
 /** Validates the API process environment; feeds Nest's ConfigModule. */
@@ -58,6 +59,7 @@ export function validateApiEnv(config: Record<string, unknown>): Record<string, 
     NODE_ENV: (config.NODE_ENV as string) ?? 'development',
     PORT: port,
     DATABASE_URL: requirePostgresUrl(config, 'DATABASE_URL'),
+    API_KEY: requireString(config, 'API_KEY'),
   };
   return { ...config, ...env };
 }

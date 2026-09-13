@@ -67,6 +67,7 @@ Everything runs in the `nex-scraper` namespace. R2 is fully managed by Cloudflar
 
 - `k8s/postgres.yaml` → `POSTGRES_PASSWORD`
 - `k8s/r2-secret.yaml` → `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME`
+- `k8s/nestjs.yaml` → `API_KEY` (the secret clients must send to the API)
 
 **2. Point the manifests at your built image** (placeholder: `ghcr.io/your-org/nex-scraper-api:latest` — both the API and worker Deployments use it):
 
@@ -101,6 +102,7 @@ Creates a scrape job and returns **immediately** — no long-held connection, no
 
 ```bash
 curl -X POST http://localhost:3000/api/scrape \
+  -H 'authorization: Bearer <API_KEY>' \
   -H 'content-type: application/json' \
   -d '{"url": "https://example.com/article"}'
 ```
@@ -116,7 +118,7 @@ Response `202`:
 }
 ```
 
-`400` for an invalid URL; `502` when the job cannot be enqueued.
+`400` for an invalid or non-public URL (see SSRF guard below); `401` when the API key is missing or wrong; `502` when the job cannot be enqueued.
 
 ### `GET /api/scrape/:id`
 
@@ -188,6 +190,7 @@ Tip: keep `FIRECRAWL_API_URL=http://localhost:3002` in the worker `.env` (the de
 |---|---|
 | `PORT` | HTTP port (default `3000`) |
 | `DATABASE_URL` | Postgres DSN — holds the `jobs` table and the pg-boss queue; composed from the `postgres-credentials` Secret |
+| `API_KEY` | Shared secret for the scrape endpoints (from the `api-auth` Secret) |
 
 **Worker entrypoint (`worker.ts`)** — same image as the API; injected by `k8s/worker.yaml`:
 
@@ -201,6 +204,14 @@ Tip: keep `FIRECRAWL_API_URL=http://localhost:3002` in the worker `.env` (the de
 | `S3_BUCKET_NAME` | Bucket for raw markdown | `nex-scraper-raw` |
 
 Both apps fail fast at boot when a required variable is missing or malformed.
+
+## Security
+
+- **API key authentication** — the scrape endpoints require `Authorization: Bearer <API_KEY>` (or `X-API-Key`), compared timing-safely against the `api-auth` Secret. Health endpoints stay unauthenticated for k8s probes.
+- **SSRF guard** — scrape URLs are validated beyond syntax: loopback/private/link-local/reserved IP literals (IPv4 + IPv6) and internal hostnames (`.local`, `.internal`, `.home.arpa`, `localhost`) are rejected, and the hostname is DNS-resolved at enqueue time so every resolved address must be public. Known limitation: DNS rebinding (public now, private at fetch time) needs egress policy on the Firecrawl workload to fully mitigate.
+- **Dependency posture** — `npm audit` clean (the Express/multer chain carried 4 unfixed high advisories; the API runs the Fastify adapter instead since it never accepts file uploads).
+- **Containers** — both entrypoints run as the non-root `node` user from a minimal alpine image; no secrets are baked into images (`.env` is dockerignored).
+- Remaining gaps, accepted for this stage: no rate limiting on the API, no NetworkPolicies, and the committed credentials are placeholders that must be rotated before any real deployment.
 
 ## Tear down
 

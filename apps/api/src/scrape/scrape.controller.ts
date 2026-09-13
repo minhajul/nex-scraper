@@ -8,12 +8,17 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  UseGuards,
 } from '@nestjs/common';
+import { ApiKeyGuard } from '../auth/api-key.guard';
 import { ScrapeRequestDto } from './dto/scrape-request.dto';
 import { ScrapeAcceptedResponse, ScrapeJobResponse, toJobResponse } from './dto/scrape-job.dto';
 import { JobsService } from './jobs.service';
 
+// Health endpoints stay outside this guard: Kubernetes probes cannot
+// authenticate, and /health is deliberately dependency-free.
 @Controller('api')
+@UseGuards(ApiKeyGuard)
 export class ScrapeController {
   constructor(private readonly jobs: JobsService) {}
 

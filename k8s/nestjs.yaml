@@ -7,6 +7,22 @@
 #   In-cluster DNS : nestjs-api.nex-scraper.svc.cluster.local:3000
 #   Talks to       : postgres.nex-scraper.svc.cluster.local:5432 (jobs table + queue)
 # =============================================================================
+# =============================================================================
+# API key used by the ApiKeyGuard — callers send it as
+# `Authorization: Bearer <key>` (or X-API-Key). Replace the placeholder
+# (echo -n '<key>' | base64) and share it with every client.
+# =============================================================================
+apiVersion: v1
+kind: Secret
+metadata:
+  name: api-auth
+  namespace: nex-scraper
+  labels:
+    app.kubernetes.io/part-of: nex-scraper
+type: Opaque
+data:
+  API_KEY: Q0hBTkdFX01FX0FQSV9LRVk=
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -50,6 +66,11 @@ spec:
             - name: http
               containerPort: 3000
           env:
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: api-auth
+                  key: API_KEY
             # Postgres credentials from the DB secret; DATABASE_URL is composed
             # from them below so the password never appears in plain YAML.
             - name: POSTGRES_USER
