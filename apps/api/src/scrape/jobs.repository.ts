@@ -1,0 +1,97 @@
+import { Pool } from 'pg';
+
+/**
+ * Domain row for a scrape job — the durable, queryable record of one scrape.
+ * pg-boss only handles queue delivery; this table is the source of truth
+ * for status and (later) metadata / vector embeddings.
+ */
+export type ScrapeJobStatus = 'queued' | 'running' | 'completed' | 'failed';
+
+export interface ScrapeJobRow {
+  id: string;
+  url: string;
+  status: ScrapeJobStatus;
+  r2Bucket: string | null;
+  r2Key: string | null;
+  title: string | null;
+  sizeBytes: number | null;
+  error: string | null;
+  attempts: number;
+  createdAt: Date;
+  updatedAt: Date;
+  finishedAt: Date | null;
+}
+
+/**
+ * Idempotent bootstrap — both the API and the worker run this on startup,
+ * so no separate migration step is needed. Replace with real migrations
+ * (node-pg-migrate / Prisma) once the schema grows beyond this.
+ */
+export const JOBS_TABLE_DDL = `
+  CREATE TABLE IF NOT EXISTS jobs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    url TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued',
+    r2_bucket TEXT,
+    r2_key TEXT,
+    title TEXT,
+    size_bytes INTEGER,
+    error TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at TIMESTAMPTZ
+  );
+  CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs (status);
+  CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs (created_at DESC);
+`;
+
+export async function ensureSchema(pool: Pool): Promise<void> {
+  await pool.query(JOBS_TABLE_DDL);
+}
+
+const COLUMNS =
+  'id, url, status, r2_bucket, r2_key, title, size_bytes, error, attempts, created_at, updated_at, finished_at';
+
+function mapRow(row: Record<string, unknown>): ScrapeJobRow {
+  return {
+    id: row.id as string,
+    url: row.url as string,
+    status: row.status as ScrapeJobStatus,
+    r2Bucket: (row.r2_bucket as string | null) ?? null,
+    r2Key: (row.r2_key as string | null) ?? null,
+    title: (row.title as string | null) ?? null,
+    sizeBytes: (row.size_bytes as number | null) ?? null,
+    error: (row.error as string | null) ?? null,
+    attempts: row.attempts as number,
+    createdAt: row.created_at as Date,
+    updatedAt: row.updated_at as Date,
+    finishedAt: (row.finished_at as Date | null) ?? null,
+  };
+}
+
+export class JobsRepository {
+  constructor(private readonly pool: Pool) {}
+
+  async createJob(url: string): Promise<ScrapeJobRow> {
+    const result = await this.pool.query(
+      `INSERT INTO jobs (url) VALUES ($1) RETURNING ${COLUMNS}`,
+      [url],
+    );
+    return mapRow(result.rows[0]);
+  }
+
+  async getJobById(id: string): Promise<ScrapeJobRow | null> {
+    const result = await this.pool.query(`SELECT ${COLUMNS} FROM jobs WHERE id = $1`, [id]);
+    return result.rows[0] ? mapRow(result.rows[0]) : null;
+  }
+
+  async markFailed(id: string, error: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE jobs
+       SET status = 'failed', error = $2, finished_at = now(), updated_at = now()
+       WHERE id = $1`,
+      [id, error],
+    );
+  }
+}
