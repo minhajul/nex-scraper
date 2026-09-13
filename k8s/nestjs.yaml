@@ -41,9 +41,10 @@ spec:
     spec:
       containers:
         - name: nestjs-api
-          # TODO: replace with your built image, e.g. ghcr.io/<org>/nex-scraper-api:1.0.0
+          # TODO: replace <org>; bump the tag with every release — immutable
+          # tags keep imagePullPolicy: IfNotPresent honest.
           # Local clusters:  kind load docker-image <img>   |   minikube image load <img>
-          image: ghcr.io/your-org/nex-scraper-api:latest
+          image: ghcr.io/your-org/nex-scraper-api:0.1.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -69,12 +70,15 @@ spec:
             - name: DATABASE_URL
               value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.nex-scraper.svc.cluster.local:5432/$(POSTGRES_DB)"
           readinessProbe:
+            # Checks Postgres reachability — pod leaves the Service endpoints
+            # (traffic stops) while the DB is down, instead of serving 502s.
             httpGet:
-              path: /health
+              path: /health/ready
               port: http
             initialDelaySeconds: 3
             periodSeconds: 10
           livenessProbe:
+            # Process-alive only: a DB outage must not cause restart loops.
             httpGet:
               path: /health
               port: http

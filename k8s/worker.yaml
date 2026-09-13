@@ -47,11 +47,14 @@ spec:
         app.kubernetes.io/component: worker
         app.kubernetes.io/part-of: nex-scraper
     spec:
+      # A scrape can legitimately run up to 90s; let the graceful drain
+      # (boss.stop + in-flight upload) finish before SIGKILL, so jobs are
+      # not orphaned in 'running' state on every deploy.
+      terminationGracePeriodSeconds: 120
       containers:
         - name: worker
-          # Same image as the API — see k8s/nestjs.yaml
-          # TODO: replace with your built image, e.g. ghcr.io/<org>/nex-scraper-api:1.0.0
-          image: ghcr.io/your-org/nex-scraper-api:latest
+          # Same image (and tag) as the API — see k8s/nestjs.yaml
+          image: ghcr.io/your-org/nex-scraper-api:0.1.0
           imagePullPolicy: IfNotPresent
           command: ["node", "dist/worker.js"]
           envFrom:
