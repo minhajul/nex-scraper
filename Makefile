@@ -9,13 +9,15 @@ NAMESPACE ?= nex-scraper
 APP_DIR   := apps/api
 IMAGE     ?= nex-scraper-api
 TAG       ?= 0.1.0
+WORKER_DIR   := apps/worker
+WORKER_IMAGE ?= nex-scraper-worker
 FIRECRAWL_RELEASE ?= firecrawl
 CHART_DIR ?= .firecrawl-chart/examples/kubernetes/firecrawl-helm
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev build start clean image deploy upgrade-firecrawl \
-        status logs logs-firecrawl restart port-forward-api \
-        port-forward-firecrawl psql scrape
+.PHONY: help install dev build start clean build-worker dev-worker image \
+        image-worker deploy upgrade-firecrawl status restart logs logs-worker \
+        logs-firecrawl port-forward-api port-forward-firecrawl psql scrape
 
 help: ## List available commands with descriptions
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-24s\033[0m %s\n", $$1, $$2}'
@@ -36,9 +38,18 @@ start: ## Run the compiled app
 clean: ## Remove the build output
 	rm -rf $(APP_DIR)/dist
 
+build-worker: ## Compile the worker (tsc -> apps/worker/dist)
+	cd $(WORKER_DIR) && npm run build
+
+dev-worker: ## Run the worker in watch mode (needs apps/worker/.env)
+	cd $(WORKER_DIR) && npm run start:dev
+
 # --- Container ---------------------------------------------------------------
-image: ## Build the Docker image (override with IMAGE=... TAG=...)
+image: ## Build the API image (override with IMAGE=... TAG=...)
 	docker build -t $(IMAGE):$(TAG) $(APP_DIR)
+
+image-worker: ## Build the worker image (override with TAG=...)
+	docker build -t $(WORKER_IMAGE):$(TAG) $(WORKER_DIR)
 
 # --- Kubernetes stack ---------------------------------------------------------
 deploy: ## One-shot deploy of the whole stack (./deploy.sh)
@@ -51,12 +62,16 @@ status: ## Show kubectl context + all stack resources in the namespace
 	@echo "kubectl context: $$(kubectl config current-context)"
 	kubectl get pods,svc,pvc,secrets -n $(NAMESPACE)
 
-restart: ## Rolling-restart the NestJS API deployment
-	kubectl rollout restart deployment/nestjs-api -n $(NAMESPACE)
+restart: ## Rolling-restart the API + worker deployments
+	kubectl rollout restart deployment/nestjs-api deployment/scraper-worker -n $(NAMESPACE)
 	kubectl rollout status deployment/nestjs-api -n $(NAMESPACE)
+	kubectl rollout status deployment/scraper-worker -n $(NAMESPACE)
 
 logs: ## Follow the NestJS API logs
 	kubectl logs -f deployment/nestjs-api -n $(NAMESPACE)
+
+logs-worker: ## Follow the scraper worker logs
+	kubectl logs -f deployment/scraper-worker -n $(NAMESPACE)
 
 logs-firecrawl: ## Follow the Firecrawl API logs
 	kubectl logs -f deployment/$(FIRECRAWL_RELEASE)-api -n $(NAMESPACE)

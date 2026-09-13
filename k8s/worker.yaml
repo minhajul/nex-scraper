@@ -1,0 +1,87 @@
+# =============================================================================
+# Scraper worker — consumes the pg-boss "scrape" queue: calls Firecrawl,
+# uploads the markdown to Cloudflare R2 and updates the job row.
+#
+# Same env contract as the API minus PORT: DATABASE_URL (jobs table +
+# queue), FIRECRAWL_* and S3_* (injected from the r2-credentials Secret).
+#
+# No HTTP endpoints, so no probes: Kubernetes restarts the pod on a
+# non-zero exit; a wedged worker surfaces via `make logs-worker`.
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: worker-config
+  namespace: nex-scraper
+  labels:
+    app.kubernetes.io/part-of: nex-scraper
+data:
+  NODE_ENV: "production"
+  # API service created by the Firecrawl Helm release (see firecrawl-values.yaml)
+  FIRECRAWL_API_URL: "http://firecrawl-api.nex-scraper.svc.cluster.local:3002"
+  # Self-hosted Firecrawl accepts any key (USE_DB_AUTHENTICATION=false), but
+  # the client still requires one. Keep in sync with secret.TEST_API_KEY in
+  # firecrawl-values.yaml.
+  FIRECRAWL_API_KEY: "fc-nex-local"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scraper-worker
+  namespace: nex-scraper
+  labels:
+    app.kubernetes.io/name: scraper-worker
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/part-of: nex-scraper
+spec:
+  replicas: 1
+  # Scale horizontally to raise scrape throughput — each replica processes
+  # one job at a time (batchSize: 1).
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: scraper-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: scraper-worker
+        app.kubernetes.io/component: worker
+        app.kubernetes.io/part-of: nex-scraper
+    spec:
+      containers:
+        - name: worker
+          # TODO: replace with your built image, e.g. ghcr.io/<org>/nex-scraper-worker:1.0.0
+          image: ghcr.io/your-org/nex-scraper-worker:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: worker-config
+            # S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_BUCKET_NAME
+            - secretRef:
+                name: r2-credentials
+          env:
+            # Postgres credentials from the DB secret; DATABASE_URL is composed
+            # from them below so the password never appears in plain YAML.
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_DB
+            - name: DATABASE_URL
+              value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.nex-scraper.svc.cluster.local:5432/$(POSTGRES_DB)"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

@@ -1,11 +1,11 @@
 # =============================================================================
-# NestJS API gateway — triggers Firecrawl workflows, moves raw Markdown and
-# assets to/from Cloudflare R2, serves the frontend, and persists metadata,
-# summaries and embeddings in Postgres/pgvector.
+# NestJS API gateway — accepts scrape requests, persists them as jobs
+# (pg-boss queue in Postgres) and returns 202 immediately; serves job
+# status to the frontend. Firecrawl and R2 are accessed by the scraper
+# worker (see worker.yaml).
 #
 #   In-cluster DNS : nestjs-api.nex-scraper.svc.cluster.local:3000
-#   Talks to       : postgres.nex-scraper.svc.cluster.local:5432   (vector DB)
-#                    firecrawl-api.nex-scraper.svc.cluster.local:3002 (scraper)
+#   Talks to       : postgres.nex-scraper.svc.cluster.local:5432 (jobs table + queue)
 # =============================================================================
 apiVersion: v1
 kind: ConfigMap
@@ -17,12 +17,6 @@ metadata:
 data:
   NODE_ENV: "production"
   PORT: "3000"
-  # API service created by the Firecrawl Helm release (see firecrawl-values.yaml)
-  FIRECRAWL_API_URL: "http://firecrawl-api.nex-scraper.svc.cluster.local:3002"
-  # Self-hosted Firecrawl accepts any key (USE_DB_AUTHENTICATION=false), but
-  # the SDK still requires one. Keep in sync with secret.TEST_API_KEY in
-  # firecrawl-values.yaml.
-  FIRECRAWL_API_KEY: "fc-nex-local"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -54,10 +48,6 @@ spec:
           ports:
             - name: http
               containerPort: 3000
-          envFrom:
-            # S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_BUCKET_NAME
-            - secretRef:
-                name: r2-credentials
           env:
             # Postgres credentials from the DB secret; DATABASE_URL is composed
             # from them below so the password never appears in plain YAML.

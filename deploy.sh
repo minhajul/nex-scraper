@@ -6,6 +6,7 @@
 #   Postgres  : pgvector/pg16 -> postgres.nex-scraper.svc.cluster.local:5432
 #   Firecrawl : Helm release  -> firecrawl-api.nex-scraper.svc.cluster.local:3002
 #   NestJS    : API gateway   -> nestjs-api.nex-scraper.svc.cluster.local:3000
+#   Worker    : processes scrape jobs (Firecrawl -> R2 -> job status)
 #   Storage   : Cloudflare R2 (external; credentials applied as a Secret)
 #
 # Usage:  ./deploy.sh
@@ -63,10 +64,12 @@ helm upgrade --install "${HELM_RELEASE}" "${CHART_DIR}/${FIRECRAWL_CHART_SUBPATH
   --wait \
   --timeout 20m
 
-# --- 4/5 NestJS API gateway -------------------------------------------------------
-log "Deploying NestJS API gateway"
+# --- 4/5 NestJS API gateway + scraper worker ------------------------------------
+log "Deploying NestJS API gateway and scraper worker"
 kubectl apply -f "${K8S_DIR}/nestjs.yaml"
+kubectl apply -f "${K8S_DIR}/worker.yaml"
 kubectl rollout status deployment/nestjs-api -n "${NAMESPACE}" --timeout=300s
+kubectl rollout status deployment/scraper-worker -n "${NAMESPACE}" --timeout=300s
 
 # --- 5/5 Summary --------------------------------------------------------------------
 log "Deployment complete — resources in namespace '${NAMESPACE}':"
@@ -76,9 +79,11 @@ cat <<EOF
 
   Stack endpoints (in-cluster DNS)
   ----------------------------------------------------------------------------
-  PostgreSQL   postgres.${NAMESPACE}.svc.cluster.local:5432
-  Firecrawl    http://firecrawl-api.${NAMESPACE}.svc.cluster.local:3002
-  NestJS API   http://nestjs-api.${NAMESPACE}.svc.cluster.local:3000
+  PostgreSQL    postgres.${NAMESPACE}.svc.cluster.local:5432
+  Firecrawl     http://firecrawl-api.${NAMESPACE}.svc.cluster.local:3002
+  NestJS API    http://nestjs-api.${NAMESPACE}.svc.cluster.local:3000
+  Worker        deployment/scraper-worker (processes the pg-boss scrape queue; POST
+                /api/scrape returns 202, poll GET /api/scrape/:id for the result)
 
   Smoke-test from your machine:
     kubectl -n ${NAMESPACE} port-forward svc/nestjs-api 3000:3000
