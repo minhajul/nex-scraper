@@ -1,0 +1,26 @@
+{
+  "name": "nex-scraper-worker",
+  "version": "0.1.0",
+  "description": "Processes scrape jobs from the pg-boss queue: Firecrawl scrape -> markdown upload to Cloudflare R2 -> job status updates",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "start:dev": "tsx watch src/main.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1131.0",
+    "dotenv": "^17.4.2",
+    "pg": "^8.23.0",
+    "pg-boss": "^12.31.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.5.1",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.13",
+    "typescript": "^7.0.2"
+  }
+}
