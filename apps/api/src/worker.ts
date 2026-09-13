@@ -46,8 +46,24 @@ async function main(): Promise<void> {
 
   logger.info('Scraper worker ready — waiting for scrape jobs');
 
+  // Reconcile jobs orphaned by a crashed/restarted worker pod.
+  const REAP_INTERVAL_MS = 60_000;
+  const reapTimer = setInterval(() => {
+    repository
+      .reapStaleRunning()
+      .then((ids) => {
+        if (ids.length > 0) {
+          logger.warn(`Reaped ${ids.length} interrupted job(s): ${ids.join(', ')}`);
+        }
+      })
+      .catch((error: unknown) =>
+        logger.error(`Reaper failed: ${error instanceof Error ? error.message : String(error)}`),
+      );
+  }, REAP_INTERVAL_MS);
+
   const shutdown = async (signal: string): Promise<void> => {
     logger.info(`${signal} received — draining`);
+    clearInterval(reapTimer);
     try {
       await boss.stop({ graceful: true });
     } catch (error) {

@@ -32,7 +32,8 @@ export const JOBS_TABLE_DDL = `
   CREATE TABLE IF NOT EXISTS jobs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     url TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'queued',
+    status TEXT NOT NULL DEFAULT 'queued'
+      CONSTRAINT jobs_status_check CHECK (status IN ('queued', 'running', 'completed', 'failed')),
     r2_bucket TEXT,
     r2_key TEXT,
     title TEXT,
@@ -47,8 +48,32 @@ export const JOBS_TABLE_DDL = `
   CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs (created_at DESC);
 `;
 
+// Advisory-lock key so the API and worker pods (which bootstrap concurrently
+// on a fresh deploy) cannot race on CREATE INDEX IF NOT EXISTS.
+const SCHEMA_LOCK_KEY = 'nex-scraper:schema';
+
 export async function ensureSchema(pool: Pool): Promise<void> {
-  await pool.query(JOBS_TABLE_DDL);
+  const client = await pool.connect();
+  try {
+    await client.query(`SELECT pg_advisory_lock(hashtext('${SCHEMA_LOCK_KEY}')::bigint)`);
+    try {
+      await client.query(JOBS_TABLE_DDL);
+      // pgvector is required for the embeddings roadmap but optional today;
+      // the image ships it, so this normally just enables it in one shot.
+      await client.query(`
+        DO $$
+        BEGIN
+          CREATE EXTENSION IF NOT EXISTS vector;
+        EXCEPTION WHEN OTHERS THEN
+          RAISE WARNING 'pgvector extension not available — embedding work will fail until it is enabled';
+        END $$;
+      `);
+    } finally {
+      await client.query(`SELECT pg_advisory_unlock(hashtext('${SCHEMA_LOCK_KEY}')::bigint)`);
+    }
+  } finally {
+    client.release();
+  }
 }
 
 const COLUMNS =
@@ -126,5 +151,24 @@ export class JobsRepository {
        WHERE id = $1`,
       [id, error],
     );
+  }
+
+  /**
+   * A worker crash/eviction mid-scrape leaves its row in 'running' forever
+   * (pg-boss expires the queue job with retries disabled and never touches
+   * the domain row). The worker reaps those on a timer. The threshold sits
+   * well above the 90s scrape timeout so live jobs are never reaped.
+   */
+  async reapStaleRunning(): Promise<string[]> {
+    const result = await this.pool.query(
+      `UPDATE jobs
+       SET status = 'failed',
+           error = 'reaped: interrupted (worker restart or crash)',
+           finished_at = now(),
+           updated_at = now()
+       WHERE status = 'running' AND updated_at < now() - interval '5 minutes'
+       RETURNING id`,
+    );
+    return result.rows.map((row) => row.id as string);
   }
 }

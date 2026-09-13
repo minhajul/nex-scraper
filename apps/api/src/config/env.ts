@@ -48,9 +48,15 @@ export interface ApiEnv {
 
 /** Validates the API process environment; feeds Nest's ConfigModule. */
 export function validateApiEnv(config: Record<string, unknown>): Record<string, unknown> {
+  const port = Number(config.PORT ?? 3000);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(
+      `Environment variable PORT must be an integer between 1 and 65535, got "${String(config.PORT)}"`,
+    );
+  }
   const env: ApiEnv = {
     NODE_ENV: (config.NODE_ENV as string) ?? 'development',
-    PORT: Number(config.PORT ?? 3000),
+    PORT: port,
     DATABASE_URL: requirePostgresUrl(config, 'DATABASE_URL'),
   };
   return { ...config, ...env };
