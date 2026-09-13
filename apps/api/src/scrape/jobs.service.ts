@@ -62,6 +62,20 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     return this.repository.getJobById(id);
   }
 
+  /** Readiness signal: is Postgres reachable right now (2s budget)? */
+  async isDbReady(): Promise<boolean> {
+    const timeout = new Promise<never>((_, reject) => {
+      const timer = setTimeout(() => reject(new Error('db health check timed out')), 2_000);
+      timer.unref();
+    });
+    try {
+      await Promise.race([this.pool.query('SELECT 1'), timeout]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async onModuleDestroy(): Promise<void> {
     await this.boss?.stop().catch(() => undefined);
     await this.pool?.end().catch(() => undefined);
