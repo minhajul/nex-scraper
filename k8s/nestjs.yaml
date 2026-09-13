@@ -79,16 +79,16 @@ spec:
             - name: DATABASE_URL
               value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.nex-scraper.svc.cluster.local:5432/$(POSTGRES_DB)"
           readinessProbe:
-            # Swap to httpGet /health (or your terminus endpoint) once available:
-            #   httpGet: { path: /health, port: http }
-            tcpSocket:
+            httpGet:
+              path: /health
               port: http
-            initialDelaySeconds: 5
+            initialDelaySeconds: 3
             periodSeconds: 10
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /health
               port: http
-            initialDelaySeconds: 30
+            initialDelaySeconds: 15
             periodSeconds: 20
           resources:
             requests:
