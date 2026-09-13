@@ -1,0 +1,77 @@
+# =============================================================================
+# nex-scraper — everyday operator commands
+#
+# First time:   make install && cp apps/scraper/.env.example apps/scraper/.env
+# Full deploy:  make deploy
+# Everything:   make help
+# =============================================================================
+NAMESPACE ?= nex-scraper
+APP_DIR   := apps/scraper
+IMAGE     ?= nex-scraper-api
+TAG       ?= 0.1.0
+FIRECRAWL_RELEASE ?= firecrawl
+CHART_DIR ?= .firecrawl-chart/examples/kubernetes/firecrawl-helm
+
+.DEFAULT_GOAL := help
+.PHONY: help install dev build start clean image deploy upgrade-firecrawl \
+        status logs logs-firecrawl restart port-forward-api \
+        port-forward-firecrawl psql scrape
+
+help: ## List available commands with descriptions
+	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-24s\033[0m %s\n", $$1, $$2}'
+
+# --- Local development (apps/scraper) ----------------------------------------
+install: ## Install app dependencies
+	cd $(APP_DIR) && npm install
+
+dev: ## Run the API in watch mode (needs apps/scraper/.env)
+	cd $(APP_DIR) && npm run start:dev
+
+build: ## Compile the app (tsc -> apps/scraper/dist)
+	cd $(APP_DIR) && npm run build
+
+start: ## Run the compiled app
+	cd $(APP_DIR) && npm start
+
+clean: ## Remove the build output
+	rm -rf $(APP_DIR)/dist
+
+# --- Container ---------------------------------------------------------------
+image: ## Build the Docker image (override with IMAGE=... TAG=...)
+	docker build -t $(IMAGE):$(TAG) $(APP_DIR)
+
+# --- Kubernetes stack ---------------------------------------------------------
+deploy: ## One-shot deploy of the whole stack (./deploy.sh)
+	./deploy.sh
+
+upgrade-firecrawl: ## Re-apply Firecrawl Helm values (requires cloned chart)
+	helm upgrade --install $(FIRECRAWL_RELEASE) $(CHART_DIR) -n $(NAMESPACE) -f k8s/firecrawl-values.yaml
+
+status: ## Show kubectl context + all stack resources in the namespace
+	@echo "kubectl context: $$(kubectl config current-context)"
+	kubectl get pods,svc,pvc,secrets -n $(NAMESPACE)
+
+restart: ## Rolling-restart the NestJS API deployment
+	kubectl rollout restart deployment/nestjs-api -n $(NAMESPACE)
+	kubectl rollout status deployment/nestjs-api -n $(NAMESPACE)
+
+logs: ## Follow the NestJS API logs
+	kubectl logs -f deployment/nestjs-api -n $(NAMESPACE)
+
+logs-firecrawl: ## Follow the Firecrawl API logs
+	kubectl logs -f deployment/$(FIRECRAWL_RELEASE)-api -n $(NAMESPACE)
+
+port-forward-api: ## Forward localhost:3000 -> nestjs-api:3000
+	kubectl -n $(NAMESPACE) port-forward svc/nestjs-api 3000:3000
+
+port-forward-firecrawl: ## Forward localhost:3002 -> firecrawl-api:3002
+	kubectl -n $(NAMESPACE) port-forward svc/$(FIRECRAWL_RELEASE)-api 3002:3002
+
+psql: ## Open a psql shell inside the Postgres pod
+	kubectl -n $(NAMESPACE) exec -it deployment/postgres -- psql -U postgres -d nex_scraper
+
+scrape: ## POST to /api/scrape (API on :3000) — e.g. make scrape URL=https://example.com
+ifndef URL
+	$(error URL is required, e.g. make scrape URL=https://example.com)
+endif
+	@curl -s -X POST "http://localhost:3000/api/scrape" -H 'content-type: application/json' -d "{\"url\":\"$(URL)\"}" -w '\n'
