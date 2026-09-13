@@ -1,0 +1,117 @@
+# =============================================================================
+# NestJS API gateway — triggers Firecrawl workflows, moves raw Markdown and
+# assets to/from Cloudflare R2, serves the frontend, and persists metadata,
+# summaries and embeddings in Postgres/pgvector.
+#
+#   In-cluster DNS : nestjs-api.nex-scraper.svc.cluster.local:3000
+#   Talks to       : postgres.nex-scraper.svc.cluster.local:5432   (vector DB)
+#                    firecrawl-api.nex-scraper.svc.cluster.local:3002 (scraper)
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nestjs-config
+  namespace: nex-scraper
+  labels:
+    app.kubernetes.io/part-of: nex-scraper
+data:
+  NODE_ENV: "production"
+  PORT: "3000"
+  # API service created by the Firecrawl Helm release (see firecrawl-values.yaml)
+  FIRECRAWL_API_URL: "http://firecrawl-api.nex-scraper.svc.cluster.local:3002"
+  # Self-hosted Firecrawl accepts any key (USE_DB_AUTHENTICATION=false), but
+  # the SDK still requires one. Keep in sync with secret.TEST_API_KEY in
+  # firecrawl-values.yaml.
+  FIRECRAWL_API_KEY: "fc-nex-local"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nestjs-api
+  namespace: nex-scraper
+  labels:
+    app.kubernetes.io/name: nestjs-api
+    app.kubernetes.io/component: api-gateway
+    app.kubernetes.io/part-of: nex-scraper
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nestjs-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nestjs-api
+        app.kubernetes.io/component: api-gateway
+        app.kubernetes.io/part-of: nex-scraper
+    spec:
+      containers:
+        - name: nestjs-api
+          # TODO: replace with your built image, e.g. ghcr.io/<org>/nex-scraper-api:1.0.0
+          # Local clusters:  kind load docker-image <img>   |   minikube image load <img>
+          image: ghcr.io/your-org/nex-scraper-api:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            # S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_BUCKET_NAME
+            - secretRef:
+                name: r2-credentials
+          env:
+            # Postgres credentials from the DB secret; DATABASE_URL is composed
+            # from them below so the password never appears in plain YAML.
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_DB
+            - name: DATABASE_URL
+              value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.nex-scraper.svc.cluster.local:5432/$(POSTGRES_DB)"
+          readinessProbe:
+            # Swap to httpGet /health (or your terminus endpoint) once available:
+            #   httpGet: { path: /health, port: http }
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nestjs-api
+  namespace: nex-scraper
+  labels:
+    app.kubernetes.io/name: nestjs-api
+    app.kubernetes.io/component: api-gateway
+    app.kubernetes.io/part-of: nex-scraper
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: nestjs-api
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
