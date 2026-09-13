@@ -1,35 +1,40 @@
 # nex-scraper
 
-Self-hosted data-scraping platform: a **NestJS API gateway** that drives **Firecrawl** to scrape external sites, stores the raw **Markdown** in **Cloudflare R2**, and is wired for **PostgreSQL + pgvector** (metadata, summaries, semantic search).
+Self-hosted data-scraping platform: a **NestJS API gateway** that accepts scrape requests and queues them, a **worker** that drives **Firecrawl** and stores the raw **Markdown** in **Cloudflare R2**, all backed by **PostgreSQL + pgvector** (job state now, metadata and semantic search later).
 
 ## Architecture
 
 ```
         frontend / client
                │  POST /api/scrape { "url": "..." }
+               │  ◀── 202 { id, statusUrl }  (immediately)
                ▼
-     ┌───────────────────┐   1. scrape request    ┌──────────────────────────┐
-     │  NestJS API       │ ─────────────────────▶ │ Firecrawl (self-hosted   │
-     │  apps/api  :3000  │ ◀───────────────────── │ Helm release: api,       │
-     └─────────┬─────────┘   2. raw markdown      │ workers, redis, rabbitmq,│
-               │                                  │ playwright, nuq-postgres)│
-               │ 3. upload .md                    └────────────┬─────────────┘
-               ▼                                               │
-     ┌───────────────────┐                                    ▼
-     │  Cloudflare R2    │                            external websites
+     ┌───────────────────┐  enqueue   ┌──────────────────────┐
+     │  NestJS API       │ ─────────▶ │ pg-boss queue        │
+     │  apps/api  :3000  │            │ + jobs table         │
+     └─────────┬─────────┘            │ (Postgres :5432)     │
+               │  GET /api/scrape/:id └──────────┬───────────┘
+               │   (poll status)                 │ consume
+               ▼                                 ▼
+     ┌───────────────────┐  scrape    ┌──────────────────────────┐
+     │  scraper-worker   │ ─────────▶ │ Firecrawl (self-hosted   │
+     │  apps/worker      │            │ Helm release: api,       │
+     └─────────┬─────────┘            │ workers, redis, rabbitmq,│
+               │  upload .md          │ playwright, nuq-postgres)│
+               ▼                      └────────────┬─────────────┘
+     ┌───────────────────┐                         │
+     │  Cloudflare R2    │                  external websites
      │  (S3-compatible)  │
-     ├───────────────────┤
-     │  PostgreSQL 16    │
-     │  + pgvector       │  metadata / embeddings (wired — upcoming)
      └───────────────────┘
 ```
 
 | Component | Role | In-cluster DNS |
 |---|---|---|
-| NestJS API (`apps/api`) | API gateway — triggers scrapes, stores markdown, serves data | `nestjs-api.nex-scraper.svc.cluster.local:3000` |
+| NestJS API (`apps/api`) | Accepts scrape requests, persists jobs, returns `202`, serves job status | `nestjs-api.nex-scraper.svc.cluster.local:3000` |
+| Scraper worker (`apps/worker`) | Consumes the queue: Firecrawl scrape → R2 upload → job update | `deployment/scraper-worker` (no HTTP) |
 | Firecrawl | Scrapes / crawls / interacts with external sites (official Helm chart) | `firecrawl-api.nex-scraper.svc.cluster.local:3002` |
 | Cloudflare R2 | Managed S3-compatible storage for raw `.md` files | external (S3 API) |
-| PostgreSQL 16 + pgvector | Metadata, summarized content, vector embeddings | `postgres.nex-scraper.svc.cluster.local:5432` |
+| PostgreSQL 16 + pgvector | `jobs` table + pg-boss queue; metadata and embeddings later | `postgres.nex-scraper.svc.cluster.local:5432` |
 
 Everything runs in the `nex-scraper` namespace. R2 is fully managed by Cloudflare, so only its credentials live in the cluster.
 
@@ -37,10 +42,12 @@ Everything runs in the `nex-scraper` namespace. R2 is fully managed by Cloudflar
 
 ```
 ├── apps/api/           NestJS API gateway — self-contained package (own package.json, Dockerfile)
+├── apps/worker/        Job processor — Firecrawl scrape -> R2 upload -> job updates
 ├── k8s/                Kubernetes manifests
 │   ├── postgres.yaml         pgvector Postgres: Deployment + Service + PVC + credentials Secret
 │   ├── r2-secret.yaml        Cloudflare R2 credentials Secret
 │   ├── nestjs.yaml           API Deployment + Service + ConfigMap
+│   ├── worker.yaml           Worker Deployment + ConfigMap
 │   └── firecrawl-values.yaml Helm values overrides for the official Firecrawl chart
 ├── deploy.sh           One-shot bootstrap of the whole stack
 ├── Makefile            Everyday operator commands (make help)
@@ -61,13 +68,13 @@ Everything runs in the `nex-scraper` namespace. R2 is fully managed by Cloudflar
 - `k8s/postgres.yaml` → `POSTGRES_PASSWORD`
 - `k8s/r2-secret.yaml` → `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME`
 
-**2. Point `k8s/nestjs.yaml` at your built API image** (placeholder: `ghcr.io/your-org/nex-scraper-api:latest`):
+**2. Point the manifests at your built images** (placeholders: `ghcr.io/your-org/nex-scraper-api:latest` and `.../nex-scraper-worker:latest`):
 
 ```bash
-make image                      # builds nex-scraper-api:0.1.0 from apps/api
-# then push it to your registry — or for local clusters:
-#   kind load docker-image nex-scraper-api:0.1.0
-#   minikube image load nex-scraper-api:0.1.0
+make image && make image-worker # builds nex-scraper-api:0.1.0 and nex-scraper-worker:0.1.0
+# then push them to your registry — or for local clusters:
+#   kind load docker-image nex-scraper-api:0.1.0 nex-scraper-worker:0.1.0
+#   minikube image load nex-scraper-api:0.1.0 nex-scraper-worker:0.1.0
 ```
 
 **3. Deploy the stack** (idempotent — safe to re-run):
@@ -76,7 +83,7 @@ make image                      # builds nex-scraper-api:0.1.0 from apps/api
 make deploy
 ```
 
-`deploy.sh` ensures the namespace exists, applies Postgres + the R2 secret, waits for Postgres, installs the Firecrawl Helm release (`--wait`), deploys the API, and prints a summary.
+`deploy.sh` ensures the namespace exists, applies Postgres + the R2 secret, waits for Postgres, installs the Firecrawl Helm release (`--wait`), deploys the API and the worker, and prints a summary.
 
 **4. Try it:**
 
@@ -90,7 +97,7 @@ make scrape URL=https://example.com
 
 ### `POST /api/scrape`
 
-Scrapes a page via Firecrawl and stores the raw markdown in R2.
+Creates a scrape job and returns **immediately** — no long-held connection, no ingress-timeout risk.
 
 ```bash
 curl -X POST http://localhost:3000/api/scrape \
@@ -98,23 +105,44 @@ curl -X POST http://localhost:3000/api/scrape \
   -d '{"url": "https://example.com/article"}'
 ```
 
-Response `201`:
+Response `202`:
 
 ```json
 {
-  "success": true,
+  "id": "abe37f95-9950-4bfc-a477-f227de4b788d",
+  "status": "queued",
   "url": "https://example.com/article",
-  "title": "Example Article",
-  "bucket": "nex-scraper-raw",
-  "key": "scrapes/2026-09-13/example.com-15d3319f-065859.md",
-  "sizeBytes": 107,
-  "scrapedAt": "2026-09-13T06:58:59.789Z"
+  "statusUrl": "/api/scrape/abe37f95-9950-4bfc-a477-f227de4b788d"
 }
 ```
 
-- Object key layout: `scrapes/<yyyy-mm-dd>/<hostname>-<sha1(url)[:8]>-<hhmmss>.md` — date-sorted, human-readable, collision-safe.
-- `400` for an invalid URL; `502` when Firecrawl or the storage upload fails (reason included).
-- The request is **synchronous** — it blocks until Firecrawl finishes (up to ~90s). Fine for single pages; bulk crawls will move to a queue (see roadmap).
+`400` for an invalid URL; `502` when the job cannot be enqueued.
+
+### `GET /api/scrape/:id`
+
+Poll for progress and the stored object key:
+
+```json
+{
+  "id": "abe37f95-9950-4bfc-a477-f227de4b788d",
+  "url": "https://example.com/article",
+  "status": "completed",
+  "title": "Example Article",
+  "r2Bucket": "nex-scraper-raw",
+  "r2Key": "scrapes/2026-09-13/example.com-15d3319f-065859.md",
+  "sizeBytes": 107,
+  "error": null,
+  "attempts": 1,
+  "createdAt": "2026-09-13T06:58:07.491Z",
+  "updatedAt": "2026-09-13T06:58:08.839Z",
+  "finishedAt": "2026-09-13T06:58:08.839Z"
+}
+```
+
+- Job lifecycle: `queued` → `running` → `completed` | `failed` (errors are persisted on the row).
+- Object key layout: `scrapes/<yyyy-mm-dd>/<hostname>-<sha1(url)[:8]>-<hhmmss>.md`.
+- `404` for unknown job ids.
+- Jobs are processed by `apps/worker` (pg-boss queue in Postgres). Scale throughput with worker replicas — each processes one job at a time.
 
 ### `GET /health`
 
@@ -123,12 +151,14 @@ Liveness/readiness endpoint used by the k8s probes → `{"status":"ok"}`.
 ## Local development
 
 ```bash
-make install                                    # npm install in apps/api
-cp apps/api/.env.example apps/api/.env          # then fill in real values
-make dev                                        # watch mode on :3000
+make install                                                # API deps
+cp apps/api/.env.example apps/api/.env                      # DATABASE_URL only
+cp apps/worker/.env.example apps/worker/.env                # DB + Firecrawl + R2
+make dev            # API in watch mode on :3000
+make dev-worker     # worker in watch mode (separate terminal)
 ```
 
-Tip: keep `FIRECRAWL_API_URL=http://localhost:3002` in `.env` (the `.env.example` default) and run `make port-forward-firecrawl` in another terminal — your local app then talks to the in-cluster Firecrawl.
+Tip: keep `FIRECRAWL_API_URL=http://localhost:3002` in the worker `.env` (the default) and run `make port-forward-firecrawl` — your local worker then talks to the in-cluster Firecrawl. Both apps need a reachable Postgres (`DATABASE_URL`); `make psql` opens a shell in the in-cluster one.
 
 ## Everyday operations
 
@@ -138,26 +168,35 @@ Tip: keep `FIRECRAWL_API_URL=http://localhost:3002` in `.env` (the `.env.example
 |---|---|
 | `make deploy` | Deploy / update the whole stack |
 | `make status` | kubectl context + all stack resources |
-| `make logs` / `make logs-firecrawl` | Tail API / Firecrawl logs |
-| `make restart` | Rolling-restart the API |
+| `make logs` / `make logs-worker` / `make logs-firecrawl` | Tail API / worker / Firecrawl logs |
+| `make restart` | Rolling-restart the API + worker |
 | `make upgrade-firecrawl` | Re-apply Firecrawl Helm values |
 | `make psql` | psql shell inside the Postgres pod |
 | `make port-forward-api` / `make port-forward-firecrawl` | Local access to in-cluster services |
-| `make image` / `make scrape URL=...` | Build the app image / smoke-test the endpoint |
+| `make image` / `make image-worker` | Build the API / worker images |
+| `make scrape URL=...` | Smoke-test the endpoint (API on :3000) |
 
-## Configuration reference (`apps/api`)
+## Configuration reference
+
+**API (`apps/api`)** — injected by `k8s/nestjs.yaml`:
+
+| Variable | Purpose |
+|---|---|
+| `PORT` | HTTP port (default `3000`) |
+| `DATABASE_URL` | Postgres DSN — holds the `jobs` table and the pg-boss queue; composed from the `postgres-credentials` Secret |
+
+**Worker (`apps/worker`)** — injected by `k8s/worker.yaml`:
 
 | Variable | Purpose | In-cluster value |
 |---|---|---|
-| `PORT` | HTTP port | `3000` |
+| `DATABASE_URL` | Same Postgres DSN as the API | from the `postgres-credentials` Secret |
 | `FIRECRAWL_API_URL` | Firecrawl base URL | `http://firecrawl-api.nex-scraper.svc.cluster.local:3002` |
-| `FIRECRAWL_API_KEY` | Bearer key (any value when self-hosted, `USE_DB_AUTHENTICATION=false`) | `fc-nex-local` |
+| `FIRECRAWL_API_KEY` | Bearer key (any value when self-hosted) | `fc-nex-local` |
 | `S3_ENDPOINT` | R2 S3 endpoint | `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | R2 credentials | from `r2-credentials` Secret |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | R2 credentials | from the `r2-credentials` Secret |
 | `S3_BUCKET_NAME` | Bucket for raw markdown | `nex-scraper-raw` |
-| `DATABASE_URL` | Postgres DSN — wired via the `postgres-credentials` Secret, used by upcoming metadata/embedding work | `postgresql://…@postgres.nex-scraper.svc.cluster.local:5432/nex_scraper` |
 
-The app fail-fasts at boot if any required variable is missing or malformed. All variables are injected by `k8s/nestjs.yaml` (ConfigMap `nestjs-config` + Secrets) — no local config files needed in-cluster.
+Both apps fail fast at boot when a required variable is missing or malformed.
 
 ## Tear down
 
@@ -166,10 +205,10 @@ helm uninstall firecrawl -n nex-scraper
 kubectl delete namespace nex-scraper
 ```
 
-⚠️ Deleting the namespace also deletes the `postgres-data` PVC — all stored data is lost.
+⚠️ Deleting the namespace also deletes the `postgres-data` PVC — all stored data (including job history) is lost.
 
 ## Roadmap
 
-- Persist scrape metadata + vector embeddings in Postgres/pgvector; semantic search endpoint (`DATABASE_URL` is already wired)
-- Async/batch scraping through a job queue instead of blocking HTTP requests
+- Scrape metadata + vector embeddings in Postgres/pgvector (the `jobs` table is the anchor); semantic search endpoint
+- Job retries with backoff / dead-letter queue, and a batch (multi-URL) endpoint
 - SSRF hardening on the `url` parameter (allowlist / private-network blocking) before internet-facing exposure
