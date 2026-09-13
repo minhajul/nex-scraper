@@ -1,2 +1,9 @@
 # Local clone of the Firecrawl chart repo made by deploy.sh
 .firecrawl-chart/
+
+# Node / build output
+node_modules/
+dist/
+
+# Local env files
+.env
