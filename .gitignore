@@ -7,3 +7,6 @@ dist/
 
 # Local env files
 .env
+
+# TypeScript incremental build cache
+*.tsbuildinfo
