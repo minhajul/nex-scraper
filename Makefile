@@ -13,7 +13,7 @@ FIRECRAWL_RELEASE ?= firecrawl
 CHART_DIR ?= .firecrawl-chart/examples/kubernetes/firecrawl-helm
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev dev-worker build start clean image deploy \
+.PHONY: help install dev dev-worker build start clean image e2e deploy \
         upgrade-firecrawl status restart logs logs-worker \
         logs-firecrawl port-forward-api port-forward-firecrawl psql scrape
 
@@ -42,6 +42,9 @@ dev-worker: ## Run the worker in watch mode (needs apps/api/.env)
 # --- Container ---------------------------------------------------------------
 image: ## Build the platform image — API + worker entrypoints (IMAGE=... TAG=...)
 	docker build -t $(IMAGE):$(TAG) $(APP_DIR)
+
+e2e: ## Run the end-to-end suite against mocks (needs Docker)
+	./e2e/e2e.sh
 
 # --- Kubernetes stack ---------------------------------------------------------
 deploy: ## One-shot deploy of the whole stack (./deploy.sh)

@@ -144,9 +144,9 @@ Poll for progress and the stored object key:
 - `404` for unknown job ids.
 - Jobs are processed by the worker entrypoint (`apps/api/src/worker.ts`, pg-boss queue in Postgres). Scale throughput with worker replicas — each processes one job at a time.
 
-### `GET /health`
+### `GET /health` and `GET /health/ready`
 
-Liveness/readiness endpoint used by the k8s probes → `{"status":"ok"}`.
+Kubernetes probes: `/health` is liveness (process up — deliberately dependency-free, so a DB outage can't cause restart loops). `/health/ready` is readiness — it checks Postgres reachability (2s budget) and returns 503 when the DB is down, which removes the pod from the Service endpoints instead of serving doomed requests.
 
 ## Local development
 
@@ -158,6 +158,10 @@ make dev-worker     # worker in watch mode (separate terminal)
 ```
 
 Tip: keep `FIRECRAWL_API_URL=http://localhost:3002` in the worker `.env` (the default) and run `make port-forward-firecrawl` — your local worker then talks to the in-cluster Firecrawl. Both apps need a reachable Postgres (`DATABASE_URL`); `make psql` opens a shell in the in-cluster one.
+
+## Testing
+
+`make e2e` runs the async flow end-to-end in isolation: it builds the package, boots a throwaway Postgres container (Docker, pgvector image when pullable), a mock Firecrawl and a fake S3, then asserts the whole lifecycle — enqueue → 202 → poll to completion → storage read-back, validation errors, and the storage-outage failure path (job row ends `failed` with the error persisted). No cluster or real credentials needed; everything is cleaned up on exit.
 
 ## Everyday operations
 
@@ -173,6 +177,7 @@ Tip: keep `FIRECRAWL_API_URL=http://localhost:3002` in the worker `.env` (the de
 | `make psql` | psql shell inside the Postgres pod |
 | `make port-forward-api` / `make port-forward-firecrawl` | Local access to in-cluster services |
 | `make image` | Build the platform image (API + worker entrypoints) |
+| `make e2e` | End-to-end suite against throwaway mocks (needs Docker) |
 | `make scrape URL=...` | Smoke-test the endpoint (API on :3000) |
 
 ## Configuration reference
