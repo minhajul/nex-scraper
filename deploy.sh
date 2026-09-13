@@ -16,10 +16,13 @@ set -euo pipefail
 NAMESPACE="nex-scraper"   # manifests in k8s/ are pinned to this namespace
 HELM_RELEASE="firecrawl"
 FIRECRAWL_REPO="https://github.com/firecrawl/firecrawl.git"
+# Pin the chart to a release tag so deploys are reproducible. To upgrade:
+# change FIRECRAWL_REF and delete the local chart clone (CHART_DIR).
+FIRECRAWL_REF="${FIRECRAWL_REF:-v2.11.332}"
 FIRECRAWL_CHART_SUBPATH="examples/kubernetes/firecrawl-helm"
-CHART_DIR="${CHART_DIR:-$PWD/.firecrawl-chart}"   # shallow clone of the chart repo
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 K8S_DIR="${SCRIPT_DIR}/k8s"
+CHART_DIR="${CHART_DIR:-${SCRIPT_DIR}/.firecrawl-chart}"   # shallow clone of the chart repo
 
 log()  { printf '\n\033[1;36m==>\033[0m %s\n' "$*"; }
 info() { printf '    \033[0;36m->\033[0m %s\n' "$*"; }
@@ -50,10 +53,10 @@ kubectl rollout status deployment/postgres -n "${NAMESPACE}" --timeout=180s
 # --- 3/5 Firecrawl (official Helm chart) -----------------------------------------
 log "Fetching Firecrawl Helm chart into ${CHART_DIR}"
 if [ ! -d "${CHART_DIR}/${FIRECRAWL_CHART_SUBPATH}" ]; then
-  git clone --depth 1 --filter=blob:none --sparse "${FIRECRAWL_REPO}" "${CHART_DIR}"
+  git clone --depth 1 --filter=blob:none --sparse --branch "${FIRECRAWL_REF}" "${FIRECRAWL_REPO}" "${CHART_DIR}"
   git -C "${CHART_DIR}" sparse-checkout set "${FIRECRAWL_CHART_SUBPATH}"
 else
-  info "Reusing existing clone (delete ${CHART_DIR} to force a fresh fetch)"
+  info "Reusing existing clone at FIRECRAWL_REF=${FIRECRAWL_REF} (delete ${CHART_DIR} to switch versions)"
 fi
 
 log "Installing/upgrading Helm release '${HELM_RELEASE}' (pulls several images, be patient)"

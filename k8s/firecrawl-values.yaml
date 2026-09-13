@@ -16,9 +16,11 @@
 fullnameOverride: firecrawl
 
 image:
-  # Avoid re-pulling the multi-GB Firecrawl image on every pod restart.
-  # Drop this override if you always want the freshest "latest" build.
-  pullPolicy: IfNotPresent
+  # Upstream publishes only ":latest" for this image, so pullPolicy must
+  # stay "Always" — nodes would otherwise serve a stale image forever after
+  # an upstream update. Pin image.tag to a real version if upstream ever
+  # publishes one.
+  pullPolicy: Always
   dockerSecretEnabled: false
 
 imagePullSecrets: []
