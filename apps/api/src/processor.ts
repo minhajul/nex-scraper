@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { logger } from './logger';
 import { FirecrawlClient } from './firecrawl/firecrawl.client';
 import { R2Storage } from './storage/r2.storage';
-import { JobsRepository } from './jobs/jobs.repository';
+import { JobsRepository } from './jobs/repository';
 
 /**
  * Consumes one scrape job: Firecrawl scrape -> markdown upload to R2 ->

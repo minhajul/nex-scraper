@@ -1,18 +1,11 @@
 /**
- * Fail-fast environment validation for the worker: it needs the queue
- * database, Firecrawl and object storage credentials before it can do
- * anything useful, so refuse to start when something is missing.
+ * Fail-fast environment validation shared by both entrypoints.
+ *
+ * The API process (main.ts) needs only PORT + DATABASE_URL; the worker
+ * process (worker.ts) needs the Firecrawl and R2 credentials on top of
+ * the database. Both refuse to start when something required is missing
+ * or malformed instead of failing on the first job/request.
  */
-export interface ValidatedEnv {
-  NODE_ENV: string;
-  DATABASE_URL: string;
-  FIRECRAWL_API_URL: string;
-  FIRECRAWL_API_KEY: string;
-  S3_ENDPOINT: string;
-  S3_ACCESS_KEY_ID: string;
-  S3_SECRET_ACCESS_KEY: string;
-  S3_BUCKET_NAME: string;
-}
 
 function requireString(config: Record<string, unknown>, key: string): string {
   const value = config[key];
@@ -47,7 +40,35 @@ function requirePostgresUrl(config: Record<string, unknown>, key: string): strin
   return value;
 }
 
-export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
+export interface ApiEnv {
+  NODE_ENV: string;
+  PORT: number;
+  DATABASE_URL: string;
+}
+
+/** Validates the API process environment; feeds Nest's ConfigModule. */
+export function validateApiEnv(config: Record<string, unknown>): Record<string, unknown> {
+  const env: ApiEnv = {
+    NODE_ENV: (config.NODE_ENV as string) ?? 'development',
+    PORT: Number(config.PORT ?? 3000),
+    DATABASE_URL: requirePostgresUrl(config, 'DATABASE_URL'),
+  };
+  return { ...config, ...env };
+}
+
+export interface WorkerEnv {
+  NODE_ENV: string;
+  DATABASE_URL: string;
+  FIRECRAWL_API_URL: string;
+  FIRECRAWL_API_KEY: string;
+  S3_ENDPOINT: string;
+  S3_ACCESS_KEY_ID: string;
+  S3_SECRET_ACCESS_KEY: string;
+  S3_BUCKET_NAME: string;
+}
+
+/** Validates the worker process environment. */
+export function loadWorkerEnv(config: Record<string, unknown>): WorkerEnv {
   return {
     NODE_ENV: (config.NODE_ENV as string) ?? 'development',
     DATABASE_URL: requirePostgresUrl(config, 'DATABASE_URL'),

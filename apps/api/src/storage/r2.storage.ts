@@ -17,7 +17,8 @@ export interface StoredObject {
  * S3-compatible storage client pointed at Cloudflare R2.
  *
  * region must be "auto" and forcePathStyle must be true for R2 (the same
- * settings also make local MinIO/s3rver testing work).
+ * settings also make local MinIO/s3rver testing work). Used by the worker
+ * entrypoint only.
  */
 export class R2Storage {
   private readonly s3: S3Client;

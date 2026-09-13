@@ -18,7 +18,7 @@ Self-hosted data-scraping platform: a **NestJS API gateway** that accepts scrape
                ▼                                 ▼
      ┌───────────────────┐  scrape    ┌──────────────────────────┐
      │  scraper-worker   │ ─────────▶ │ Firecrawl (self-hosted   │
-     │  apps/worker      │            │ Helm release: api,       │
+     │  apps/api:worker  │            │ Helm release: api,       │
      └─────────┬─────────┘            │ workers, redis, rabbitmq,│
                │  upload .md          │ playwright, nuq-postgres)│
                ▼                      └────────────┬─────────────┘
@@ -31,7 +31,7 @@ Self-hosted data-scraping platform: a **NestJS API gateway** that accepts scrape
 | Component | Role | In-cluster DNS |
 |---|---|---|
 | NestJS API (`apps/api`) | Accepts scrape requests, persists jobs, returns `202`, serves job status | `nestjs-api.nex-scraper.svc.cluster.local:3000` |
-| Scraper worker (`apps/worker`) | Consumes the queue: Firecrawl scrape → R2 upload → job update | `deployment/scraper-worker` (no HTTP) |
+| Scraper worker (entrypoint of `apps/api`) | Consumes the queue: Firecrawl scrape → R2 upload → job update | `deployment/scraper-worker` (no HTTP) |
 | Firecrawl | Scrapes / crawls / interacts with external sites (official Helm chart) | `firecrawl-api.nex-scraper.svc.cluster.local:3002` |
 | Cloudflare R2 | Managed S3-compatible storage for raw `.md` files | external (S3 API) |
 | PostgreSQL 16 + pgvector | `jobs` table + pg-boss queue; metadata and embeddings later | `postgres.nex-scraper.svc.cluster.local:5432` |
@@ -41,8 +41,8 @@ Everything runs in the `nex-scraper` namespace. R2 is fully managed by Cloudflar
 ## Repository layout
 
 ```
-├── apps/api/           NestJS API gateway — self-contained package (own package.json, Dockerfile)
-├── apps/worker/        Job processor — Firecrawl scrape -> R2 upload -> job updates
+├── apps/api/           The platform in one package: API gateway entrypoint (main.ts)
+│                       + scraper worker entrypoint (worker.ts), one shared image
 ├── k8s/                Kubernetes manifests
 │   ├── postgres.yaml         pgvector Postgres: Deployment + Service + PVC + credentials Secret
 │   ├── r2-secret.yaml        Cloudflare R2 credentials Secret
@@ -68,13 +68,13 @@ Everything runs in the `nex-scraper` namespace. R2 is fully managed by Cloudflar
 - `k8s/postgres.yaml` → `POSTGRES_PASSWORD`
 - `k8s/r2-secret.yaml` → `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME`
 
-**2. Point the manifests at your built images** (placeholders: `ghcr.io/your-org/nex-scraper-api:latest` and `.../nex-scraper-worker:latest`):
+**2. Point the manifests at your built image** (placeholder: `ghcr.io/your-org/nex-scraper-api:latest` — both the API and worker Deployments use it):
 
 ```bash
-make image && make image-worker # builds nex-scraper-api:0.1.0 and nex-scraper-worker:0.1.0
-# then push them to your registry — or for local clusters:
-#   kind load docker-image nex-scraper-api:0.1.0 nex-scraper-worker:0.1.0
-#   minikube image load nex-scraper-api:0.1.0 nex-scraper-worker:0.1.0
+make image                      # builds nex-scraper-api:0.1.0 (API + worker entrypoints)
+# then push it to your registry — or for local clusters:
+#   kind load docker-image nex-scraper-api:0.1.0
+#   minikube image load nex-scraper-api:0.1.0
 ```
 
 **3. Deploy the stack** (idempotent — safe to re-run):
@@ -142,7 +142,7 @@ Poll for progress and the stored object key:
 - Job lifecycle: `queued` → `running` → `completed` | `failed` (errors are persisted on the row).
 - Object key layout: `scrapes/<yyyy-mm-dd>/<hostname>-<sha1(url)[:8]>-<hhmmss>.md`.
 - `404` for unknown job ids.
-- Jobs are processed by `apps/worker` (pg-boss queue in Postgres). Scale throughput with worker replicas — each processes one job at a time.
+- Jobs are processed by the worker entrypoint (`apps/api/src/worker.ts`, pg-boss queue in Postgres). Scale throughput with worker replicas — each processes one job at a time.
 
 ### `GET /health`
 
@@ -151,9 +151,8 @@ Liveness/readiness endpoint used by the k8s probes → `{"status":"ok"}`.
 ## Local development
 
 ```bash
-make install                                                # API deps
-cp apps/api/.env.example apps/api/.env                      # DATABASE_URL only
-cp apps/worker/.env.example apps/worker/.env                # DB + Firecrawl + R2
+make install                                                # dependencies (single package)
+cp apps/api/.env.example apps/api/.env                      # DB + Firecrawl + R2
 make dev            # API in watch mode on :3000
 make dev-worker     # worker in watch mode (separate terminal)
 ```
@@ -173,19 +172,19 @@ Tip: keep `FIRECRAWL_API_URL=http://localhost:3002` in the worker `.env` (the de
 | `make upgrade-firecrawl` | Re-apply Firecrawl Helm values |
 | `make psql` | psql shell inside the Postgres pod |
 | `make port-forward-api` / `make port-forward-firecrawl` | Local access to in-cluster services |
-| `make image` / `make image-worker` | Build the API / worker images |
+| `make image` | Build the platform image (API + worker entrypoints) |
 | `make scrape URL=...` | Smoke-test the endpoint (API on :3000) |
 
 ## Configuration reference
 
-**API (`apps/api`)** — injected by `k8s/nestjs.yaml`:
+**API entrypoint (`main.ts`)** — injected by `k8s/nestjs.yaml`:
 
 | Variable | Purpose |
 |---|---|
 | `PORT` | HTTP port (default `3000`) |
 | `DATABASE_URL` | Postgres DSN — holds the `jobs` table and the pg-boss queue; composed from the `postgres-credentials` Secret |
 
-**Worker (`apps/worker`)** — injected by `k8s/worker.yaml`:
+**Worker entrypoint (`worker.ts`)** — same image as the API; injected by `k8s/worker.yaml`:
 
 | Variable | Purpose | In-cluster value |
 |---|---|---|

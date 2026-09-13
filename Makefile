@@ -9,14 +9,12 @@ NAMESPACE ?= nex-scraper
 APP_DIR   := apps/api
 IMAGE     ?= nex-scraper-api
 TAG       ?= 0.1.0
-WORKER_DIR   := apps/worker
-WORKER_IMAGE ?= nex-scraper-worker
 FIRECRAWL_RELEASE ?= firecrawl
 CHART_DIR ?= .firecrawl-chart/examples/kubernetes/firecrawl-helm
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev build start clean build-worker dev-worker image \
-        image-worker deploy upgrade-firecrawl status restart logs logs-worker \
+.PHONY: help install dev dev-worker build start clean image deploy \
+        upgrade-firecrawl status restart logs logs-worker \
         logs-firecrawl port-forward-api port-forward-firecrawl psql scrape
 
 help: ## List available commands with descriptions
@@ -27,7 +25,7 @@ install: ## Install app dependencies
 	cd $(APP_DIR) && npm install
 
 dev: ## Run the API in watch mode (needs apps/api/.env)
-	cd $(APP_DIR) && npm run start:dev
+	cd $(APP_DIR) && npm run dev
 
 build: ## Compile the app (tsc -> apps/api/dist)
 	cd $(APP_DIR) && npm run build
@@ -38,18 +36,12 @@ start: ## Run the compiled app
 clean: ## Remove the build output
 	rm -rf $(APP_DIR)/dist
 
-build-worker: ## Compile the worker (tsc -> apps/worker/dist)
-	cd $(WORKER_DIR) && npm run build
-
-dev-worker: ## Run the worker in watch mode (needs apps/worker/.env)
-	cd $(WORKER_DIR) && npm run start:dev
+dev-worker: ## Run the worker in watch mode (needs apps/api/.env)
+	cd $(APP_DIR) && npm run dev:worker
 
 # --- Container ---------------------------------------------------------------
-image: ## Build the API image (override with IMAGE=... TAG=...)
+image: ## Build the platform image — API + worker entrypoints (IMAGE=... TAG=...)
 	docker build -t $(IMAGE):$(TAG) $(APP_DIR)
-
-image-worker: ## Build the worker image (override with TAG=...)
-	docker build -t $(WORKER_IMAGE):$(TAG) $(WORKER_DIR)
 
 # --- Kubernetes stack ---------------------------------------------------------
 deploy: ## One-shot deploy of the whole stack (./deploy.sh)

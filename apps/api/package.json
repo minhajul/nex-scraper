@@ -1,7 +1,7 @@
 {
   "name": "nex-scraper-api",
   "version": "0.1.0",
-  "description": "NestJS API gateway for the nex-scraper stack: accepts scrape requests, queues jobs (pg-boss) and serves job status",
+  "description": "nex-scraper platform: API gateway (main.ts) and scraper worker (worker.ts) in one image",
   "private": true,
   "engines": {
     "node": ">=20"
@@ -9,15 +9,19 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
-    "start:dev": "tsx watch src/main.ts"
+    "start:worker": "node dist/worker.js",
+    "dev": "tsx watch src/main.ts",
+    "dev:worker": "tsx watch src/worker.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1131.0",
     "@nestjs/common": "^12.0.1",
     "@nestjs/config": "^12.0.0",
     "@nestjs/core": "^12.0.1",
     "@nestjs/platform-express": "^12.0.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "dotenv": "^17.2.4",
     "pg": "^8.23.0",
     "pg-boss": "^12.31.0",
     "reflect-metadata": "^0.2.2",

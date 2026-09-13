@@ -9,7 +9,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PgBoss } from 'pg-boss';
 import { Pool } from 'pg';
-import { ensureSchema, JobsRepository, ScrapeJobRow } from './jobs.repository';
+import { ensureSchema, JobsRepository, ScrapeJobRow } from '../jobs/repository';
 
 export const SCRAPE_QUEUE = 'scrape';
 

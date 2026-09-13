@@ -1,4 +1,4 @@
-import { ScrapeJobRow } from '../jobs.repository';
+import { ScrapeJobRow } from '../../jobs/repository';
 
 /** Body of the 202 response returned by POST /api/scrape. */
 export interface ScrapeAcceptedResponse {

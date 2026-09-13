@@ -2,8 +2,8 @@
 # Scraper worker — consumes the pg-boss "scrape" queue: calls Firecrawl,
 # uploads the markdown to Cloudflare R2 and updates the job row.
 #
-# Same env contract as the API minus PORT: DATABASE_URL (jobs table +
-# queue), FIRECRAWL_* and S3_* (injected from the r2-credentials Secret).
+# Runs from the SAME image as the API (apps/api) — the worker is a second
+# entrypoint (src/worker.ts), selected via command override below.
 #
 # No HTTP endpoints, so no probes: Kubernetes restarts the pod on a
 # non-zero exit; a wedged worker surfaces via `make logs-worker`.
@@ -49,9 +49,11 @@ spec:
     spec:
       containers:
         - name: worker
-          # TODO: replace with your built image, e.g. ghcr.io/<org>/nex-scraper-worker:1.0.0
-          image: ghcr.io/your-org/nex-scraper-worker:latest
+          # Same image as the API — see k8s/nestjs.yaml
+          # TODO: replace with your built image, e.g. ghcr.io/<org>/nex-scraper-api:1.0.0
+          image: ghcr.io/your-org/nex-scraper-api:latest
           imagePullPolicy: IfNotPresent
+          command: ["node", "dist/worker.js"]
           envFrom:
             - configMapRef:
                 name: worker-config

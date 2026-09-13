@@ -1,20 +1,25 @@
 import 'dotenv/config';
+import { Pool } from 'pg';
 import { PgBoss } from 'pg-boss';
-import { validateEnv } from './config/env.validation';
-import { createPool, ensureSchema } from './db/pool';
-import { JobsRepository } from './jobs/jobs.repository';
+import { loadWorkerEnv } from './config/env';
+import { ensureSchema, JobsRepository } from './jobs/repository';
 import { FirecrawlClient } from './firecrawl/firecrawl.client';
 import { R2Storage } from './storage/r2.storage';
-import { ScrapeProcessor } from './scrape-processor';
+import { ScrapeProcessor } from './processor';
 import { logger } from './logger';
 
 const SCRAPE_QUEUE = 'scrape';
 
+/**
+ * Worker entrypoint — consumes the pg-boss "scrape" queue. Runs from the
+ * same image as the API (k8s overrides the command to `node dist/worker.js`).
+ * Framework-free on purpose: no HTTP surface, just the queue loop.
+ */
 async function main(): Promise<void> {
-  const env = validateEnv(process.env);
+  const env = loadWorkerEnv(process.env);
   logger.info('scraper-worker starting');
 
-  const pool = createPool(env.DATABASE_URL);
+  const pool = new Pool({ connectionString: env.DATABASE_URL, max: 5 });
   await ensureSchema(pool);
   const repository = new JobsRepository(pool);
 
