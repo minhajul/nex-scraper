@@ -224,6 +224,8 @@ kubectl delete namespace nex-scraper
 
 ## Roadmap
 
+See the [phase-by-phase simplification plan](docs/simplification-plan.md) for the POC-focused reliability fixes, small cleanup steps, and acceptance criteria.
+
 - Scrape metadata + vector embeddings in Postgres/pgvector (the `jobs` table is the anchor); semantic search endpoint
 - Job retries with backoff / dead-letter queue, and a batch (multi-URL) endpoint
 - SSRF hardening on the `url` parameter (allowlist / private-network blocking) before internet-facing exposure
