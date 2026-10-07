@@ -111,7 +111,7 @@ el('connect-form').onsubmit = async event => {
 };
 el('scrape-form').onsubmit = async event => {
   event.preventDefault(); if (!apiKey) return; el('submit').disabled = true; message();
-  try { const job = await request('/api/scrape', {method:'POST', body:JSON.stringify({url:el('url').value.trim()})}); select(job.id); }
+  try { const job = await request('/api/scrape', {method:'POST', body:JSON.stringify({url:el('url').value.trim()})}); el('url').value = ''; select(job.id); }
   catch (error) { message(error.message); }
   finally { el('submit').disabled = false; }
 };
