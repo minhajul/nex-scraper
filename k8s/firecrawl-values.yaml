@@ -43,7 +43,15 @@ nuqWorker:
       memory: 1Gi
 
 nuqPrefetchWorker:
-  enabled: false
+  enabled: true
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
 
 nuqPostgres:
   resources:
