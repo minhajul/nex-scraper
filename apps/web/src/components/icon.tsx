@@ -14,14 +14,27 @@ const paths = {
   copy: "M9 9h12v12H9zM5 15H3V3h12v2",
   globe:
     "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18",
+  sparkles:
+    "m12 3 1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3z",
+  search: "M21 21l-6-6m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0z",
+  external:
+    "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3",
+  refresh:
+    "M4 4v5h.582m15.356 2A8.001 8.001 0 0 0 4.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 0 1-15.357-2m15.357 2H15",
+  database:
+    "M21 6c0 1.66-4 3-9 3s-9-1.34-9-3 4-3 9-3 9 1.34 9 3zM3 6v6c0 1.66 4 3 9 3s9-1.34 9-3V6M3 12v6c0 1.66 4 3 9 3s9-1.34 9-3v-6",
+  cpu: "M4 4h16v16H4zM9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 15h3M1 9h3M1 15h3",
 };
+
 export function Icon({
   name,
   size = 20,
+  className,
   style,
 }: {
   name: keyof typeof paths;
   size?: number;
+  className?: string;
   style?: CSSProperties;
 }) {
   return (
@@ -35,18 +48,20 @@ export function Icon({
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
+      className={className}
       style={style}
     >
       <path d={paths[name]} />
     </svg>
   );
 }
+
 export function Brand() {
   return (
     <span className="brand">
       <span className="brand-mark">n</span>nex
       <span className="brand-light">scraper</span>
-      <span className="beta">POC</span>
+      <span className="beta">AI</span>
     </span>
   );
 }

@@ -42,6 +42,9 @@ kubectl --context "$CONTEXT" get namespace "$NAMESPACE" >/dev/null 2>&1 || \
   kubectl --context "$CONTEXT" create namespace "$NAMESPACE"
 
 log "Preparing credentials (existing secrets are reused)"
+if [ -f "k8s/secrets.local.yaml" ]; then
+  kube apply -f k8s/secrets.local.yaml
+fi
 if ! kube get secret api-auth >/dev/null 2>&1; then
   awk '{print} /^---$/ {exit}' k8s/nestjs.yaml > "$TEMP_DIR/api.yaml"
   API_KEY="$(kubectl create --dry-run=client -f "$TEMP_DIR/api.yaml" -o go-template='{{if .stringData}}{{index .stringData "API_KEY"}}{{else}}{{index .data "API_KEY" | base64decode}}{{end}}')"

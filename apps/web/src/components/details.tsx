@@ -69,22 +69,33 @@ export function Details({ id }: { id: string }) {
       setContentError("Unable to copy. You can download the Markdown instead.");
     }
   }
+  const lineCount = markdown ? markdown.split("\n").length : 0;
+  const charCount = markdown ? markdown.length : 0;
+
   return (
     <>
       <Link className="back-link" href="/scrapes">
-        ← All scrapes
+        ← Back to all scrapes
       </Link>
+
       <div className="page-heading">
         <div>
           <span className="eyebrow">SCRAPE DETAILS</span>
-          <h1>{job?.title || "Your scrape"}</h1>
-          <p className="detail-url">{job?.url || "Loading the source…"}</p>
+          <h1>{job?.title || "Scrape Details"}</h1>
+          {job?.url && (
+            <p className="detail-url">
+              <a href={job.url} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--muted)" }}>
+                {job.url} <Icon name="external" size={14} />
+              </a>
+            </p>
+          )}
         </div>
         {job && <Status status={job.status} />}
       </div>
+
       {error && (
         <div className="notice error" role="alert">
-          {error}{" "}
+          <Icon name="retry" size={16} /> {error}{" "}
           <button
             className="text-link"
             onClick={() => setVersion((v) => v + 1)}
@@ -93,29 +104,38 @@ export function Details({ id }: { id: string }) {
           </button>
         </div>
       )}
+
       {!job && !error && (
         <div className="panel empty" role="status">
-          Loading scrape details…
+          <span className="spinner" />
+          <p style={{ marginTop: 12 }}>Loading scrape details…</p>
         </div>
       )}
+
       {job && (
         <>
           <div className="detail-stats">
             <div className="panel">
-              <span>Collection type</span>
+              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <Icon name={job.kind === "crawl" ? "globe" : "files"} size={14} /> Collection type
+              </span>
               <strong>
                 {job.kind === "crawl" ? "Website crawl" : "Single page"}
               </strong>
             </div>
             <div className="panel">
-              <span>Pages collected</span>
+              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <Icon name="files" size={14} /> Pages collected
+              </span>
               <strong>
                 {job.pageCount}
                 {job.pageTotal > 0 ? ` / ${job.pageTotal}` : ""}
               </strong>
             </div>
             <div className="panel">
-              <span>Content size</span>
+              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <Icon name="database" size={14} /> R2 storage size
+              </span>
               <strong>
                 {job.sizeBytes === null
                   ? "—"
@@ -123,70 +143,80 @@ export function Details({ id }: { id: string }) {
               </strong>
             </div>
             <div className="panel">
-              <span>Created</span>
+              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <Icon name="clock" size={14} /> Ingested timestamp
+              </span>
               <strong>{date(job.createdAt)}</strong>
             </div>
           </div>
+
           {active(job) && (
             <div className="notice progress" role="status">
               <span className="spinner" />
               <div>
                 <strong>
                   {job.status === "queued"
-                    ? "Your scrape is in the queue."
-                    : "Collecting your content…"}
+                    ? "Your scrape is in the ingestion queue."
+                    : "Extracting content with Firecrawl…"}
                 </strong>
                 <p>
-                  This page updates automatically.{" "}
-                  {job.kind === "crawl"
-                    ? "Website crawls can take several minutes."
-                    : "You can leave and come back anytime."}
+                  This view auto-refreshes. Content will stream to Cloudflare R2 and AI Search automatically.
                 </p>
               </div>
             </div>
           )}
+
           {job.status === "failed" && (
             <div className="failure-panel">
               <div>
-                <h2>This scrape needs another try.</h2>
+                <h2>Ingestion did not complete</h2>
                 <p>{job.error || "The scrape could not be completed."}</p>
                 <small>
-                  Retry creates a new job and keeps this attempt in your
-                  history.
+                  Retry spawns a clean job and preserves this record in history.
                 </small>
               </div>
               <button className="button dark" onClick={retry} disabled={busy}>
-                <Icon name="retry" size={18} />
+                <Icon name="retry" size={16} />
                 {busy ? "Retrying…" : "Retry scrape"}
               </button>
             </div>
           )}
+
           {job.warning && <p className="notice warning">{job.warning}</p>}
+
           <section className="panel">
             <div className="panel-heading">
-              <div>
-                <h2>Scraped content</h2>
-                <span className="subtle">Clean Markdown, ready to use</span>
+              <div className="panel-title-group">
+                <h2>Extracted Markdown Content</h2>
+                <span className="subtle">
+                  {markdown !== null
+                    ? `${lineCount.toLocaleString()} lines • ${charCount.toLocaleString()} characters stored in R2`
+                    : "Clean Markdown, ready for AI synthesis or LLM pipelines"}
+                </span>
               </div>
               {markdown !== null && (
                 <div className="content-actions">
+                  <Link href="/dashboard#search" className="button secondary small" title="Query this document in AI Search">
+                    <Icon name="sparkles" size={15} /> Ask AI
+                  </Link>
                   <button className="button secondary small" onClick={copy}>
-                    <Icon name="copy" size={16} />
+                    <Icon name={copied ? "check" : "copy"} size={15} />
                     {copied ? "Copied" : "Copy"}
                   </button>
                   <a
                     className="button secondary small"
                     href={`/api/scrape/${id}/content?download=1`}
                   >
-                    <Icon name="download" size={16} />
+                    <Icon name="download" size={15} />
                     Download
                   </a>
                 </div>
               )}
             </div>
+
             {contentError && (
               <p className="notice error" role="alert">
-                {contentError}{" "}
+                <Icon name="retry" size={16} /> {contentError}{" "}
                 <button
                   className="text-link"
                   onClick={() => setVersion((v) => v + 1)}
@@ -195,6 +225,7 @@ export function Details({ id }: { id: string }) {
                 </button>
               </p>
             )}
+
             {markdown !== null ? (
               <pre className="markdown">{markdown}</pre>
             ) : (
@@ -202,12 +233,13 @@ export function Details({ id }: { id: string }) {
                 <Icon name="files" size={28} />
                 <p>
                   {job.status === "completed"
-                    ? "Loading saved content…"
-                    : "Your content will appear here when the scrape completes."}
+                    ? "Retrieving content from R2 storage…"
+                    : "Extracted markdown will display here once scraping completes."}
                 </p>
               </div>
             )}
           </section>
+
           <div className="job-meta">
             <span>
               Job ID <code>{job.id}</code>

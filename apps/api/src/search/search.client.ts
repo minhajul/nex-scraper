@@ -30,10 +30,30 @@ export class SearchClient {
         }),
       },
     );
-    if (!response.ok) throw new Error(`AI Search returned HTTP ${response.status}`);
-    const body = await response.json() as { success?: boolean; result?: { chunks?: unknown } };
-    if (body.success !== true || !Array.isArray(body.result?.chunks)) {
-      throw new Error('AI Search returned an invalid response');
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      let detail = errText;
+      try {
+        const parsed = JSON.parse(errText) as { errors?: Array<{ message: string; code?: number }> };
+        if (Array.isArray(parsed.errors) && parsed.errors.length > 0) {
+          detail = parsed.errors.map(e => e.message).join('; ');
+        }
+      } catch {}
+      throw new Error(`AI Search returned HTTP ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ''}`);
+    }
+    const body = (await response.json().catch(() => ({}))) as {
+      success?: boolean;
+      errors?: Array<{ message: string }>;
+      result?: { chunks?: unknown };
+    };
+    if (body.success !== true) {
+      const detail = Array.isArray(body.errors) && body.errors.length > 0
+        ? body.errors.map(e => e.message).join('; ')
+        : 'invalid response';
+      throw new Error(`AI Search failed: ${detail}`);
+    }
+    if (!Array.isArray(body.result?.chunks)) {
+      throw new Error('AI Search response missing chunks');
     }
     return body.result.chunks.filter((chunk): chunk is SearchChunk =>
       typeof chunk?.id === 'string' && typeof chunk?.text === 'string' &&

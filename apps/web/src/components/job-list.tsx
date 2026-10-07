@@ -3,6 +3,14 @@ import Link from "next/link";
 import { Job, date } from "@/lib/client";
 import { Icon } from "./icon";
 
+function safeHostname(rawUrl: string) {
+  try {
+    return new URL(rawUrl).hostname;
+  } catch {
+    return rawUrl;
+  }
+}
+
 export function Status({ status }: { status: Job["status"] }) {
   return (
     <span className={`badge ${status}`}>
@@ -11,11 +19,13 @@ export function Status({ status }: { status: Job["status"] }) {
     </span>
   );
 }
+
 export function JobList({ jobs, loading }: { jobs: Job[]; loading: boolean }) {
   if (loading && jobs.length === 0)
     return (
       <div className="empty" role="status">
-        Loading your scrapes…
+        <span className="spinner" />
+        <p style={{ marginTop: 12 }}>Loading your scrapes…</p>
       </div>
     );
   if (!jobs.length)
@@ -51,10 +61,10 @@ export function JobList({ jobs, loading }: { jobs: Job[]; loading: boolean }) {
               <td>
                 <Link className="job-source" href={`/scrapes/${job.id}`}>
                   <span className="source-icon">
-                    <Icon name="globe" size={18} />
+                    <Icon name={job.kind === "crawl" ? "globe" : "files"} size={17} />
                   </span>
                   <span>
-                    <strong>{job.title || new URL(job.url).hostname}</strong>
+                    <strong>{job.title || safeHostname(job.url)}</strong>
                     <small>{job.url}</small>
                   </span>
                 </Link>
@@ -63,7 +73,7 @@ export function JobList({ jobs, loading }: { jobs: Job[]; loading: boolean }) {
                 <Status status={job.status} />
               </td>
               <td className="table-muted">
-                {job.kind === "crawl" ? "Website" : "Page"}
+                {job.kind === "crawl" ? "Website crawl" : "Single page"}
               </td>
               <td className="table-muted">{date(job.createdAt)}</td>
               <td>
@@ -72,7 +82,7 @@ export function JobList({ jobs, loading }: { jobs: Job[]; loading: boolean }) {
                   href={`/scrapes/${job.id}`}
                   aria-label={`View scrape ${job.url}`}
                 >
-                  <Icon name="arrow" size={18} />
+                  <Icon name="arrow" size={16} />
                 </Link>
               </td>
             </tr>

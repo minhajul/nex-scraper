@@ -25,10 +25,15 @@ index it. Search needs a real Cloudflare R2 bucket and an AI Search instance.
    are not required: isolation uses the built-in `folder` field.
 3. Create an account API token with AI Search Run and Edit permissions. Keep the
    instance private; all browser requests go through the authenticated API.
-4. Apply credentials directly into Kubernetes via stdin Heredoc (zero files created on disk):
+4. Put credentials in `k8s/secrets.local.yaml` (ignored by Git):
 
-   ```sh
-   cat <<EOF | kubectl apply -f -
+   Edit `k8s/secrets.local.yaml` (template available at `k8s/secrets.local.yaml.example`):
+   ```yaml
+   apiVersion: v1
+   kind: Namespace
+   metadata:
+     name: nex-scraper
+   ---
    apiVersion: v1
    kind: Secret
    metadata:
@@ -53,8 +58,13 @@ index it. Search needs a real Cloudflare R2 bucket and an AI Search instance.
      AI_SEARCH_INSTANCE: "YOUR_INSTANCE_NAME"
      AI_SEARCH_NAMESPACE: "default"
      CLOUDFLARE_AI_MODEL: "@cf/meta/llama-3.1-8b-instruct"
-   EOF
    ```
+
+   Apply it manually with:
+   ```sh
+   make secrets
+   ```
+   *(Or simply run `make run`, which automatically applies `k8s/secrets.local.yaml` if present).*
 
    Then deploy/start the application:
    ```sh

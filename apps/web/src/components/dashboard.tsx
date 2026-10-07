@@ -7,6 +7,12 @@ import { Icon } from "./icon";
 import { Search } from "./search";
 import { JobList } from "./job-list";
 
+const SAMPLE_URLS = [
+  { label: "Anthropic Docs", url: "https://docs.anthropic.com/en/docs/welcome" },
+  { label: "Cloudflare Docs", url: "https://developers.cloudflare.com/workers/" },
+  { label: "Hacker News", url: "https://news.ycombinator.com" },
+];
+
 export function Dashboard() {
   const router = useRouter();
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -15,6 +21,7 @@ export function Dashboard() {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -37,14 +44,18 @@ export function Dashboard() {
       clearTimeout(timer);
     };
   }, []);
+
   async function submit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    const targetUrl = url.trim();
+    if (!targetUrl || busy) return;
+
     setBusy(true);
     setError("");
     try {
       const job = await api<Job>("scrape", {
         method: "POST",
-        body: JSON.stringify({ url: url.trim(), mode }),
+        body: JSON.stringify({ url: targetUrl, mode }),
       });
       setUrl("");
       router.push(`/scrapes/${job.id}`);
@@ -53,39 +64,78 @@ export function Dashboard() {
       setBusy(false);
     }
   }
+
   return (
     <>
       <div className="page-heading">
         <div>
-          <span className="eyebrow">YOUR WORKSPACE</span>
-          <h1>Let’s collect something useful.</h1>
-          <p>Give us a URL. We’ll take care of the content.</p>
+          <span className="eyebrow">WORKSPACE DASHBOARD</span>
+          <h1>Web Intelligence & Extraction</h1>
+          <p>Scrape, store in Cloudflare R2, index into AI Search, and query with Workers AI.</p>
         </div>
         <span className="heading-icon">
-          <Icon name="link" size={26} />
+          <Icon name="sparkles" size={24} />
         </span>
       </div>
+
+      <div className="pipeline-strip" title="Active ingestion & retrieval pipeline">
+        <span className="pipeline-pill">
+          <Icon name="globe" size={14} /> Firecrawl Crawl Engine
+        </span>
+        <span className="pipeline-arrow">→</span>
+        <span className="pipeline-pill">
+          <Icon name="database" size={14} /> Cloudflare R2 Storage
+        </span>
+        <span className="pipeline-arrow">→</span>
+        <span className="pipeline-pill">
+          <Icon name="search" size={14} /> Cloudflare AI Search
+        </span>
+        <span className="pipeline-arrow">→</span>
+        <span className="pipeline-pill">
+          <Icon name="cpu" size={14} /> Workers AI (Llama 3.1 8B)
+        </span>
+      </div>
+
       <section className="panel scrape-panel">
         <div className="panel-heading">
-          <h2>New scrape</h2>
-          <span className="subtle">A URL is all you need</span>
+          <div className="panel-title-group">
+            <h2>New Ingestion Job</h2>
+            <span className="subtle">Extract markdown and automatically index for semantic Q&A</span>
+          </div>
         </div>
+
         <form onSubmit={submit}>
-          <label htmlFor="url">Website URL</label>
+          <label htmlFor="url">Target Website or Page URL</label>
           <div className="url-input">
-            <Icon name="link" />
+            <Icon name="link" size={18} />
             <input
               id="url"
               type="url"
-              placeholder="https://example.com"
+              placeholder="https://example.com/docs"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               required
               disabled={busy}
             />
           </div>
+
+          <div className="search-suggestions" style={{ marginTop: 10, marginBottom: 18 }}>
+            <span className="suggestions-label">Try sample:</span>
+            {SAMPLE_URLS.map((sample, idx) => (
+              <button
+                key={idx}
+                type="button"
+                className="suggestion-chip"
+                disabled={busy}
+                onClick={() => setUrl(sample.url)}
+              >
+                {sample.label}
+              </button>
+            ))}
+          </div>
+
           <fieldset className="mode-options">
-            <legend>What would you like to collect?</legend>
+            <legend>Extraction Scope</legend>
             <label className={`mode-card ${mode === "scrape" ? "chosen" : ""}`}>
               <input
                 type="radio"
@@ -97,9 +147,9 @@ export function Dashboard() {
               />
               <span>
                 <strong>Single page</strong>
-                <small>Just the URL you provide</small>
+                <small>Ingest exact target URL (fastest)</small>
               </span>
-              <Icon name="files" />
+              <Icon name="files" size={20} />
             </label>
             <label className={`mode-card ${mode === "crawl" ? "chosen" : ""}`}>
               <input
@@ -112,31 +162,45 @@ export function Dashboard() {
               />
               <span>
                 <strong>Website crawl</strong>
-                <small>Up to 25 pages on the same website</small>
+                <small>Traverse up to 25 linked sub-pages</small>
               </span>
-              <Icon name="globe" />
+              <Icon name="globe" size={20} />
             </label>
           </fieldset>
+
           {error && (
             <p className="notice error" role="alert">
-              {error}
+              <Icon name="retry" size={16} /> {error}
             </p>
           )}
+
           <div className="form-footer">
             <span>
-              <Icon name="check" size={16} /> Saved as clean Markdown
+              <Icon name="check" size={16} /> Saved directly to R2 bucket & PostgreSQL
             </span>
-            <button className="button dark" disabled={busy}>
-              {busy ? "Submitting…" : "Start scraping"}{" "}
-              <Icon name="arrow" size={18} />
+            <button className="button dark" disabled={busy || !url.trim()}>
+              {busy ? (
+                <>
+                  <span className="spinner" /> Ingesting…
+                </>
+              ) : (
+                <>
+                  Start extraction <Icon name="arrow" size={16} />
+                </>
+              )}
             </button>
           </div>
         </form>
       </section>
+
       <Search />
+
       <section className="panel">
         <div className="panel-heading">
-          <h2>Recent scrapes</h2>
+          <div className="panel-title-group">
+            <h2>Recent Scrapes</h2>
+            <span className="subtle">Latest extraction jobs and indexing statuses</span>
+          </div>
           <Link className="text-link" href="/scrapes">
             View all <Icon name="arrow" size={16} />
           </Link>

@@ -24,9 +24,10 @@ export class SearchService {
   constructor(private readonly config: ConfigService, private readonly jobs: JobsService) {}
 
   async search(query: string, ownerId: string, limit = 20): Promise<SearchResponse> {
-    const account = this.config.get<string>('CLOUDFLARE_ACCOUNT_ID');
-    const instance = this.config.get<string>('AI_SEARCH_INSTANCE');
-    const token = this.config.get<string>('CLOUDFLARE_API_TOKEN');
+    const clean = (val?: string) => val?.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+    const account = clean(this.config.get<string>('CLOUDFLARE_ACCOUNT_ID'));
+    const instance = clean(this.config.get<string>('AI_SEARCH_INSTANCE'));
+    const token = clean(this.config.get<string>('CLOUDFLARE_API_TOKEN'));
     if (!account || !instance || !token) {
       throw new ServiceUnavailableException('Search is not configured yet. Connect Cloudflare AI Search to your R2 bucket to enable it.');
     }
@@ -49,8 +50,9 @@ export class SearchService {
         }).slice(0, limit),
       };
     } catch (error) {
-      this.logger.warn(error instanceof Error ? error.message : 'Search failed');
-      throw new ServiceUnavailableException('Search is temporarily unavailable. Please try again shortly.');
+      const detail = error instanceof Error ? error.message : 'Search failed';
+      this.logger.error(`Search failed: ${detail}`);
+      throw new ServiceUnavailableException(detail);
     }
   }
 }

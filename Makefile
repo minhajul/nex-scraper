@@ -21,7 +21,7 @@ PORT_db := 5432
 LOCAL_PORT ?= $(PORT_$(SERVICE))
 
 .DEFAULT_GOAL := help
-.PHONY: help run key install dev dev-api dev-worker build start clean test e2e image deploy status restart logs forward psql scrape upgrade-firecrawl destroy
+.PHONY: help run key install dev dev-api dev-worker build start clean test e2e image deploy status restart logs forward psql scrape upgrade-firecrawl destroy secrets
 
 help:
 	@printf '%s\n' \
@@ -40,6 +40,7 @@ help:
 	  '  make test                Run focused tests' \
 	  '  make e2e                 Run isolated end-to-end checks (Docker)' \
 	  '' 'Deployment' \
+	  '  make secrets             Apply credentials from k8s/secrets.local.yaml' \
 	  '  make image               Build image (IMAGE=name:tag)' \
 	  '  make deploy              Deploy the stack to Kubernetes' \
 	  '  make upgrade-firecrawl   Update the existing Firecrawl release' \
@@ -95,6 +96,14 @@ run:
 
 key:
 	@kubectl -n $(NAMESPACE) get secret api-auth -o go-template='{{index .data "API_KEY" | base64decode}}{{"\n"}}'
+
+secrets:
+	@if [ ! -f k8s/secrets.local.yaml ]; then \
+	  printf 'Error: k8s/secrets.local.yaml not found.\nCopy k8s/secrets.local.yaml.example to k8s/secrets.local.yaml and add your keys.\n' >&2; \
+	  exit 1; \
+	fi
+	kubectl apply -f k8s/secrets.local.yaml
+	@printf '==> Secrets applied from k8s/secrets.local.yaml\n'
 
 deploy:
 	./deploy.sh

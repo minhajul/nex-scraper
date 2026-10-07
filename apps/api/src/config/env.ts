@@ -3,7 +3,11 @@ function requireString(config: Record<string, unknown>, key: string): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new Error(`Missing required environment variable: ${key}`);
   }
-  return value.trim();
+  const cleaned = value.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+  if (cleaned.length === 0) {
+    throw new Error(`Environment variable ${key} cannot be empty`);
+  }
+  return cleaned;
 }
 
 function requireUrl(config: Record<string, unknown>, key: string): string {
