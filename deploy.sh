@@ -25,15 +25,17 @@ kubectl --context "$CONTEXT" cluster-info >/dev/null
 if [ "$CONTEXT" = minikube ]; then command -v minikube >/dev/null; fi
 if [[ "$CONTEXT" = kind-* ]]; then command -v kind >/dev/null; fi
 IMAGE="nex-scraper-api:local-$(date +%s)-$(openssl rand -hex 3)"
+WEB_IMAGE="${IMAGE/nex-scraper-api/nex-scraper-web}"
 TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT
 umask 077
 
 log "Building application for $CONTEXT"
 docker build -t "$IMAGE" apps/api
+docker build -t "$WEB_IMAGE" apps/web
 case "$CONTEXT" in
-  kind-*) kind load docker-image "$IMAGE" --name "${CONTEXT#kind-}" ;;
-  minikube) minikube image load "$IMAGE" ;;
+  kind-*) kind load docker-image "$IMAGE" "$WEB_IMAGE" --name "${CONTEXT#kind-}" ;;
+  minikube) minikube image load "$IMAGE" "$WEB_IMAGE" ;;
 esac
 
 kubectl --context "$CONTEXT" get namespace "$NAMESPACE" >/dev/null 2>&1 || \
@@ -74,16 +76,18 @@ log "Starting Firecrawl (first download can take several minutes)"
 helm upgrade --install firecrawl "$CHART_PATH" --kube-context "$CONTEXT" \
   --namespace "$NAMESPACE" --values k8s/firecrawl-values.yaml --wait --timeout 20m
 
-log "Starting API and worker"
+log "Starting API, worker and Next.js"
 without_secret k8s/nestjs.yaml | sed "s|ghcr.io/your-org/nex-scraper-api:0.1.0|$IMAGE|g" | kube apply -f -
 sed "s|ghcr.io/your-org/nex-scraper-api:0.1.0|$IMAGE|g" k8s/worker.yaml | kube apply -f -
+sed "s|ghcr.io/your-org/nex-scraper-web:0.1.0|$WEB_IMAGE|g" k8s/web.yaml | kube apply -f -
+kube rollout status deployment/nex-web --timeout=300s
 kube rollout status deployment/nestjs-api --timeout=300s
 kube rollout status deployment/scraper-worker --timeout=300s
 
 log "Ready. Use: make scrape URL=https://example.com"
 if [ "${1:-}" = run ]; then
-  printf 'API: http://localhost:3000\nCtrl+C stops forwarding; the stack and data remain in Kubernetes.\n'
-  kube port-forward svc/nestjs-api 3000:3000
+  printf 'App: http://localhost:3000 — create an account to get started\nCtrl+C stops forwarding; the stack and data remain in Kubernetes.\n'
+  kube port-forward svc/nex-web 3000:3000
 else
   printf 'Use make forward to open localhost:3000. Use make key to show your API key.\n'
 fi
