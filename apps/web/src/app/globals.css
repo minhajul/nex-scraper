@@ -1467,8 +1467,91 @@ input[type="radio"] {
 .search-result-heading .text-link { flex-shrink: 0; font-size: 12px; }
 .search-source { display: block; margin-top: 7px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .search-excerpt { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; font-size: 14px; margin-bottom: 0; }
+.search-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 0 28px 16px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+.search-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  transition: all 0.15s ease;
+}
+.search-tab:hover {
+  color: var(--ink);
+  background: #f0f4f1;
+}
+.search-tab.active {
+  color: var(--ink);
+  background: var(--mint);
+}
+.ask-answer-box {
+  background: #f9fbf9;
+  border: 1px solid #dce4dd;
+  border-radius: 12px;
+  padding: 20px 22px;
+  margin-bottom: 24px;
+}
+.ask-answer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--green);
+  margin-bottom: 12px;
+}
+.ask-answer-text {
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ask-citations-heading {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 12px;
+}
+.citation-item {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.citation-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.citation-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.citation-num {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--green);
+  background: var(--mint);
+  padding: 2px 7px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
 @media (max-width: 600px) {
+  .search-tabs { padding-left: 20px; padding-right: 20px; }
   .search-form, .search-panel > div[aria-live] { padding-left: 20px; padding-right: 20px; }
   .search-controls { flex-direction: column; }
-  .search-result-heading { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .search-result-heading, .citation-header { align-items: flex-start; flex-direction: column; gap: 8px; }
 }

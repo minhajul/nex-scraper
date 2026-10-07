@@ -21,7 +21,7 @@ PORT_db := 5432
 LOCAL_PORT ?= $(PORT_$(SERVICE))
 
 .DEFAULT_GOAL := help
-.PHONY: help run key install dev dev-api dev-worker build start clean test e2e image deploy status restart logs forward psql scrape upgrade-firecrawl
+.PHONY: help run key install dev dev-api dev-worker build start clean test e2e image deploy status restart logs forward psql scrape upgrade-firecrawl destroy
 
 help:
 	@printf '%s\n' \
@@ -47,7 +47,8 @@ help:
 	  '  make status / restart    Inspect / restart the application' \
 	  '  make logs SERVICE=web|api|worker|firecrawl|db' \
 	  '  make forward SERVICE=web|api|firecrawl|db [LOCAL_PORT=...]' \
-	  '  make psql                Open a database shell'
+	  '  make psql                Open a database shell' \
+	  '  make destroy             Teardown Kubernetes namespace, secrets and volumes'
 
 install:
 	$(NPM) ci
@@ -121,6 +122,12 @@ forward:
 
 psql:
 	kubectl -n $(NAMESPACE) exec -it deployment/postgres -- psql -U postgres -d nex_scraper
+
+destroy:
+	@printf '==> Tearing down Kubernetes namespace "%s" and all associated resources...\n' "$(NAMESPACE)"
+	-helm uninstall firecrawl -n $(NAMESPACE) 2>/dev/null || true
+	kubectl delete namespace $(NAMESPACE) --ignore-not-found=true
+	@printf '==> Namespace "%s" and all resources (pods, volumes, secrets) destroyed.\n' "$(NAMESPACE)"
 
 scrape: export REQUEST_URL := $(value URL)
 scrape: export REQUEST_API_KEY := $(value API_KEY)

@@ -8,11 +8,14 @@ function requireString(config: Record<string, unknown>, key: string): string {
 
 function requireUrl(config: Record<string, unknown>, key: string): string {
   const value = requireString(config, key);
+  let parsed: URL;
   try {
-
-    new URL(value);
+    parsed = new URL(value);
   } catch {
     throw new Error(`Environment variable ${key} must be a valid URL, got "${value}"`);
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    throw new Error(`Environment variable ${key} must use http:// or https://, got "${value}"`);
   }
   return value.replace(/\/+$/, '');
 }
