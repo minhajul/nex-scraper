@@ -7,8 +7,10 @@ import { FirecrawlClient } from './firecrawl/firecrawl.client';
 import { R2Storage } from './storage/r2.storage';
 import { ScrapeProcessor } from './processor';
 import { logger } from './logger';
-
-const SCRAPE_QUEUE = 'scrape';
+import {
+  DATABASE_TIMEOUT_MS, ensureScrapeQueue, REAP_INTERVAL_MS, SCRAPE_QUEUE,
+  WORKER_SHUTDOWN_TIMEOUT_MS,
+} from './jobs/policy';
 
 /**
  * Worker entrypoint — consumes the pg-boss "scrape" queue. Runs from the
@@ -19,7 +21,10 @@ async function main(): Promise<void> {
   const env = loadWorkerEnv(process.env);
   logger.info('scraper-worker starting');
 
-  const pool = new Pool({ connectionString: env.DATABASE_URL, max: 5 });
+  const pool = new Pool({
+    connectionString: env.DATABASE_URL, max: 5,
+    connectionTimeoutMillis: DATABASE_TIMEOUT_MS, statement_timeout: DATABASE_TIMEOUT_MS,
+  });
   await ensureSchema(pool);
   const repository = new JobsRepository(pool);
 
@@ -34,10 +39,12 @@ async function main(): Promise<void> {
     }),
   );
 
-  const boss = new PgBoss({ connectionString: env.DATABASE_URL });
+  const boss = new PgBoss({
+    connectionString: env.DATABASE_URL, connectionTimeoutMillis: DATABASE_TIMEOUT_MS,
+  });
   boss.on('error', (error: Error) => logger.error(`pg-boss: ${error.message}`));
   await boss.start();
-  await boss.createQueue(SCRAPE_QUEUE);
+  await ensureScrapeQueue(boss);
   await boss.work<{ jobId: string }>(SCRAPE_QUEUE, { batchSize: 1 }, async (jobs) => {
     for (const job of jobs) {
       await processor.process(job.data.jobId);
@@ -47,7 +54,6 @@ async function main(): Promise<void> {
   logger.info('Scraper worker ready — waiting for scrape jobs');
 
   // Reconcile jobs orphaned by a crashed/restarted worker pod.
-  const REAP_INTERVAL_MS = 60_000;
   const reapTimer = setInterval(() => {
     repository
       .reapStaleRunning()
@@ -61,11 +67,14 @@ async function main(): Promise<void> {
       );
   }, REAP_INTERVAL_MS);
 
+  let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logger.info(`${signal} received — draining`);
     clearInterval(reapTimer);
     try {
-      await boss.stop({ graceful: true });
+      await boss.stop({ graceful: true, timeout: WORKER_SHUTDOWN_TIMEOUT_MS });
     } catch (error) {
       logger.error(`pg-boss stop failed: ${error instanceof Error ? error.message : String(error)}`);
     }

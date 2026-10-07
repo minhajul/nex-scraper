@@ -141,7 +141,9 @@ Poll for progress and the stored object key:
 }
 ```
 
-- Job lifecycle: `queued` → `running` → `completed` | `failed` (errors are persisted on the row).
+- Job lifecycle: `queued` → `running` → `completed` | `failed` (errors are persisted on the row). Failed jobs stay failed: automatic queue and upload retries are disabled; submit a new job to retry.
+- Processing budgets: Firecrawl 90s, R2 upload 30s, application database queries 5s. Queue expiry is 180s; interrupted running jobs are failed after 210s by a reaper every 60s when a worker is available. Worker shutdown drains for up to 150s, within a 180s Kubernetes grace period. Settings live in `apps/api/src/jobs/policy.ts`.
+- Startup updates existing queue defaults. Messages published before the update retain their original queue options; terminal job guards prevent them from scraping completed or failed jobs again.
 - Object key layout: `scrapes/<jobId>.md` for new jobs; existing job keys remain unchanged.
 - `404` for unknown job ids.
 - Jobs are processed by the worker entrypoint (`apps/api/src/worker.ts`, pg-boss queue in Postgres). Scale throughput with worker replicas — each processes one job at a time.
@@ -162,6 +164,8 @@ make dev-worker     # worker in watch mode (separate terminal)
 Tip: keep `FIRECRAWL_API_URL=http://localhost:3002` in the worker `.env` (the default) and run `make port-forward-firecrawl` — your local worker then talks to the in-cluster Firecrawl. Both apps need a reachable Postgres (`DATABASE_URL`); `make psql` opens a shell in the in-cluster one.
 
 ## Testing
+
+`npm test --prefix apps/api` builds the package and runs focused validation, processor, and timeout tests using Node’s built-in test runner.
 
 `make e2e` runs the async flow end-to-end in isolation: it builds the package, boots a throwaway Postgres container (Docker, pgvector image when pullable), a mock Firecrawl and a fake S3, then asserts the whole lifecycle — enqueue → 202 → poll to completion → storage read-back, validation errors, and the storage-outage failure path (job row ends `failed` with the error persisted). No cluster or real credentials needed; everything is cleaned up on exit.
 

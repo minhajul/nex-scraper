@@ -85,6 +85,9 @@ for _ in $(seq 1 20); do
 done
 curl -s -o /dev/null "http://127.0.0.1:${S3_PORT}/" || die "fake S3 did not start"
 
+log "Seeding previous queue settings to verify startup upgrades"
+E2E_DATABASE_URL="$DB_URL" node "$E2E_DIR/seed-queue.mjs"
+
 log "Starting worker + API entrypoints"
 FIRECRAWL_API_URL="http://127.0.0.1:${FIRECRAWL_PORT}" FIRECRAWL_API_KEY=fc-nex-local \
   S3_ENDPOINT="http://127.0.0.1:${S3_PORT}" S3_ACCESS_KEY_ID=S3RVER S3_SECRET_ACCESS_KEY=S3RVER \
@@ -134,5 +137,7 @@ case "$ERROR_TEXT" in
   *"Object storage upload failed"*) info "job failed with persisted error: $ERROR_TEXT" ;;
   *) die "unexpected failure reason: '$ERROR_TEXT'" ;;
 esac
+
+E2E_DATABASE_URL="$DB_URL" E2E_JOB_ID="$FAIL_ID" node "$E2E_DIR/assert-failure.mjs"
 
 log "E2E PASSED"

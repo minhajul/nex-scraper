@@ -7,6 +7,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const require = createRequire(new URL('../apps/api/package.json', import.meta.url));
 const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
 const { Pool } = require('pg');
+const { PgBoss } = require('pg-boss');
+const { SCRAPE_QUEUE, SCRAPE_QUEUE_OPTIONS } = require('./dist/jobs/policy');
 const { JobsRepository } = require('./dist/jobs/repository');
 
 const API = process.env.E2E_API_URL ?? 'http://127.0.0.1:3100';
@@ -111,6 +113,20 @@ const missing = await fetch(`${API}/api/scrape/00000000-0000-4000-8000-000000000
   headers: AUTH,
 });
 ok('unknown job -> 404', missing.status === 404, `got ${missing.status}`);
+
+// Both entrypoints must update the old queue defaults seeded by e2e.sh.
+const boss = new PgBoss({ connectionString: process.env.E2E_DATABASE_URL });
+try {
+  await boss.start();
+  const queue = await boss.getQueue(SCRAPE_QUEUE);
+  ok('existing queue retries are disabled', queue.retryLimit === 0);
+  ok('existing queue expiry matches policy', queue.expireInSeconds === SCRAPE_QUEUE_OPTIONS.expireInSeconds);
+  const [message] = await boss.findJobs(SCRAPE_QUEUE, { data: { jobId: accepted.id } });
+  ok('published message uses explicit retry and expiry policy',
+    message?.retryLimit === 0 && message?.expireInSeconds === SCRAPE_QUEUE_OPTIONS.expireInSeconds);
+} finally {
+  await boss.stop();
+}
 
 // Real database checks for concurrent claims and terminal transition guards.
 const pool = new Pool({ connectionString: process.env.E2E_DATABASE_URL });

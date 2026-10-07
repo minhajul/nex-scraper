@@ -10,8 +10,9 @@ import { ConfigService } from '@nestjs/config';
 import { PgBoss } from 'pg-boss';
 import { Pool } from 'pg';
 import { ensureSchema, JobsRepository, ScrapeJobRow } from '../jobs/repository';
-
-export const SCRAPE_QUEUE = 'scrape';
+import {
+  DATABASE_TIMEOUT_MS, ensureScrapeQueue, SCRAPE_QUEUE, SCRAPE_QUEUE_OPTIONS,
+} from '../jobs/policy';
 
 /**
  * Owns the scrape-job domain: the durable `jobs` table and the pg-boss
@@ -30,21 +31,24 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit(): Promise<void> {
     const connectionString = this.config.getOrThrow<string>('DATABASE_URL');
 
-    this.pool = new Pool({ connectionString });
+    this.pool = new Pool({
+      connectionString, connectionTimeoutMillis: DATABASE_TIMEOUT_MS,
+      statement_timeout: DATABASE_TIMEOUT_MS,
+    });
     await ensureSchema(this.pool);
     this.repository = new JobsRepository(this.pool);
 
-    this.boss = new PgBoss({ connectionString });
+    this.boss = new PgBoss({ connectionString, connectionTimeoutMillis: DATABASE_TIMEOUT_MS });
     this.boss.on('error', (error: Error) => this.logger.error(`pg-boss: ${error.message}`));
     await this.boss.start();
-    await this.boss.createQueue(SCRAPE_QUEUE);
+    await ensureScrapeQueue(this.boss);
     this.logger.log(`Scrape queue "${SCRAPE_QUEUE}" ready (pg-boss)`);
   }
 
   async enqueueScrape(url: string): Promise<ScrapeJobRow> {
     const job = await this.repository.createJob(url);
     try {
-      await this.boss.send(SCRAPE_QUEUE, { jobId: job.id });
+      await this.boss.send(SCRAPE_QUEUE, { jobId: job.id }, SCRAPE_QUEUE_OPTIONS);
       this.logger.log(`Enqueued scrape job ${job.id} for ${url}`);
       return job;
     } catch (error) {

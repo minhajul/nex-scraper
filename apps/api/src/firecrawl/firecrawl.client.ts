@@ -1,3 +1,5 @@
+import { SCRAPE_TIMEOUT_MS } from '../jobs/policy';
+
 export interface FirecrawlClientOptions {
   baseUrl: string;
   apiKey: string;
@@ -7,8 +9,6 @@ export interface ScrapeResult {
   markdown: string;
   title?: string;
 }
-
-const SCRAPE_TIMEOUT_MS = 90_000;
 
 interface FirecrawlScrapeResponse {
   success: boolean;

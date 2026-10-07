@@ -1,4 +1,5 @@
 import { Pool } from 'pg';
+import { STALE_JOB_SECONDS } from './policy';
 
 /**
  * The domain row for a scrape job — the durable, queryable record of one
@@ -167,7 +168,8 @@ export class JobsRepository {
    * A worker crash/eviction mid-scrape leaves its row in 'running' forever
    * (pg-boss expires the queue job with retries disabled and never touches
    * the domain row). The worker reaps those on a timer. The threshold sits
-   * well above the 90s scrape timeout so live jobs are never reaped.
+   * above the complete processing budget and queue expiry so live work
+   * has time to finish. Conditional transitions preserve terminal results.
    */
   async reapStaleRunning(): Promise<string[]> {
     const result = await this.pool.query(
@@ -176,8 +178,9 @@ export class JobsRepository {
            error = 'reaped: interrupted (worker restart or crash)',
            finished_at = now(),
            updated_at = now()
-       WHERE status = 'running' AND updated_at < now() - interval '5 minutes'
+       WHERE status = 'running' AND updated_at < now() - ($1 * interval '1 second')
        RETURNING id`,
+      [STALE_JOB_SECONDS],
     );
     return result.rows.map((row) => row.id as string);
   }

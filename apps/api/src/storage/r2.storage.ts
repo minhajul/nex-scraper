@@ -1,4 +1,5 @@
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { UPLOAD_TIMEOUT_MS } from '../jobs/policy';
 
 export interface R2StorageOptions {
   endpoint: string;
@@ -28,6 +29,8 @@ export class R2Storage {
     this.bucket = options.bucket;
     this.s3 = new S3Client({
       region: 'auto',
+      // One bounded attempt; clients resubmit failed jobs in this POC.
+      maxAttempts: 1,
       endpoint: options.endpoint,
       forcePathStyle: true,
       credentials: {
@@ -50,6 +53,7 @@ export class R2Storage {
           Body: content,
           ContentType: contentType,
         }),
+        { abortSignal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) },
       );
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);

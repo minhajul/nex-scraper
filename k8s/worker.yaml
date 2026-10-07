@@ -47,10 +47,9 @@ spec:
         app.kubernetes.io/component: worker
         app.kubernetes.io/part-of: nex-scraper
     spec:
-      # A scrape can legitimately run up to 90s; let the graceful drain
-      # (boss.stop + in-flight upload) finish before SIGKILL, so jobs are
-      # not orphaned in 'running' state on every deploy.
-      terminationGracePeriodSeconds: 120
+      # Match jobs/policy.ts: allow the 150s drain plus 30s for cleanup.
+      # The processing budget includes a 90s scrape and a 30s upload.
+      terminationGracePeriodSeconds: 180
       containers:
         - name: worker
           # Same image (and tag) as the API — see k8s/nestjs.yaml
