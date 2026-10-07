@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nex Scraper</title>
+<style>
+:root{color-scheme:light;--ink:#1f332c;--muted:#65766f;--line:#dce5de;--green:#235b40;--paper:#fafbf7}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{border-bottom:1px solid var(--line);background:white}header>div{max-width:1160px;margin:auto;padding:22px 28px;display:flex;align-items:center;justify-content:space-between}.brand{font-size:19px;font-weight:750;display:flex;align-items:center;gap:12px}.logo{background:var(--green);color:white;border-radius:9px;padding:2px 11px;font-size:24px}.tag{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:30px;padding:5px 12px}
+main{max-width:1160px;margin:auto;padding:42px 28px}h1{font-size:clamp(27px,4vw,38px);line-height:1.2;letter-spacing:-1.2px;margin:0 0 12px}h2{font-size:17px;margin:0 0 18px}p{margin:0;color:var(--muted)}.intro{margin-bottom:28px}.panel{background:white;border:1px solid var(--line);border-radius:14px;padding:24px}.setup{margin-bottom:18px}.row{display:flex;gap:12px;align-items:end}.grow{flex:1;min-width:0}label{display:block;font-size:13px;font-weight:650;margin-bottom:7px}input{width:100%;border:1px solid #cbd7ce;border-radius:8px;padding:11px 13px;font:inherit;color:var(--ink);background:white}input:focus,button:focus-visible{outline:3px solid #a3cdb4;outline-offset:2px}button{cursor:pointer;font:inherit;font-weight:600;white-space:nowrap;border:1px solid var(--line);border-radius:8px;background:white;color:var(--ink);padding:11px 17px}button.primary{background:var(--green);color:white;border-color:var(--green)}button:hover{filter:brightness(.96)}button:disabled{opacity:.5;cursor:default}.hint{font-size:12px;margin-top:8px}code{background:#f0f4ee;padding:2px 5px;border-radius:4px}.connection{color:var(--green)}#message{margin:14px 0;min-height:24px;color:#9b342c;font-size:14px}.workspace{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px}.jobs{padding:0;overflow:hidden;align-self:start}.jobs h2{padding:20px 20px 0}.empty{padding:22px;color:var(--muted);font-size:14px}.job{display:block;white-space:normal;width:100%;text-align:left;border:0;border-top:1px solid var(--line);border-radius:0;padding:17px 20px;font-weight:400}.job.active{background:#eff6ee;border-left:3px solid var(--green);padding-left:17px}.job-name{display:block;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.job small{display:block;color:var(--muted);margin-top:5px}.badge{display:inline-block;border-radius:5px;background:#eef2f0;padding:3px 8px;font-size:12px;font-weight:650;text-transform:capitalize}.badge.completed{background:#e4f3e7;color:#245b36}.badge.running,.badge.queued{background:#fff3d6;color:#77531a}.badge.failed{background:#fce8e4;color:#933526}.result-head{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:16px}.result-head h2{margin:0;overflow-wrap:anywhere}.source{font-size:13px;overflow-wrap:anywhere;margin-bottom:18px}dl{display:grid;grid-template-columns:110px minmax(0,1fr);font-size:13px;margin:0;gap:9px 14px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}#job-error{color:#9b342c;margin-top:16px;white-space:pre-wrap}.content-head{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);margin-top:24px;padding-top:22px;gap:12px}.content-head h2{margin:0}.actions{display:flex;gap:8px}.actions button{font-size:12px;padding:7px 11px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;background:#f7f9f5;border:1px solid var(--line);border-radius:8px;padding:18px;max-height:600px;overflow:auto;margin-top:16px}.waiting{padding:30px 0;color:var(--muted);font-size:14px}[hidden]{display:none!important}footer{padding-top:24px;color:var(--muted);font-size:12px}
+@media(max-width:760px){main{padding:28px 16px}header>div{padding:18px 16px}.workspace{grid-template-columns:1fr}.row{flex-wrap:wrap}.row .grow{flex-basis:100%}.panel{padding:20px}.jobs{padding:0}.jobs-list{max-height:280px;overflow:auto}.content-head{align-items:start;flex-wrap:wrap}.tag{display:none}}
+</style>
+</head>
+<body>
+<header><div><div class="brand"><span class="logo">N</span>Nex Scraper</div><span class="tag">Your scraping workspace</span></div></header>
+<main>
+<div class="intro"><h1>A URL in. Readable content out.</h1><p>Submit a page, follow its progress, and explore the scraped Markdown.</p></div>
+<section class="panel setup" aria-label="API connection">
+<form id="connect-form" class="row"><div class="grow"><label for="api-key">API key</label><input id="api-key" type="password" autocomplete="off" placeholder="Paste your API key" required></div><button id="connect" type="submit">Connect</button></form>
+<p class="hint" id="connection">Run <code>make key</code> to get your key. It stays in this page’s memory and is cleared when you reload.</p>
+</section>
+<section class="panel" aria-label="Submit a scrape">
+<form id="scrape-form" class="row"><div class="grow"><label for="url">Page URL</label><input id="url" type="url" placeholder="https://example.com" required></div><button id="submit" type="submit" class="primary" disabled>Scrape page →</button></form>
+<p class="hint">Public web pages only. Progress updates automatically while the job is running.</p>
+</section>
+<p id="message" role="status" aria-live="polite"></p>
+<div class="workspace">
+<section class="panel jobs"><h2>Recent scrapes <span class="tag">Latest 25</span></h2><div id="jobs" class="jobs-list"><div class="empty">Connect to see your recent jobs.</div></div></section>
+<section class="panel" aria-label="Scrape result">
+<div id="placeholder" class="waiting">Your result will appear here. Submit a URL or choose a recent scrape.</div>
+<div id="result" hidden>
+<div class="result-head"><h2 id="title">Scrape details</h2><span id="status" class="badge"></span></div>
+<p id="source" class="source"></p>
+<dl id="details"></dl><p id="job-error" hidden></p>
+<div class="content-head"><h2>Markdown content</h2><div class="actions"><button id="refresh" type="button">Refresh</button><button id="copy" type="button" disabled>Copy</button><button id="download" type="button" disabled>Download</button></div></div>
+<p id="content-state" class="waiting" role="status"></p><pre id="content" hidden></pre>
+</div>
+</section>
+</div>
+<footer>Results are saved in object storage. Refreshing this page does not delete your jobs.</footer>
+</main>
+<script>
+const el = id => document.getElementById(id);
+let apiKey = '', selectedId = '', markdown = null, timer, view = 0;
+function message(text = '') { el('message').textContent = text; }
+async function request(path, options = {}) {
+  const response = await fetch(path, {...options, headers: {'Content-Type':'application/json', Authorization:`Bearer ${apiKey}`, ...options.headers}, cache:'no-store'});
+  const data = await response.json();
+  if (!response.ok) throw new Error(response.status === 401 ? 'Your API key is missing or invalid. Connect with the correct key.' : Array.isArray(data.message) ? data.message.join('. ') : data.message || `Request failed (${response.status})`);
+  return data;
+}
+function date(value) { return value ? new Date(value).toLocaleString() : '—'; }
+function field(name, value) {
+  const dt = document.createElement('dt'), dd = document.createElement('dd');
+  dt.textContent = name; dd.textContent = value ?? '—'; el('details').append(dt, dd);
+}
+async function recent() {
+  const jobs = await request('/api/scrape');
+  el('jobs').replaceChildren();
+  if (!jobs.length) { const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'No scrapes yet. Submit your first URL above.'; el('jobs').append(empty); }
+  for (const job of jobs) {
+    const button = document.createElement('button'); button.type = 'button'; button.className = `job${job.id === selectedId ? ' active' : ''}`;
+    const name = document.createElement('span'); name.className = 'job-name'; name.textContent = job.title || job.url;
+    const info = document.createElement('small'); info.textContent = `${job.status} · ${date(job.createdAt)}`;
+    button.append(name, info); button.onclick = () => select(job.id); el('jobs').append(button);
+  }
+}
+function resetContent() {
+  markdown = null; el('content').textContent = ''; el('content').hidden = true;
+  el('copy').disabled = el('download').disabled = true;
+}
+async function load(id, version) {
+  try {
+    const job = await request(`/api/scrape/${id}`);
+    if (version !== view) return;
+    el('title').textContent = job.title || 'Scrape details'; el('source').textContent = job.url;
+    el('status').textContent = job.status; el('status').className = `badge ${job.status}`;
+    el('details').replaceChildren();
+    field('Job ID', job.id); field('Created', date(job.createdAt)); field('Updated', date(job.updatedAt)); field('Finished', date(job.finishedAt)); field('Attempts', job.attempts);
+    field('Size', job.sizeBytes === null ? null : `${job.sizeBytes.toLocaleString()} bytes`); field('Bucket', job.r2Bucket); field('Object key', job.r2Key);
+    el('job-error').hidden = !job.error; el('job-error').textContent = job.error || '';
+    if (job.status === 'completed') {
+      el('content-state').textContent = 'Loading stored Markdown…';
+      const data = await request(`/api/scrape/${id}/content`);
+      if (version !== view) return;
+      markdown = data.markdown; el('content').textContent = markdown; el('content').hidden = false;
+      el('content-state').textContent = ''; el('copy').disabled = el('download').disabled = false;
+    } else {
+      el('content-state').textContent = job.status === 'failed' ? 'This job failed. Submit the URL again to retry.' : 'Waiting for the scrape to finish…';
+      if (job.status === 'queued' || job.status === 'running') timer = setTimeout(() => load(id, version), 2000);
+    }
+    await recent();
+  } catch (error) {
+    if (version !== view) return;
+    message(error.message); el('content-state').textContent = 'Could not refresh this result. Use Refresh to try again.';
+  }
+}
+function select(id) {
+  clearTimeout(timer); selectedId = id; view++; resetContent(); message();
+  el('placeholder').hidden = true; el('result').hidden = false; el('title').textContent = 'Loading scrape…';
+  el('source').textContent = ''; el('status').textContent = ''; el('details').replaceChildren(); el('job-error').hidden = true;
+  el('content-state').textContent = 'Loading job details…';
+  void load(id, view);
+}
+el('connect-form').onsubmit = async event => {
+  event.preventDefault(); clearTimeout(timer); view++; apiKey = el('api-key').value.trim(); el('connect').disabled = true; message();
+  try { await recent(); el('connection').textContent = 'Connected. Your API key is kept only in memory.'; el('connection').className = 'hint connection'; el('submit').disabled = false; if (selectedId) select(selectedId); }
+  catch (error) { apiKey = ''; el('submit').disabled = true; message(error.message); el('connection').textContent = 'Connection failed. Check your API key and try again.'; el('jobs').replaceChildren(); resetContent(); el('result').hidden = true; el('placeholder').hidden = false; }
+  finally { el('connect').disabled = false; }
+};
+el('scrape-form').onsubmit = async event => {
+  event.preventDefault(); if (!apiKey) return; el('submit').disabled = true; message();
+  try { const job = await request('/api/scrape', {method:'POST', body:JSON.stringify({url:el('url').value.trim()})}); select(job.id); }
+  catch (error) { message(error.message); }
+  finally { el('submit').disabled = false; }
+};
+el('refresh').onclick = () => { if (selectedId && apiKey) select(selectedId); };
+el('copy').onclick = async () => { try { await navigator.clipboard.writeText(markdown); message('Markdown copied.'); } catch { message('Copy is unavailable. Use Download to save the Markdown.'); } };
+el('download').onclick = () => { if (markdown === null) return; const url = URL.createObjectURL(new Blob([markdown], {type:'text/markdown;charset=utf-8'})); const link = document.createElement('a'); link.href = url; link.download = `${selectedId}.md`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
+</script>
+</body>
+</html>

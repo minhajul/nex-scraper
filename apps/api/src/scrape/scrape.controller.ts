@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Header,
   NotFoundException,
   Param,
   ParseUUIDPipe,
@@ -19,6 +20,18 @@ import { JobsService } from './jobs.service';
 @UseGuards(ApiKeyGuard)
 export class ScrapeController {
   constructor(private readonly jobs: JobsService) {}
+
+  @Get('scrape')
+  @Header('Cache-Control', 'no-store')
+  async recent(): Promise<ScrapeJobResponse[]> {
+    return (await this.jobs.listRecentJobs()).map(toJobResponse);
+  }
+
+  @Get('scrape/:id/content')
+  @Header('Cache-Control', 'no-store')
+  async content(@Param('id', ParseUUIDPipe) id: string): Promise<{ markdown: string }> {
+    return this.jobs.getContent(id);
+  }
 
   @Post('scrape')
   @HttpCode(HttpStatus.ACCEPTED)

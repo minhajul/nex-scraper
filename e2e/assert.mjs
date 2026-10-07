@@ -48,6 +48,14 @@ const s3 = new S3Client({
 const ready = await fetch(`${API}/health/ready`);
 ok('GET /health/ready reports db up, no auth needed (200)', ready.status === 200, `got ${ready.status}`);
 
+const page = await fetch(API);
+ok('web interface is served as HTML', page.status === 200 && page.headers.get('content-type')?.includes('text/html'));
+ok('web interface does not embed the API key', !(await page.text()).includes(API_KEY));
+ok('web interface forbids embedding in frames', page.headers.get('content-security-policy')?.includes("frame-ancestors 'none'"));
+for (const path of ['/api/scrape', '/api/scrape/00000000-0000-4000-8000-000000000000/content']) {
+  ok(`${path} requires authentication`, (await fetch(API + path)).status === 401);
+}
+
 const unauth = await postScrape(TARGET_URL, { 'content-type': 'application/json' });
 ok('unauthenticated scrape -> 401', unauth.status === 401, `got ${unauth.status}`);
 const badKey = await fetch(`${API}/api/scrape/00000000-0000-4000-8000-000000000000`, {
@@ -96,6 +104,15 @@ ok(
 );
 ok('markdown contains the scraped url', markdown.includes(TARGET_URL));
 
+const contentResponse = await fetch(`${API}/api/scrape/${accepted.id}/content`, { headers: AUTH });
+ok('content endpoint reads the stored Markdown', contentResponse.status === 200 && (await contentResponse.json()).markdown === markdown);
+ok('content response is not cached', contentResponse.headers.get('cache-control') === 'no-store');
+const recentResponse = await fetch(`${API}/api/scrape`, { headers: AUTH });
+const recentJobs = await recentResponse.json();
+ok('recent jobs include the completed scrape', recentResponse.status === 200 && recentJobs.length <= 25 && recentJobs.some(row => row.id === accepted.id && row.status === 'completed'));
+const missingContent = await fetch(`${API}/api/scrape/00000000-0000-4000-8000-000000000000/content`, { headers: AUTH });
+ok('unknown content job returns 404', missingContent.status === 404);
+
 const bad = await postScrape('not-a-url');
 ok('invalid url -> 400', bad.status === 400, `got ${bad.status}`);
 
@@ -141,6 +158,8 @@ try {
 
   const fresh = await repository.createJob(TARGET_URL);
   await repository.claimJob(fresh.id);
+  const runningContent = await fetch(`${API}/api/scrape/${fresh.id}/content`, { headers: AUTH });
+  ok('incomplete job content returns 409', runningContent.status === 409);
   ok('reaper leaves fresh work running', !(await repository.reapStaleRunning()).includes(fresh.id));
   await repository.markFailed(fresh.id, 'test cleanup');
 

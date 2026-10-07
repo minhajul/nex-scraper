@@ -97,6 +97,11 @@ export class JobsRepository {
     return result.rows[0] ? mapRow(result.rows[0]) : null;
   }
 
+  async listRecentJobs(): Promise<ScrapeJobRow[]> {
+    const result = await this.pool.query(`SELECT ${COLUMNS} FROM jobs ORDER BY created_at DESC, id DESC LIMIT 25`);
+    return result.rows.map(mapRow);
+  }
+
   async claimJob(id: string): Promise<ScrapeJobRow | null> {
     const result = await this.pool.query(
       `UPDATE jobs

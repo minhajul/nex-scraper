@@ -79,7 +79,8 @@ FIRECRAWL_API_URL="http://127.0.0.1:${FIRECRAWL_PORT}" FIRECRAWL_API_KEY=fc-nex-
   S3_BUCKET_NAME=nex-e2e DATABASE_URL="$DB_URL" API_KEY=e2e-test-key \
   node "$API_DIR/dist/worker.js" > "$LOG_DIR/worker.log" 2>&1 &
 PIDS+=($!)
-PORT="$API_PORT" DATABASE_URL="$DB_URL" API_KEY=e2e-test-key \
+S3_ENDPOINT="http://127.0.0.1:${S3_PORT}" S3_ACCESS_KEY_ID=S3RVER S3_SECRET_ACCESS_KEY=S3RVER \
+  PORT="$API_PORT" DATABASE_URL="$DB_URL" API_KEY=e2e-test-key \
   node "$API_DIR/dist/main.js" > "$LOG_DIR/api.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 40); do

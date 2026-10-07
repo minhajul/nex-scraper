@@ -58,3 +58,14 @@ test('R2 does not automatically retry a rejected upload', async t => {
   await assert.rejects(storage.putText('scrapes/test.md', '# Test'), /Object storage upload failed/);
   assert.equal(requests, 1);
 });
+
+test('object storage read budget also aborts a stalled response body', async t => {
+  const endpoint = await hangingServer(t, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/markdown' });
+    res.write('# Partial');
+  });
+  shortenBudget(t, UPLOAD_TIMEOUT_MS);
+  const storage = new R2Storage({ endpoint, accessKeyId: 'test', secretAccessKey: 'test', bucket: 'test' });
+  t.after(() => storage.close());
+  await assert.rejects(storage.getText('test', 'scrapes/test.md'), /abort/i);
+});

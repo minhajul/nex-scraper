@@ -1,4 +1,4 @@
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { UPLOAD_TIMEOUT_MS } from '../jobs/policy';
 
 export interface R2StorageOptions {
@@ -53,5 +53,18 @@ export class R2Storage {
       throw new Error(`Object storage upload failed: ${reason}`);
     }
     return { bucket: this.bucket, key, sizeBytes: Buffer.byteLength(content, 'utf8') };
+  }
+
+  async getText(bucket: string, key: string): Promise<string> {
+    const response = await this.s3.send(
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
+      { abortSignal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) },
+    );
+    if (!response.Body) throw new Error('Stored object has no content');
+    return response.Body.transformToString('utf8');
+  }
+
+  close(): void {
+    this.s3.destroy();
   }
 }
