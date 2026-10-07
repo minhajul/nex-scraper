@@ -27,9 +27,10 @@ export class AskService {
   ) {}
 
   async ask(question: string, ownerId: string, topK = 5): Promise<AskResponse> {
-    const account = this.config.get<string>('CLOUDFLARE_ACCOUNT_ID');
-    const token = this.config.get<string>('CLOUDFLARE_API_TOKEN');
-    const model = this.config.get<string>('CLOUDFLARE_AI_MODEL') ?? '@cf/meta/llama-3.1-8b-instruct';
+    const clean = (val?: string) => val?.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+    const account = clean(this.config.get<string>('CLOUDFLARE_ACCOUNT_ID'));
+    const token = clean(this.config.get<string>('CLOUDFLARE_API_TOKEN'));
+    const model = clean(this.config.get<string>('CLOUDFLARE_AI_MODEL')) || '@cf/meta/llama-3.1-8b-instruct';
 
     if (!account || !token) {
       throw new ServiceUnavailableException(
@@ -80,8 +81,9 @@ Instructions:
         citations,
       };
     } catch (error) {
-      this.logger.warn(error instanceof Error ? error.message : 'Workers AI generation failed');
-      throw new ServiceUnavailableException('AI Q&A is temporarily unavailable. Please try again shortly.');
+      const detail = error instanceof Error ? error.message : 'Workers AI generation failed';
+      this.logger.error(`Workers AI generation failed: ${detail}`);
+      throw new ServiceUnavailableException(detail);
     }
   }
 }

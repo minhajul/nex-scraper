@@ -56,18 +56,21 @@ export function History() {
       </div>
       <section className="panel">
         <div className="panel-heading">
-          <h2>Scrape history</h2>
+          <div className="panel-title-group">
+            <h2>Scrape History</h2>
+            <span className="subtle">Chronological log of raw pages and website crawls</span>
+          </div>
           <button
             className="text-link"
             onClick={() => setVersion((v) => v + 1)}
             disabled={loading}
           >
-            <Icon name="retry" size={16} /> Refresh
+            <Icon name="refresh" size={15} /> Refresh
           </button>
         </div>
         {error ? (
           <div className="notice error" role="alert">
-            {error}
+            <Icon name="retry" size={16} /> {error}
           </div>
         ) : (
           <JobList jobs={jobs} loading={loading} />

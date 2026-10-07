@@ -30,7 +30,15 @@ export class WorkersAiClient {
     );
 
     if (!response.ok) {
-      throw new Error(`Workers AI returned HTTP ${response.status}`);
+      const errText = await response.text().catch(() => '');
+      let detail = errText;
+      try {
+        const parsed = JSON.parse(errText) as { errors?: Array<{ message: string }> };
+        if (Array.isArray(parsed.errors) && parsed.errors.length > 0) {
+          detail = parsed.errors.map(e => e.message).join('; ');
+        }
+      } catch {}
+      throw new Error(`Workers AI returned HTTP ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ''}`);
     }
 
     const body = (await response.json()) as {

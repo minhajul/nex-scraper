@@ -40,19 +40,25 @@ export function Workspace({
             className={pathname === "/dashboard" ? "selected" : ""}
             href="/dashboard"
           >
-            <Icon name="grid" /> Dashboard
+            <Icon name="grid" size={17} /> Dashboard
           </Link>
           <Link
             className={pathname.startsWith("/scrapes") ? "selected" : ""}
             href="/scrapes"
           >
-            <Icon name="files" /> All scrapes
+            <Icon name="files" size={17} /> All scrapes
+          </Link>
+          <Link
+            className=""
+            href="/dashboard#search"
+          >
+            <Icon name="sparkles" size={17} /> AI Intelligence
           </Link>
         </nav>
         <div className="sidebar-tip">
-          <Icon name="globe" />
-          <strong>A whole website?</strong>
-          <p>Choose Website crawl to collect up to 25 pages in one go.</p>
+          <Icon name="sparkles" size={16} />
+          <strong>Grounded AI Retrieval</strong>
+          <p>Scrapes in R2 are indexed by Cloudflare AI Search for instant Llama 3.1 Q&A.</p>
         </div>
         <div className="account">
           <span className="avatar">{email.slice(0, 1).toUpperCase()}</span>
@@ -89,7 +95,7 @@ export function Workspace({
             </span>
           </span>
           <span className="workspace-status">
-            <span className="dot" /> Personal workspace
+            <span className="status-dot" style={{ color: "var(--green)" }} /> R2 + AI Search Active
           </span>
         </header>
         <main className="workspace-content">{children}</main>
