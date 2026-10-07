@@ -14,16 +14,16 @@ FIRECRAWL_RELEASE ?= firecrawl
 CHART_DIR ?= .firecrawl-chart/examples/kubernetes/firecrawl-helm
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev dev-worker build start clean image e2e deploy \
+.PHONY: help install dev dev-worker build start clean image test e2e deploy \
         upgrade-firecrawl status restart logs logs-worker \
-        logs-firecrawl port-forward-api port-forward-firecrawl psql scrape
+        logs-firecrawl port-forward-api port-forward-firecrawl port-forward-db psql scrape
 
 help: ## List available commands with descriptions
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-24s\033[0m %s\n", $$1, $$2}'
 
 # --- Local development (apps/api) ----------------------------------------------
 install: ## Install app dependencies
-	cd $(APP_DIR) && npm install
+	cd $(APP_DIR) && npm ci
 
 dev: ## Run the API in watch mode (needs apps/api/.env)
 	cd $(APP_DIR) && npm run dev
@@ -43,6 +43,9 @@ dev-worker: ## Run the worker in watch mode (needs apps/api/.env)
 # --- Container ---------------------------------------------------------------
 image: ## Build the platform image — API + worker entrypoints (IMAGE=... TAG=...)
 	docker build -t $(IMAGE):$(TAG) $(APP_DIR)
+
+test: ## Build and run focused tests
+	cd $(APP_DIR) && npm test
 
 e2e: ## Run the end-to-end suite against mocks (needs Docker)
 	./e2e/e2e.sh
@@ -77,6 +80,9 @@ port-forward-api: ## Forward localhost:3000 -> nestjs-api:3000
 
 port-forward-firecrawl: ## Forward localhost:3002 -> firecrawl-api:3002
 	kubectl -n $(NAMESPACE) port-forward svc/$(FIRECRAWL_RELEASE)-api 3002:3002
+
+port-forward-db: ## Forward PostgreSQL to localhost:5432 for local development
+	kubectl -n $(NAMESPACE) port-forward svc/postgres 5432:5432
 
 psql: ## Open a psql shell inside the Postgres pod
 	kubectl -n $(NAMESPACE) exec -it deployment/postgres -- psql -U postgres -d nex_scraper

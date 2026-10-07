@@ -51,12 +51,11 @@ check_port_free "$FIRECRAWL_PORT"
 check_port_free "$S3_PORT"
 
 log "Building the package"
-[ -d "$API_DIR/node_modules" ] || die "node_modules missing — run: make install"
+[ -d "$API_DIR/node_modules/s3rver" ] || die "Test dependencies missing — run: make install"
 (cd "$API_DIR" && npm run build >/dev/null)
 
 log "Starting throwaway Postgres (:${PG_PORT})"
-PG_IMG="postgres:16-alpine"
-if docker pull pgvector/pgvector:pg16 >/dev/null 2>&1; then PG_IMG="pgvector/pgvector:pg16"; fi
+PG_IMG="${PG_IMG:-postgres:16-alpine}"
 docker rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true
 docker run -d --name "$PG_CONTAINER" -p "${PG_PORT}:5432" \
   -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=nex_scraper "$PG_IMG" >/dev/null
@@ -71,11 +70,7 @@ mkdir -p "$LOG_DIR" "$S3RVER_DIR/data"
 FIRECRAWL_MOCK_PORT="$FIRECRAWL_PORT" node "$E2E_DIR/mock-firecrawl.js" \
   > "$LOG_DIR/mock-firecrawl.log" 2>&1 &
 PIDS+=($!)
-if [ ! -d "$S3RVER_DIR/node_modules/s3rver" ]; then
-  npm install --prefix "$S3RVER_DIR" --no-fund --no-audit "s3rver@3" >/dev/null 2>&1
-fi
-S3RVER_DIR="$S3RVER_DIR" S3RVER_PORT="$S3_PORT" S3RVER_BUCKET="nex-e2e" \
-  S3RVER_DATA="$S3RVER_DIR/data" NODE_PATH="$S3RVER_DIR/node_modules" \
+S3RVER_PORT="$S3_PORT" S3RVER_BUCKET="nex-e2e" S3RVER_DATA="$S3RVER_DIR/data" \
   node "$E2E_DIR/s3rver-run.js" > "$LOG_DIR/s3rver.log" 2>&1 &
 S3_PID=$!
 PIDS+=("$S3_PID")
@@ -117,6 +112,9 @@ fi
 log "Verifying atomic job submission and rollback"
 E2E_DATABASE_URL="$DB_URL" E2E_API_URL="http://127.0.0.1:${API_PORT}" \
   node "$E2E_DIR/atomic-enqueue.mjs"
+
+log "Verifying shared runtime cleanup"
+E2E_DATABASE_URL="$DB_URL" node "$E2E_DIR/runtime-lifecycle.mjs"
 
 log "Failure path: stopping fake S3 — the job must fail with a persisted error"
 kill "$S3_PID" >/dev/null 2>&1 || true
