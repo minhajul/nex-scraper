@@ -67,26 +67,33 @@ function ipv6ToBigInt(address: string): bigint | null {
 }
 
 const IPV4_RANGES: Array<[number, number]> = [
-  [0, 0xff], // "this" network
-  [0x0a000000, 0x0a00ffff], // 10/8 private
+  [0, 0x00ffffff], // 0/8 "this" network
+  [0x0a000000, 0x0affffff], // 10/8 private
   [0x64400000, 0x647fffff], // 100.64/10 carrier-grade NAT
   [0x7f000000, 0x7fffffff], // 127/8 loopback
   [0xa9fe0000, 0xa9feffff], // 169.254/16 link-local (cloud metadata)
   [0xac100000, 0xac1fffff], // 172.16/12 private
   [0xc0000000, 0xc00000ff], // 192.0.0/24 IETF protocol assignments
+  [0xc0000200, 0xc00002ff], // 192.0.2/24 documentation
   [0xc0a80000, 0xc0a8ffff], // 192.168/16 private
   [0xc6120000, 0xc613ffff], // 198.18/15 benchmarking
+  [0xc6336400, 0xc63364ff], // 198.51.100/24 documentation
+  [0xcb007100, 0xcb0071ff], // 203.0.113/24 documentation
   [0xe0000000, 0xefffffff], // 224/4 multicast
   [0xf0000000, 0xffffffff], // 240/4 reserved + broadcast
 ];
 
+const MASK96 = (1n << 96n) - 1n;
+const MASK120 = (1n << 120n) - 1n;
 const MASK112 = (1n << 112n) - 1n;
 const IPV6_RANGES: Array<[bigint, bigint]> = [
   [0n, 0n], // unspecified
   [1n, 1n], // loopback
   [0xffffn << 32n, (0xffffn << 32n) | 0xffffffffn], // ::ffff:0:0/96 v4-mapped (fail-closed)
+  [0x20010db8n << 96n, (0x20010db8n << 96n) | MASK96], // 2001:db8::/32 documentation
   [0xfc00n << 112n, (0xfdffn << 112n) | MASK112], // fc00::/7 unique local
   [0xfe80n << 112n, (0xfebfn << 112n) | MASK112], // fe80::/10 link-local
+  [0xffn << 120n, (0xffn << 120n) | MASK120], // ff00::/8 multicast
 ];
 
 function isBlockedAddress(address: string): boolean {
@@ -112,7 +119,10 @@ export class IsPublicHttpUrlConstraint implements ValidatorConstraintInterface {
       return false;
     }
 
-    const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+
+    // URL.hostname retains brackets for IPv6 literals; DNS lookup does not.
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
     if (BLOCKED_HOSTNAMES.has(host) || BLOCKED_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) {
       return false;
     }
