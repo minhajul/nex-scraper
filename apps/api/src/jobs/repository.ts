@@ -2,11 +2,16 @@ import { Pool, PoolClient } from 'pg';
 import { STALE_JOB_SECONDS } from './policy';
 
 export type ScrapeJobStatus = 'queued' | 'running' | 'completed' | 'failed';
+export type ScrapeJobKind = 'scrape' | 'crawl';
 
 export interface ScrapeJobRow {
   id: string;
   url: string;
   status: ScrapeJobStatus;
+  kind: ScrapeJobKind;
+  pageCount: number;
+  pageTotal: number;
+  warning: string | null;
   r2Bucket: string | null;
   r2Key: string | null;
   title: string | null;
@@ -36,6 +41,13 @@ export const JOBS_TABLE_DDL = `
   );
   CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs (status);
   CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs (created_at DESC);
+  ALTER TABLE jobs
+    ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'scrape' CHECK (kind IN ('scrape', 'crawl')),
+    ADD COLUMN IF NOT EXISTS page_count INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS page_total INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS warning TEXT;
+  UPDATE jobs SET page_count = 1, page_total = 1
+    WHERE kind = 'scrape' AND status = 'completed' AND page_total = 0;
 `;
 
 const SCHEMA_LOCK_KEY = 'nex-scraper:schema';
@@ -55,13 +67,17 @@ export async function ensureSchema(pool: Pool): Promise<void> {
 }
 
 const COLUMNS =
-  'id, url, status, r2_bucket, r2_key, title, size_bytes, error, attempts, created_at, updated_at, finished_at';
+  'id, url, status, kind, page_count, page_total, warning, r2_bucket, r2_key, title, size_bytes, error, attempts, created_at, updated_at, finished_at';
 
 function mapRow(row: Record<string, unknown>): ScrapeJobRow {
   return {
     id: row.id as string,
     url: row.url as string,
     status: row.status as ScrapeJobStatus,
+    kind: row.kind as ScrapeJobKind,
+    pageCount: row.page_count as number,
+    pageTotal: row.page_total as number,
+    warning: (row.warning as string | null) ?? null,
     r2Bucket: (row.r2_bucket as string | null) ?? null,
     r2Key: (row.r2_key as string | null) ?? null,
     title: (row.title as string | null) ?? null,
@@ -79,15 +95,18 @@ export interface CompletionResult {
   key: string;
   title?: string;
   sizeBytes: number;
+  pageCount?: number;
+  pageTotal?: number;
+  warning?: string;
 }
 
 export class JobsRepository {
   constructor(private readonly pool: Pool) {}
 
-  async createJob(url: string, client: Pool | PoolClient = this.pool): Promise<ScrapeJobRow> {
+  async createJob(url: string, client: Pool | PoolClient = this.pool, kind: ScrapeJobKind = 'scrape'): Promise<ScrapeJobRow> {
     const result = await client.query(
-      `INSERT INTO jobs (url) VALUES ($1) RETURNING ${COLUMNS}`,
-      [url],
+      `INSERT INTO jobs (url, kind) VALUES ($1, $2) RETURNING ${COLUMNS}`,
+      [url, kind],
     );
     return mapRow(result.rows[0]);
   }
@@ -122,13 +141,23 @@ export class JobsRepository {
            r2_key = $3,
            title = $4,
            size_bytes = $5,
+           page_count = $6, page_total = $7, warning = $8,
            error = NULL,
            finished_at = now(),
            updated_at = now()
        WHERE id = $1 AND status = 'running'`,
-      [id, result.bucket, result.key, result.title ?? null, result.sizeBytes],
+      [id, result.bucket, result.key, result.title ?? null, result.sizeBytes,
+        result.pageCount ?? 1, result.pageTotal ?? 1, result.warning ?? null],
     );
     return updated.rowCount === 1;
+  }
+
+  async updateCrawlProgress(id: string, completed: number, total: number): Promise<void> {
+    const result = await this.pool.query(
+      `UPDATE jobs SET page_count = $2, page_total = $3, updated_at = now()
+       WHERE id = $1 AND status = 'running'`, [id, completed, total],
+    );
+    if (result.rowCount !== 1) throw new Error(`Job ${id} is no longer running`);
   }
 
   async markFailed(id: string, error: string): Promise<boolean> {

@@ -11,9 +11,9 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PoolClient } from 'pg';
-import { ScrapeJobRow } from '../jobs/repository';
+import { ScrapeJobKind, ScrapeJobRow } from '../jobs/repository';
 import { JobsRuntime, openJobsRuntime } from '../jobs/runtime';
-import { SCRAPE_QUEUE, SCRAPE_QUEUE_OPTIONS } from '../jobs/policy';
+import { CRAWL_QUEUE_OPTIONS, SCRAPE_QUEUE, SCRAPE_QUEUE_OPTIONS } from '../jobs/policy';
 import { R2Storage } from '../storage/r2.storage';
 
 @Injectable()
@@ -31,16 +31,16 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(`Scrape queue "${SCRAPE_QUEUE}" ready (pg-boss)`);
   }
 
-  async enqueueScrape(url: string): Promise<ScrapeJobRow> {
+  async enqueueScrape(url: string, kind: ScrapeJobKind = 'scrape'): Promise<ScrapeJobRow> {
     let client: PoolClient | undefined;
     try {
       client = await this.runtime.pool.connect();
       await client.query('BEGIN');
-      const job = await this.runtime.repository.createJob(url, client);
+      const job = await this.runtime.repository.createJob(url, client, kind);
 
       const transactionClient = client;
       const messageId = await this.runtime.boss.send(SCRAPE_QUEUE, { jobId: job.id }, {
-        ...SCRAPE_QUEUE_OPTIONS,
+        ...(kind === 'crawl' ? CRAWL_QUEUE_OPTIONS : SCRAPE_QUEUE_OPTIONS),
         db: { executeSql: (sql, values) => transactionClient.query(sql, values) },
       });
       if (!messageId) throw new Error('Queue did not accept the scrape job');

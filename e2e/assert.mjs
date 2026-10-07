@@ -113,6 +113,28 @@ ok('recent jobs include the completed scrape', recentResponse.status === 200 && 
 const missingContent = await fetch(`${API}/api/scrape/00000000-0000-4000-8000-000000000000/content`, { headers: AUTH });
 ok('unknown content job returns 404', missingContent.status === 404);
 
+const crawlAcceptedResponse = await fetch(`${API}/api/scrape`, {
+  method:'POST',headers:JSON_AUTH,body:JSON.stringify({url:'https://example.com/',mode:'crawl'}),
+});
+const crawlAccepted = await crawlAcceptedResponse.json();
+ok('website crawl is accepted with the existing API', crawlAcceptedResponse.status === 202);
+let crawlJob;
+for(let i=0;i<60;i++) {
+  crawlJob = await (await fetch(API+crawlAccepted.statusUrl,{headers:AUTH})).json();
+  if(crawlJob.status === 'completed' || crawlJob.status === 'failed') break;
+  await sleep(500);
+}
+ok('website crawl saves both pages and kind', crawlJob?.status === 'completed' && crawlJob.kind === 'crawl' && crawlJob.pageCount === 2 && crawlJob.pageTotal === 2,JSON.stringify(crawlJob));
+const crawlContent = await (await fetch(`${API}/api/scrape/${crawlAccepted.id}/content`,{headers:AUTH})).json();
+ok('website Markdown includes source URLs and both pages', crawlContent.markdown?.includes('https://example.com/crawl-one') && crawlContent.markdown?.includes('# Second website page'));
+const queuePool = new Pool({connectionString:process.env.E2E_DATABASE_URL});
+try {
+  const {rows} = await queuePool.query('SELECT expire_seconds FROM pgboss.job WHERE data->>\'jobId\' = $1',[crawlAccepted.id]);
+  ok('website queue message has a longer expiry', Number(rows[0]?.expire_seconds) === 660);
+} finally { await queuePool.end(); }
+const invalidMode = await fetch(`${API}/api/scrape`,{method:'POST',headers:JSON_AUTH,body:JSON.stringify({url:TARGET_URL,mode:'unlimited'})});
+ok('invalid website mode is rejected', invalidMode.status === 400);
+
 const bad = await postScrape('not-a-url');
 ok('invalid url -> 400', bad.status === 400, `got ${bad.status}`);
 

@@ -36,7 +36,7 @@ export class ScrapeController {
   @Post('scrape')
   @HttpCode(HttpStatus.ACCEPTED)
   async scrape(@Body() dto: ScrapeRequestDto): Promise<ScrapeAcceptedResponse> {
-    const job = await this.jobs.enqueueScrape(dto.url);
+    const job = await this.jobs.enqueueScrape(dto.url, dto.mode);
     return {
       id: job.id,
       status: job.status,

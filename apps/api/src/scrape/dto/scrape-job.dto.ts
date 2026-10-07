@@ -11,6 +11,10 @@ export interface ScrapeJobResponse {
   id: string;
   url: string;
   status: ScrapeJobRow['status'];
+  kind: ScrapeJobRow['kind'];
+  pageCount: number;
+  pageTotal: number;
+  warning: string | null;
   title: string | null;
   r2Bucket: string | null;
   r2Key: string | null;
@@ -27,6 +31,10 @@ export function toJobResponse(row: ScrapeJobRow): ScrapeJobResponse {
     id: row.id,
     url: row.url,
     status: row.status,
+    kind: row.kind,
+    pageCount: row.pageCount,
+    pageTotal: row.pageTotal,
+    warning: row.warning,
     title: row.title,
     r2Bucket: row.r2Bucket,
     r2Key: row.r2Key,
