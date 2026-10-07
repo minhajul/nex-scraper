@@ -95,6 +95,21 @@ make build
 
 This installs locked dependencies when needed and compiles the API and worker. `make start` also builds first; local execution needs the environment described below.
 
+## Web interface
+
+With `make run` running, open **http://localhost:3000**. Run `make key`, paste the key into the page, and select **Connect**.
+
+Submit a public URL to watch its status update automatically. Select a job from the latest 25 scrapes to see its title, timestamps, attempts, errors, size and storage location. Completed jobs show the stored Markdown with Copy and Download controls. Markdown is displayed as plain text. The key is kept in page memory; reconnect after reloading.
+
+The page is served by the API from the same image and port. There is no separate frontend server or build. History and content use the existing API-key authentication. For local API development, configure `S3_ENDPOINT`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` to read stored content; Kubernetes injects these automatically.
+
+### Result endpoints
+
+- `GET /api/scrape`: the latest 25 jobs, newest first.
+- `GET /api/scrape/:id/content`: `{ "markdown": "..." }` from the job’s recorded storage location. Returns `404` for unknown jobs, `409` before completion, and `503` when storage cannot be read.
+
+Both endpoints require the same bearer key as submission and status. Content and history responses disable caching.
+
 ## API
 
 ### `POST /api/scrape`

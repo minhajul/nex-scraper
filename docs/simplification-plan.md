@@ -150,3 +150,11 @@ Use `make run` on the existing local Kubernetes cluster. It builds and loads the
 Local S3 storage is an explicitly chosen POC convenience: no Cloudflare account is required. Firecrawl runs one worker per queue, without extraction or prefetch workers. Keep the cluster local and use the scrape flow before adding more infrastructure.
 
 Verified on OrbStack on 2026-10-07: all 12 focused tests passed; a real example.com scrape completed and its 1,342-byte Markdown object was read back from local S3. A second `make run` preserved all three credential secrets, the completed job and its object, and automatically forwarded the ready API to localhost:3000. Your configured API key was preserved. kind and minikube loading paths are provided but were not tested here.
+
+## Basic web interface
+
+The existing API serves one HTML page at `/`, with no frontend framework, extra package or service. Users connect with the existing API key, submit URLs, follow live status, select from the latest 25 jobs, view details, and read/copy/download stored Markdown. History and content endpoints require API-key authentication; content is displayed as plain text. API storage credentials are optional for startup but required for reading results, and are injected by Kubernetes.
+
+Validation: 16 focused tests passed, including content status checks, safe storage errors and stalled-download cancellation. The end-to-end suite passed 41 primary assertions plus atomic publication, runtime cleanup and storage-outage checks.
+
+The deployed Kubernetes page was checked in a browser, including invalid-key handling and the narrow-screen layout. Deployed history and content endpoints successfully read the existing completed job and its 1,342-byte Markdown object.
