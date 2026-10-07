@@ -164,3 +164,13 @@ The deployed Kubernetes page was checked in a browser, including invalid-key han
 On 2026-10-08, `cereon.app` returned HTTP 200 but both engines produced empty Markdown before JavaScript rendered the page. A three-second Firecrawl `waitFor` resolved the failure. The worker now includes that wait within its existing 90-second scrape budget, and provider errors show the code and readable message instead of truncated JSON.
 
 Verified: 18 focused tests and the end-to-end suite passed. After deployment, application job `ce16caf5-5003-4463-b398-587673ba6b91` completed for `https://cereon.app`; the content endpoint read its 15,881-byte Markdown object successfully. Failed historical jobs stay failed; resubmit to retry. The wait adds three seconds to fresh browser scrapes and does not guarantee success for every JavaScript or protected site.
+
+## Bounded website crawling
+
+Website mode uses the existing submission endpoint, job row, pg-boss queue, worker, storage and result view. It follows discoverable same-hostname links through Firecrawl, up to 25 pages, without external links or subdomains. Each website job produces one combined Markdown object with source URLs. Page counts and partial-result warnings appear in the interface. No new service or frontend package is needed.
+
+Crawls have a 10-minute provider budget, 11-minute queue expiry, 30-second request deadlines and periodic progress updates. Handled failures attempt to cancel Firecrawl. The existing worker shutdown budget remains 150 seconds; abrupt termination may leave the upstream crawl running, and interrupted domain jobs eventually fail through the reaper. Failed jobs require resubmission.
+
+Validated with 24 focused tests and 46 main end-to-end assertions plus the atomic submission, cleanup and outage checks. Tests cover crawl scope, pagination, filtering, empty results, cancellation, deadlines, persistence and the stored combined content.
+
+Live verification on 2026-10-08: website job `8984eaf8-00e8-447c-9177-22d594eced99` crawled `https://cereon.app`, saved 8 readable pages from 9 attempted pages, and returned a warning for one failed page. The combined 57,000-byte Markdown object was retrieved and its source URL count matched the saved page count. One small Firecrawl prefetch worker was enabled because crawl jobs need it to move queued pages into processing. The website selector was checked in the browser.

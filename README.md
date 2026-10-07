@@ -69,7 +69,7 @@ make run
 
 Requires Docker, `kubectl`, Helm, Git and OpenSSL. The `make scrape` helper and local builds also use Node.js 20 or newer. The setup supports OrbStack (your current cluster), kind and minikube, with a default StorageClass. For kind, the `kind` CLI is also needed; for minikube, its CLI is needed. The selected Kubernetes context is printed before setup.
 
-This command builds the application image, makes it available to the cluster, generates missing credentials, deploys PostgreSQL, local S3 and Firecrawl, starts the API and worker, and forwards the API to **http://localhost:3000**. No Cloudflare account, `.env` file, manual image edits, or separate API-key generation is needed. The first startup downloads images and can take several minutes. Firecrawl uses one worker per queue; extraction and prefetch workers are disabled for this scrape-only POC.
+This command builds the application image, makes it available to the cluster, generates missing credentials, deploys PostgreSQL, local S3 and Firecrawl, starts the API and worker, and forwards the API to **http://localhost:3000**. No Cloudflare account, `.env` file, manual image edits, or separate API-key generation is needed. The first startup downloads images and can take several minutes. Firecrawl uses one worker per queue; the extraction worker is disabled, while one small prefetch worker supports website crawling.
 
 In another terminal:
 
@@ -99,9 +99,15 @@ This installs locked dependencies when needed and compiles the API and worker. `
 
 With `make run` running, open **http://localhost:3000**. Run `make key`, paste the key into the page, and select **Connect**.
 
-Submit a public URL to watch its status update automatically. Select a job from the latest 25 scrapes to see its title, timestamps, attempts, errors, size and storage location. Completed jobs show the stored Markdown with Copy and Download controls. Markdown is displayed as plain text. The key is kept in page memory; reconnect after reloading.
+Submit a public URL to watch its status update automatically. Choose **Single page** for one URL, or **Website · up to 25 pages** to follow discoverable links across the same hostname. Select a job from the latest 25 scrapes to see its title, timestamps, attempts, errors, size and storage location. Completed jobs show the stored Markdown with Copy and Download controls. Website results combine the saved pages with their source URLs; details show page progress and warnings for partial results. Markdown is displayed as plain text. The key is kept in page memory; reconnect after reloading.
 
 The page is served by the API from the same image and port. There is no separate frontend server or build. History and content use the existing API-key authentication. For local API development, configure `S3_ENDPOINT`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` to read stored content; Kubernetes injects these automatically.
+
+Website mode uses the [Firecrawl crawl API](https://docs.firecrawl.dev/api-reference/v1-endpoint/crawl-post) and is bounded to 25 pages, excludes external links and subdomains, ignores query-string variants, and uses one Firecrawl crawl request at a time. It does not guarantee every page is discoverable or accessible: login-only, robots-blocked, unlinked and failed pages may be omitted. A crawl with no readable pages fails.
+
+To submit website mode through the API, send `{ "url": "https://example.com/", "mode": "crawl" }` to `POST /api/scrape`. Omitting `mode` keeps single-page behavior. Status includes `kind`, `pageCount`, `pageTotal` and `warning`. The response is immediately `202`; the existing worker runs discovery and scraping in the background.
+
+Website jobs have a 10-minute provider budget and an 11-minute queue expiry. Progress updates keep active jobs from being marked stale. Restarts can interrupt an active crawl; it eventually becomes failed and requires resubmission. Shutdown still drains for 150 seconds. Cancellation of Firecrawl is attempted on handled failures; an abrupt worker termination can leave the upstream crawl running.
 
 ### Result endpoints
 
@@ -160,7 +166,7 @@ Poll for progress and the stored object key. The `r2Bucket` and `r2Key` fields i
 ```
 
 - Job lifecycle: `queued` → `running` → `completed` | `failed` (errors are persisted on the row). Failed jobs stay failed: automatic queue and upload retries are disabled; submit a new job to retry.
-- Processing budgets: Firecrawl 90s (including a three-second rendering wait for JavaScript pages), R2 upload 30s, application database queries 5s. Queue expiry is 180s; interrupted running jobs are failed after 210s by a reaper every 60s when a worker is available. Worker shutdown drains for up to 150s, within a 180s Kubernetes grace period. Settings live in `apps/api/src/jobs/policy.ts`.
+- Processing budgets: Firecrawl 90s (including a three-second rendering wait for JavaScript pages), R2 upload 30s, application database queries 5s. Single-page queue expiry is 180s; website jobs use 660s. Interrupted running jobs are failed after 210s by a reaper every 60s when a worker is available. Worker shutdown drains for up to 150s, within a 180s Kubernetes grace period. Settings live in `apps/api/src/jobs/policy.ts`.
 - Startup updates existing queue defaults. Messages published before the update retain their original queue options; terminal job guards prevent them from scraping completed or failed jobs again.
 - Object key layout: `scrapes/<jobId>.md` for new jobs; existing job keys remain unchanged.
 - `404` for unknown job ids.
