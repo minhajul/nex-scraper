@@ -95,5 +95,5 @@ cat <<EOF
   Before going further:
     - Replace the placeholder credentials in k8s/postgres.yaml and
       k8s/r2-secret.yaml (encode with: echo -n '<value>' | base64), re-run.
-    - Point k8s/nestjs.yaml at your real NestJS image and re-run.
+    - Point both k8s/nestjs.yaml and k8s/worker.yaml at your application image.
 EOF

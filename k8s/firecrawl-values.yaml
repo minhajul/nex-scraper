@@ -115,6 +115,6 @@ config:
 
 secret:
   # Any Bearer key is accepted by self-hosted Firecrawl; keep in sync with
-  # FIRECRAWL_API_KEY in nestjs.yaml.
+  # FIRECRAWL_API_KEY in worker.yaml.
   TEST_API_KEY: "fc-nex-local"
   extra: {}

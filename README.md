@@ -1,6 +1,6 @@
 # nex-scraper
 
-Self-hosted data-scraping platform: a **NestJS API gateway** that accepts scrape requests and queues them, a **worker** that drives **Firecrawl** and stores the raw **Markdown** in **Cloudflare R2**, all backed by **PostgreSQL + pgvector** (job state now, metadata and semantic search later).
+Self-hosted data-scraping platform: a **NestJS API gateway** that accepts scrape requests and queues them, a **worker** that drives **Firecrawl** and stores the raw **Markdown** in **Cloudflare R2**, backed by **PostgreSQL** for job state and queue delivery.
 
 ## Architecture
 
@@ -34,7 +34,9 @@ Self-hosted data-scraping platform: a **NestJS API gateway** that accepts scrape
 | Scraper worker (entrypoint of `apps/api`) | Consumes the queue: Firecrawl scrape → R2 upload → job update | `deployment/scraper-worker` (no HTTP) |
 | Firecrawl | Scrapes / crawls / interacts with external sites (official Helm chart) | `firecrawl-api.nex-scraper.svc.cluster.local:3002` |
 | Cloudflare R2 | Managed S3-compatible storage for raw `.md` files | external (S3 API) |
-| PostgreSQL 16 + pgvector | `jobs` table + pg-boss queue; metadata and embeddings later | `postgres.nex-scraper.svc.cluster.local:5432` |
+| PostgreSQL 16 | `jobs` table + pg-boss queue | `postgres.nex-scraper.svc.cluster.local:5432` |
+
+The existing Kubernetes manifests retain the pgvector-capable PostgreSQL image, but the application does not enable or require the vector extension. Schema startup uses an advisory lock; versioned migrations can be added when schema alterations are needed.
 
 Everything runs in the `nex-scraper` namespace. R2 is fully managed by Cloudflare, so only its credentials live in the cluster.
 
@@ -43,6 +45,7 @@ Everything runs in the `nex-scraper` namespace. R2 is fully managed by Cloudflar
 ```
 ├── apps/api/           The platform in one package: API gateway entrypoint (main.ts)
 │                       + scraper worker entrypoint (worker.ts), one shared image
+│                       src/jobs/runtime.ts owns shared database/queue setup and cleanup
 ├── k8s/                Kubernetes manifests
 │   ├── postgres.yaml         pgvector Postgres: Deployment + Service + PVC + credentials Secret
 │   ├── r2-secret.yaml        Cloudflare R2 credentials Secret
@@ -51,6 +54,7 @@ Everything runs in the `nex-scraper` namespace. R2 is fully managed by Cloudflar
 │   └── firecrawl-values.yaml Helm values overrides for the official Firecrawl chart
 ├── deploy.sh           One-shot bootstrap of the whole stack
 ├── Makefile            Everyday operator commands (make help)
+├── docs/               POC simplification plan and verification record
 └── .firecrawl-chart/   Local clone of the Firecrawl chart repo (created by deploy.sh, gitignored)
 ```
 
@@ -69,7 +73,7 @@ Everything runs in the `nex-scraper` namespace. R2 is fully managed by Cloudflar
 - `k8s/r2-secret.yaml` → `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME`
 - `k8s/nestjs.yaml` → `API_KEY` (the secret clients must send to the API)
 
-**2. Point the manifests at your built image** (placeholder: `ghcr.io/your-org/nex-scraper-api:latest` — both the API and worker Deployments use it):
+**2. Point the manifests at your built image** (placeholder: `ghcr.io/your-org/nex-scraper-api:0.1.0` — both the API and worker Deployments use it):
 
 ```bash
 make image                      # builds nex-scraper-api:0.1.0 (API + worker entrypoints)
@@ -77,6 +81,8 @@ make image                      # builds nex-scraper-api:0.1.0 (API + worker ent
 #   kind load docker-image nex-scraper-api:0.1.0
 #   minikube image load nex-scraper-api:0.1.0
 ```
+
+For local clusters, set **both** application Deployments to the exact image name and tag you loaded.
 
 **3. Deploy the stack** (idempotent — safe to re-run):
 
@@ -157,19 +163,35 @@ Kubernetes probes: `/health` is liveness (process up — deliberately dependency
 ## Local development
 
 ```bash
-make install                                                # dependencies (single package)
-cp apps/api/.env.example apps/api/.env                      # DB + Firecrawl + R2
-make dev            # API in watch mode on :3000
-make dev-worker     # worker in watch mode (separate terminal)
+make install                              # npm ci using the committed lockfile
+cp apps/api/.env.example apps/api/.env
 ```
 
-Tip: keep `FIRECRAWL_API_URL=http://localhost:3002` in the worker `.env` (the default) and run `make port-forward-firecrawl` — your local worker then talks to the in-cluster Firecrawl. Both apps need a reachable Postgres (`DATABASE_URL`); `make psql` opens a shell in the in-cluster one.
+Edit `apps/api/.env` with your database and API key. For the worker, also supply Firecrawl and R2 settings. The API requires only `DATABASE_URL` and `API_KEY` (`PORT` defaults to 3000); it can run without any worker credentials.
+
+To use dependencies from your existing cluster, run these in separate terminals:
+
+```bash
+make port-forward-db           # localhost:5432 -> PostgreSQL
+make port-forward-firecrawl    # localhost:3002 -> Firecrawl
+```
+
+Set `DATABASE_URL` to `postgresql://<user>:<password>@localhost:5432/<database>` using your cluster credentials, and `FIRECRAWL_API_URL` to `http://localhost:3002`. If localhost:5432 is occupied, forward to another port and use that port in the URL. Encode reserved characters in the connection-string username and password.
+
+Start the application in two more terminals:
+
+```bash
+make dev                       # API on :3000
+make dev-worker                # background scrape worker
+```
+
+Submit a job with `make scrape URL=https://example.com API_KEY=<your-key>`, then poll its returned `statusUrl` with the same bearer key. Startup creates the jobs schema and queue automatically; no separate migration command is needed for this POC.
 
 ## Testing
 
-`npm test --prefix apps/api` builds the package and runs focused validation, processor, and timeout tests using Node’s built-in test runner.
+`make test` builds the package and runs focused validation, processor, and timeout tests using Node’s built-in test runner.
 
-`make e2e` runs the async flow end-to-end in isolation: it builds the package, boots a throwaway Postgres container (Docker, pgvector image when pullable), a mock Firecrawl and a fake S3, then asserts the whole lifecycle — enqueue → 202 → poll to completion → storage read-back, validation errors, the storage-outage failure path (job row ends `failed` with the error persisted), and atomic submission (commit visibility, publication rollback, null queue results, and abrupt transaction connection loss). No cluster or real credentials needed; everything is cleaned up on exit.
+`make e2e` runs the async flow end-to-end in isolation: it builds the package, boots a throwaway Postgres container (Docker, standard PostgreSQL 16 by default), a mock Firecrawl and a fake S3, then asserts the whole lifecycle — enqueue → 202 → poll to completion → storage read-back, validation errors, the storage-outage failure path (job row ends `failed` with the error persisted), and atomic submission (commit visibility, publication rollback, null queue results, and abrupt transaction connection loss). It also checks startup-failure cleanup and repeated shutdown. Fake S3 uses the pinned development dependency installed by `make install`, with no per-run npm download. No cluster or real credentials are needed; everything is cleaned up on exit. Docker may download the PostgreSQL image on its first run.
 
 ## Everyday operations
 
@@ -183,7 +205,8 @@ Tip: keep `FIRECRAWL_API_URL=http://localhost:3002` in the worker `.env` (the de
 | `make restart` | Rolling-restart the API + worker |
 | `make upgrade-firecrawl` | Re-apply Firecrawl Helm values |
 | `make psql` | psql shell inside the Postgres pod |
-| `make port-forward-api` / `make port-forward-firecrawl` | Local access to in-cluster services |
+| `make port-forward-api` / `make port-forward-firecrawl` / `make port-forward-db` | Local access to in-cluster services |
+| `make test` | Build and focused regression tests |
 | `make image` | Build the platform image (API + worker entrypoints) |
 | `make e2e` | End-to-end suite against throwaway mocks (needs Docker) |
 | `make scrape URL=...` | Smoke-test the endpoint (API on :3000) |
@@ -214,10 +237,14 @@ Both apps fail fast at boot when a required variable is missing or malformed.
 ## Security
 
 - **API key authentication** — the scrape endpoints require `Authorization: Bearer <API_KEY>` (or `X-API-Key`), compared timing-safely against the `api-auth` Secret. Health endpoints stay unauthenticated for k8s probes.
-- **SSRF guard** — scrape URLs are validated beyond syntax: loopback/private/link-local/reserved IP literals (IPv4 + IPv6) and internal hostnames (`.local`, `.internal`, `.home.arpa`, `localhost`) are rejected, and the hostname is DNS-resolved at enqueue time so every resolved address must be public. Known limitation: DNS rebinding (public now, private at fetch time) needs egress policy on the Firecrawl workload to fully mitigate.
-- **Dependency posture** — `npm audit` clean (the Express/multer chain carried 4 unfixed high advisories; the API runs the Fastify adapter instead since it never accepts file uploads).
+- **SSRF guard** — scrape URLs are validated beyond syntax: loopback/private/link-local/reserved IP literals (IPv4 + IPv6) and internal hostnames (`.local`, `.internal`, `.home.arpa`, `localhost`) are rejected, and the hostname is DNS-resolved at enqueue time so every resolved address must be public. DNS rebinding and redirects remain limitations: before exposing scraping to untrusted users, enforce private-network blocking at the fetch/egress boundary.
+- **Dependencies** — installation uses the committed lockfile. Fake S3 is a development dependency and is pruned from the runtime image; Fastify serves the JSON API without upload middleware.
 - **Containers** — both entrypoints run as the non-root `node` user from a minimal alpine image; no secrets are baked into images (`.env` is dockerignored).
 - Remaining gaps, accepted for this stage: no rate limiting on the API, no NetworkPolicies, and the committed credentials are placeholders that must be rotated before any real deployment.
+
+## POC boundaries
+
+Failed jobs require resubmission. Interrupted running jobs become failed when a worker's reaper runs; they are not resumed. An R2 upload can succeed before a database update fails, leaving an orphaned object. Lost responses after commit can lead to duplicate submissions. This POC has no request deduplication, object cleanup, or automatic retry orchestration.
 
 ## Tear down
 
