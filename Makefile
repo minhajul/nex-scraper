@@ -43,22 +43,25 @@ help:
 install:
 	$(NPM) ci
 
-dev:
+$(APP_DIR)/node_modules/.package-lock.json: $(APP_DIR)/package.json $(APP_DIR)/package-lock.json
+	$(NPM) ci
+
+dev: $(APP_DIR)/node_modules/.package-lock.json
 	$(NPM) run dev
 
-dev-worker:
+dev-worker: $(APP_DIR)/node_modules/.package-lock.json
 	$(NPM) run dev:worker
 
-build:
+build: $(APP_DIR)/node_modules/.package-lock.json
 	$(NPM) run build
 
-start:
+start: build
 	$(NPM) start
 
 clean:
 	rm -rf $(APP_DIR)/dist
 
-test:
+test: $(APP_DIR)/node_modules/.package-lock.json
 	$(NPM) test
 
 e2e:
@@ -77,7 +80,7 @@ status:
 	kubectl config current-context
 	kubectl -n $(NAMESPACE) get pods,svc,pvc
 
-restart:
+restart: build
 	kubectl -n $(NAMESPACE) rollout restart deployment/nestjs-api deployment/scraper-worker
 	kubectl -n $(NAMESPACE) rollout status deployment/nestjs-api
 	kubectl -n $(NAMESPACE) rollout status deployment/scraper-worker
