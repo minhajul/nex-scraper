@@ -1,7 +1,7 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SearchService } from './search.service';
-import { WorkersAiClient } from './llm.client';
+import { WorkersAiClient, AiSearchChatClient } from './llm.client';
 
 export interface AskCitation {
   id: string;
@@ -31,6 +31,8 @@ export class AskService {
     const account = clean(this.config.get<string>('CLOUDFLARE_ACCOUNT_ID'));
     const token = clean(this.config.get<string>('CLOUDFLARE_API_TOKEN'));
     const model = clean(this.config.get<string>('CLOUDFLARE_AI_MODEL')) || '@cf/meta/llama-3.1-8b-instruct';
+    const instance = clean(this.config.get<string>('AI_SEARCH_INSTANCE'));
+    const namespace = clean(this.config.get<string>('AI_SEARCH_NAMESPACE')) || 'default';
 
     if (!account || !token) {
       throw new ServiceUnavailableException(
@@ -68,12 +70,28 @@ Instructions:
 
     const userPrompt = `Sources:\n${context}\n\nQuestion: ${question}\n\nAnswer:`;
 
+    const messages = [
+      { role: 'system' as const, content: systemPrompt },
+      { role: 'user' as const, content: userPrompt },
+    ];
+
     try {
-      const client = new WorkersAiClient(account, token, model);
-      const answer = await client.generate([
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
-      ]);
+      let answer: string;
+
+      // 1. Try AI Search native chat completions first if instance is available (shares AI Search token)
+      if (instance) {
+        try {
+          const chatClient = new AiSearchChatClient(account, instance, token, namespace);
+          answer = await chatClient.generate(messages);
+        } catch (chatErr) {
+          this.logger.warn(`AI Search native chat failed, falling back to Workers AI: ${(chatErr as Error).message}`);
+          const client = new WorkersAiClient(account, token, model);
+          answer = await client.generate(messages);
+        }
+      } else {
+        const client = new WorkersAiClient(account, token, model);
+        answer = await client.generate(messages);
+      }
 
       return {
         question,
@@ -81,8 +99,8 @@ Instructions:
         citations,
       };
     } catch (error) {
-      const detail = error instanceof Error ? error.message : 'Workers AI generation failed';
-      this.logger.error(`Workers AI generation failed: ${detail}`);
+      const detail = error instanceof Error ? error.message : 'AI generation failed';
+      this.logger.error(`AI Q&A generation failed: ${detail}`);
       throw new ServiceUnavailableException(detail);
     }
   }
