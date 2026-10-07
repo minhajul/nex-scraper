@@ -12,12 +12,12 @@ const { SCRAPE_QUEUE, SCRAPE_QUEUE_OPTIONS } = require('./dist/jobs/policy');
 const service = new JobsService(new ConfigService({ DATABASE_URL: process.env.E2E_DATABASE_URL }));
 try {
   await service.onModuleInit();
-  const send = service.boss.send.bind(service.boss);
-  const repository = service.repository;
+  const send = service.runtime.boss.send.bind(service.runtime.boss);
+  const repository = service.runtime.repository;
   let capturedId;
   let messageId;
   let mode = 'success';
-  service.boss.send = async (name, data, options) => {
+  service.runtime.boss.send = async (name, data, options) => {
     capturedId = data.jobId;
     if (mode === 'before-insert') throw new Error('injected publication failure');
     const own = await options.db.executeSql('SELECT id FROM jobs WHERE id = $1', [capturedId]);
@@ -25,7 +25,7 @@ try {
     assert.equal(await repository.getJobById(capturedId), null, 'other connections cannot see the uncommitted row');
     messageId = await send(name, data, options);
     assert.ok(messageId);
-    assert.equal((await service.boss.findJobs(name, { id: messageId })).length, 0,
+    assert.equal((await service.runtime.boss.findJobs(name, { id: messageId })).length, 0,
       'worker-side connection cannot see the uncommitted queue message');
     if (mode === 'after-insert') throw new Error('injected failure after both inserts');
     if (mode === 'null-result') return null;
@@ -35,7 +35,7 @@ try {
   const job = await service.enqueueScrape('https://example.com/atomic-success');
   assert.equal(job.id, capturedId);
   assert.ok(await repository.getJobById(job.id));
-  const messages = await service.boss.findJobs(SCRAPE_QUEUE, { data: { jobId: job.id } });
+  const messages = await service.runtime.boss.findJobs(SCRAPE_QUEUE, { data: { jobId: job.id } });
   assert.equal(messages.length, 1);
   assert.equal(messages[0].id, messageId);
   console.log('  PASS  success commits one domain row and one queue message, invisible before commit');
@@ -47,15 +47,15 @@ try {
       return true;
     });
     assert.equal(await repository.getJobById(capturedId), null);
-    assert.equal((await service.boss.findJobs(SCRAPE_QUEUE, { data: { jobId: capturedId } })).length, 0);
-    assert.equal(service.pool.idleCount, service.pool.totalCount, 'transaction client is released');
+    assert.equal((await service.runtime.boss.findJobs(SCRAPE_QUEUE, { data: { jobId: capturedId } })).length, 0);
+    assert.equal(service.runtime.pool.idleCount, service.runtime.pool.totalCount, 'transaction client is released');
     console.log(`  PASS  ${mode} rolls back both records and releases the connection`);
   }
-  service.boss.send = send;
+  service.runtime.boss.send = send;
 
   // Abruptly discard a connection after both writes without COMMIT/ROLLBACK.
   // PostgreSQL must roll back just as it does when an API process disconnects.
-  const client = await service.pool.connect();
+  const client = await service.runtime.pool.connect();
   let lostJob;
   let backendPid;
   try {
@@ -70,18 +70,18 @@ try {
   }
   let disconnected = false;
   for (let i = 0; i < 30; i++) {
-    const { rows } = await service.pool.query('SELECT pid FROM pg_stat_activity WHERE pid = $1', [backendPid]);
+    const { rows } = await service.runtime.pool.query('SELECT pid FROM pg_stat_activity WHERE pid = $1', [backendPid]);
     if (rows.length === 0) { disconnected = true; break; }
     await sleep(100);
   }
   assert.ok(disconnected);
   assert.equal(await repository.getJobById(lostJob.id), null);
-  assert.equal((await service.boss.findJobs(SCRAPE_QUEUE, { data: { jobId: lostJob.id } })).length, 0);
+  assert.equal((await service.runtime.boss.findJobs(SCRAPE_QUEUE, { data: { jobId: lostJob.id } })).length, 0);
   console.log('  PASS  abrupt transaction connection loss leaves neither record committed');
 
   // Check the real HTTP error contract without exposing database details.
   // Only this fixture URL fails; the shared worker and other jobs keep running.
-  await service.pool.query(`
+  await service.runtime.pool.query(`
     CREATE FUNCTION reject_atomic_fixture() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       IF NEW.url = 'https://example.com/atomic-http-failure' THEN
@@ -104,7 +104,7 @@ try {
     assert.ok(!JSON.stringify(body).includes('private database detail'));
     console.log('  PASS  HTTP enqueue failure returns 502 without internal database details');
   } finally {
-    await service.pool.query('DROP TRIGGER reject_atomic_fixture ON jobs; DROP FUNCTION reject_atomic_fixture()');
+    await service.runtime.pool.query('DROP TRIGGER reject_atomic_fixture ON jobs; DROP FUNCTION reject_atomic_fixture()');
   }
 } finally {
   await service.onModuleDestroy();

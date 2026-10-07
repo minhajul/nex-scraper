@@ -1,7 +1,7 @@
 /**
  * Fail-fast environment validation shared by both entrypoints.
  *
- * The API process (main.ts) needs only PORT + DATABASE_URL; the worker
+ * The API process (main.ts) needs PORT + DATABASE_URL + API_KEY; the worker
  * process (worker.ts) needs the Firecrawl and R2 credentials on top of
  * the database. Both refuse to start when something required is missing
  * or malformed instead of failing on the first job/request.

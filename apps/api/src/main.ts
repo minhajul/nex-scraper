@@ -6,8 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 
 async function bootstrap(): Promise<void> {
-  // Fastify instead of Express: drops the multer dependency chain
-  // (4 unfixed high advisories) — this API never accepts file uploads.
+  // Fastify serves this small JSON API without an upload middleware stack.
   const app = await NestFactory.create(AppModule, new FastifyAdapter());
 
   app.useGlobalPipes(

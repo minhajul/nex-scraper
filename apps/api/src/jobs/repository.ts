@@ -59,16 +59,6 @@ export async function ensureSchema(pool: Pool): Promise<void> {
     await client.query(`SELECT pg_advisory_lock(hashtext('${SCHEMA_LOCK_KEY}')::bigint)`);
     try {
       await client.query(JOBS_TABLE_DDL);
-      // pgvector is required for the embeddings roadmap but optional today;
-      // the image ships it, so this normally just enables it in one shot.
-      await client.query(`
-        DO $$
-        BEGIN
-          CREATE EXTENSION IF NOT EXISTS vector;
-        EXCEPTION WHEN OTHERS THEN
-          RAISE WARNING 'pgvector extension not available — embedding work will fail until it is enabled';
-        END $$;
-      `);
     } finally {
       await client.query(`SELECT pg_advisory_unlock(hashtext('${SCHEMA_LOCK_KEY}')::bigint)`);
     }

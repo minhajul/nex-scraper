@@ -7,12 +7,10 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PgBoss } from 'pg-boss';
-import { Pool, PoolClient } from 'pg';
-import { ensureSchema, JobsRepository, ScrapeJobRow } from '../jobs/repository';
-import {
-  DATABASE_TIMEOUT_MS, ensureScrapeQueue, SCRAPE_QUEUE, SCRAPE_QUEUE_OPTIONS,
-} from '../jobs/policy';
+import { PoolClient } from 'pg';
+import { ScrapeJobRow } from '../jobs/repository';
+import { JobsRuntime, openJobsRuntime } from '../jobs/runtime';
+import { SCRAPE_QUEUE, SCRAPE_QUEUE_OPTIONS } from '../jobs/policy';
 
 /**
  * Owns the scrape-job domain: the durable `jobs` table and the pg-boss
@@ -22,38 +20,26 @@ import {
 @Injectable()
 export class JobsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(JobsService.name);
-  private pool!: Pool;
-  private boss!: PgBoss;
-  private repository!: JobsRepository;
+  private runtime!: JobsRuntime;
 
   constructor(private readonly config: ConfigService) {}
 
   async onModuleInit(): Promise<void> {
     const connectionString = this.config.getOrThrow<string>('DATABASE_URL');
 
-    this.pool = new Pool({
-      connectionString, connectionTimeoutMillis: DATABASE_TIMEOUT_MS,
-      statement_timeout: DATABASE_TIMEOUT_MS,
-    });
-    await ensureSchema(this.pool);
-    this.repository = new JobsRepository(this.pool);
-
-    this.boss = new PgBoss({ connectionString, connectionTimeoutMillis: DATABASE_TIMEOUT_MS });
-    this.boss.on('error', (error: Error) => this.logger.error(`pg-boss: ${error.message}`));
-    await this.boss.start();
-    await ensureScrapeQueue(this.boss);
+    this.runtime = await openJobsRuntime(connectionString, message => this.logger.error(message));
     this.logger.log(`Scrape queue "${SCRAPE_QUEUE}" ready (pg-boss)`);
   }
 
   async enqueueScrape(url: string): Promise<ScrapeJobRow> {
     let client: PoolClient | undefined;
     try {
-      client = await this.pool.connect();
+      client = await this.runtime.pool.connect();
       await client.query('BEGIN');
-      const job = await this.repository.createJob(url, client);
+      const job = await this.runtime.repository.createJob(url, client);
       // pg-boss inserts through this client, so both records commit together.
       const transactionClient = client;
-      const messageId = await this.boss.send(SCRAPE_QUEUE, { jobId: job.id }, {
+      const messageId = await this.runtime.boss.send(SCRAPE_QUEUE, { jobId: job.id }, {
         ...SCRAPE_QUEUE_OPTIONS,
         db: { executeSql: (sql, values) => transactionClient.query(sql, values) },
       });
@@ -80,7 +66,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getJob(id: string): Promise<ScrapeJobRow | null> {
-    return this.repository.getJobById(id);
+    return this.runtime.repository.getJobById(id);
   }
 
   /** Readiness signal: is Postgres reachable right now (2s budget)? */
@@ -90,7 +76,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       timer.unref();
     });
     try {
-      await Promise.race([this.pool.query('SELECT 1'), timeout]);
+      await Promise.race([this.runtime.pool.query('SELECT 1'), timeout]);
       return true;
     } catch {
       return false;
@@ -98,7 +84,6 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.boss?.stop().catch(() => undefined);
-    await this.pool?.end().catch(() => undefined);
+    await this.runtime?.close().catch((error: Error) => this.logger.error(`Shutdown failed: ${error.message}`));
   }
 }
