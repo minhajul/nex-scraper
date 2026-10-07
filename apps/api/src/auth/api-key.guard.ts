@@ -9,8 +9,13 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { AuthService } from "./auth.service";
 
 export interface AuthRequest {
-  headers: { authorization?: string; "x-api-key"?: string };
+  headers: {
+    authorization?: string;
+    "x-api-key"?: string;
+    "x-owner-id"?: string;
+  };
   user?: { id: string; email: string };
+  isOperator?: boolean;
 }
 
 @Injectable()
@@ -34,8 +39,10 @@ export class ApiKeyGuard implements CanActivate {
         createHash("sha256").update(token).digest(),
         createHash("sha256").update(expected).digest(),
       )
-    )
+    ) {
+      request.isOperator = true;
       return true;
+    }
     const user = await this.auth.userForToken(token);
     if (!user)
       throw new UnauthorizedException(

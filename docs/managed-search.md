@@ -25,39 +25,43 @@ index it. Search needs a real Cloudflare R2 bucket and an AI Search instance.
    are not required: isolation uses the built-in `folder` field.
 3. Create an account API token with AI Search Run and Edit permissions. Keep the
    instance private; all browser requests go through the authenticated API.
-4. Create two local files outside Git, for example `/tmp/nex-r2.env` and
-   `/tmp/nex-search.env`, with these values:
+4. Apply credentials directly into Kubernetes via stdin Heredoc (zero files created on disk):
 
-`/tmp/nex-r2.env`:
+   ```sh
+   cat <<EOF | kubectl apply -f -
+   apiVersion: v1
+   kind: Secret
+   metadata:
+     name: r2-credentials
+     namespace: nex-scraper
+   type: Opaque
+   stringData:
+     S3_ENDPOINT: "https://YOUR_ACCOUNT_ID.r2.cloudflarestorage.com"
+     S3_ACCESS_KEY_ID: "YOUR_R2_ACCESS_KEY"
+     S3_SECRET_ACCESS_KEY: "YOUR_R2_SECRET"
+     S3_BUCKET_NAME: "YOUR_BUCKET"
+   ---
+   apiVersion: v1
+   kind: Secret
+   metadata:
+     name: ai-search-credentials
+     namespace: nex-scraper
+   type: Opaque
+   stringData:
+     CLOUDFLARE_ACCOUNT_ID: "YOUR_ACCOUNT_ID"
+     CLOUDFLARE_API_TOKEN: "YOUR_AI_SEARCH_TOKEN"
+     AI_SEARCH_INSTANCE: "YOUR_INSTANCE_NAME"
+     AI_SEARCH_NAMESPACE: "default"
+     CLOUDFLARE_AI_MODEL: "@cf/meta/llama-3.1-8b-instruct"
+   EOF
+   ```
 
-```dotenv
-S3_ENDPOINT=https://YOUR_ACCOUNT_ID.r2.cloudflarestorage.com
-S3_ACCESS_KEY_ID=YOUR_R2_ACCESS_KEY
-S3_SECRET_ACCESS_KEY=YOUR_R2_SECRET
-S3_BUCKET_NAME=YOUR_BUCKET
-```
+   Then deploy/start the application:
+   ```sh
+   make run
+   ```
 
-`/tmp/nex-search.env`:
-
-```dotenv
-CLOUDFLARE_ACCOUNT_ID=YOUR_ACCOUNT_ID
-CLOUDFLARE_API_TOKEN=YOUR_AI_SEARCH_TOKEN
-AI_SEARCH_INSTANCE=YOUR_INSTANCE_NAME
-AI_SEARCH_NAMESPACE=default
-```
-
-Apply the credentials once, then run the existing deployment command:
-
-```sh
-kubectl create secret generic r2-credentials -n nex-scraper --from-env-file=/tmp/nex-r2.env --dry-run=client -o yaml | kubectl apply -f -
-kubectl create secret generic ai-search-credentials -n nex-scraper --from-env-file=/tmp/nex-search.env --dry-run=client -o yaml | kubectl apply -f -
-make run
-```
-
-Remove those temporary files afterward. Kubernetes retains the credentials across
-future `make run` calls. For local API development, put the same settings in
-`apps/api/.env` instead. Cloudflare credentials are optional: scraping and account
-pages still start without them, and search returns a clear 503 setup message.
+Kubernetes retains the credentials across future `make run` calls. For local API development, put the same settings in `apps/api/.env` instead. Cloudflare credentials are optional: scraping and account pages still start without them, and search/ask return a clear 503 setup message if missing.
 
 ## Check the feature
 
@@ -77,18 +81,36 @@ separate migration. Use a dedicated bucket/instance for this application.
 
 ## API
 
+### 1. Semantic search (/search) — for Agents & Direct Retrieval
+
 ```http
 POST /api/search
-Authorization: Bearer <account-session-token>
+Authorization: Bearer <account-session-token-or-api-key>
+X-Owner-Id: <user-id-if-operator-key>
 Content-Type: application/json
 
-{"query":"What are the pricing options?"}
+{"query":"What are the pricing options?","limit":10}
 ```
 
 The response is `{query, results}`. Each result includes `id`, `score`, `text`,
 `jobId`, `title` and `url`. Queries are trimmed and limited to 1,000 characters;
-results are limited to 20 passages. The endpoint retrieves content only; `/ask`
-and generated answers are a later phase.
+results can be limited up to 50 passages (default 20).
+
+### 2. Grounded Q&A (/ask) — for Humans & Conversational Agents
+
+```http
+POST /api/ask
+Authorization: Bearer <account-session-token-or-api-key>
+X-Owner-Id: <user-id-if-operator-key>
+Content-Type: application/json
+
+{"question":"What are the pricing options?","topK":5}
+```
+
+The response is `{question, answer, citations}`. The answer is synthesized
+using Cloudflare Workers AI (`@cf/meta/llama-3.1-8b-instruct`), strictly grounded
+in the retrieved Markdown passages, with inline citations pointing to `citations: [{ id, jobId, title, url, text }]`.
+
 
 ## Validation
 

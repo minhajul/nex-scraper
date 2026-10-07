@@ -1,26 +1,101 @@
-import { Body, Controller, HttpCode, Post, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
-import { IsString, MaxLength, MinLength } from 'class-validator';
-import { Transform } from 'class-transformer';
+import {
+  Body,
+  Controller,
+  Headers,
+  HttpCode,
+  Post,
+  Req,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common';
+import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
 import { ApiKeyGuard, AuthRequest } from '../auth/api-key.guard';
 import { SearchService } from './search.service';
+import { AskService } from './ask.service';
 
 export class SearchDto {
-  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MinLength(1)
   @MaxLength(1000)
   query!: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit?: number;
+
+  @IsOptional()
+  @IsUUID()
+  ownerId?: string;
 }
 
-@Controller('api/search')
+export class AskDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1000)
+  question!: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  topK?: number;
+
+  @IsOptional()
+  @IsUUID()
+  ownerId?: string;
+}
+
+@Controller('api')
 @UseGuards(ApiKeyGuard)
 export class SearchController {
-  constructor(private readonly searchService: SearchService) {}
+  constructor(
+    private readonly searchService: SearchService,
+    private readonly askService?: AskService,
+  ) {}
 
-  @Post()
+  private resolveOwner(bodyOwner?: string, req?: AuthRequest, headerOwner?: string): string {
+    const explicit = bodyOwner ?? (headerOwner?.trim() || undefined);
+    const ownerId = req?.user?.id ?? (req?.isOperator ? explicit : undefined);
+    if (!ownerId) {
+      throw new UnauthorizedException(
+        req?.isOperator
+          ? 'Operator requests must specify an ownerId or X-Owner-Id header.'
+          : 'Sign in to search your documents.',
+      );
+    }
+    return ownerId;
+  }
+
+  @Post('search')
   @HttpCode(200)
-  search(@Body() body: SearchDto, @Req() request: AuthRequest) {
-    if (!request.user) throw new UnauthorizedException('Sign in to search your documents.');
-    return this.searchService.search(body.query, request.user.id);
+  search(
+    @Body() body: SearchDto,
+    @Req() request: AuthRequest,
+    @Headers('x-owner-id') ownerHeader?: string,
+  ) {
+    const ownerId = this.resolveOwner(body?.ownerId, request, ownerHeader);
+    return this.searchService.search(body.query, ownerId, body.limit);
+  }
+
+  @Post('ask')
+  @Post('search/ask')
+  @HttpCode(200)
+  ask(
+    @Body() body: AskDto,
+    @Req() request: AuthRequest,
+    @Headers('x-owner-id') ownerHeader?: string,
+  ) {
+    if (!this.askService) {
+      throw new UnauthorizedException('Ask service is not available');
+    }
+    const ownerId = this.resolveOwner(body?.ownerId, request, ownerHeader);
+    return this.askService.ask(body.question, ownerId, body.topK);
   }
 }

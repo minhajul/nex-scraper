@@ -14,7 +14,7 @@ export class SearchClient {
     private readonly request: typeof fetch = fetch,
   ) {}
 
-  async search(query: string, ownerId: string): Promise<SearchChunk[]> {
+  async search(query: string, ownerId: string, limit = 20): Promise<SearchChunk[]> {
     const path = [this.account, this.namespace, this.instance].map(encodeURIComponent);
     const response = await this.request(
       `https://api.cloudflare.com/client/v4/accounts/${path[0]}/ai-search/namespaces/${path[1]}/instances/${path[2]}/search`,
@@ -39,6 +39,6 @@ export class SearchClient {
       typeof chunk?.id === 'string' && typeof chunk?.text === 'string' &&
       typeof chunk?.score === 'number' && Number.isFinite(chunk.score) &&
       typeof chunk?.item?.key === 'string',
-    ).slice(0, 20);
+    ).slice(0, limit);
   }
 }
