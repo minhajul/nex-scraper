@@ -6,6 +6,7 @@ export type ScrapeJobKind = "scrape" | "crawl";
 
 export interface ScrapeJobRow {
   id: string;
+  ownerId: string | null;
   url: string;
   status: ScrapeJobStatus;
   kind: ScrapeJobKind;
@@ -63,7 +64,8 @@ export const JOBS_TABLE_DDL = `
     ADD COLUMN IF NOT EXISTS page_count INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS page_total INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS warning TEXT,
-    ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id);
+    ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id),
+    ADD COLUMN IF NOT EXISTS documents JSONB NOT NULL DEFAULT '[]';
   CREATE INDEX IF NOT EXISTS idx_jobs_owner_created ON jobs(owner_id, created_at DESC, id DESC);
   UPDATE jobs SET page_count = 1, page_total = 1
     WHERE kind = 'scrape' AND status = 'completed' AND page_total = 0;
@@ -90,11 +92,12 @@ export async function ensureSchema(pool: Pool): Promise<void> {
 }
 
 const COLUMNS =
-  "id, url, status, kind, page_count, page_total, warning, r2_bucket, r2_key, title, size_bytes, error, attempts, created_at, updated_at, finished_at";
+  "id, owner_id, url, status, kind, page_count, page_total, warning, r2_bucket, r2_key, title, size_bytes, error, attempts, created_at, updated_at, finished_at";
 
 function mapRow(row: Record<string, unknown>): ScrapeJobRow {
   return {
     id: row.id as string,
+    ownerId: (row.owner_id as string | null) ?? null,
     url: row.url as string,
     status: row.status as ScrapeJobStatus,
     kind: row.kind as ScrapeJobKind,
@@ -113,7 +116,14 @@ function mapRow(row: Record<string, unknown>): ScrapeJobRow {
   };
 }
 
+export interface SearchDocument {
+  key: string;
+  url: string;
+  title: string;
+}
+
 export interface CompletionResult {
+  documents?: SearchDocument[];
   bucket: string;
   key: string;
   title?: string;
@@ -179,7 +189,7 @@ export class JobsRepository {
            r2_key = $3,
            title = $4,
            size_bytes = $5,
-           page_count = $6, page_total = $7, warning = $8,
+           page_count = $6, page_total = $7, warning = $8, documents = $9::jsonb,
            error = NULL,
            finished_at = now(),
            updated_at = now()
@@ -193,6 +203,7 @@ export class JobsRepository {
         result.pageCount ?? 1,
         result.pageTotal ?? 1,
         result.warning ?? null,
+        JSON.stringify(result.documents ?? []),
       ],
     );
     return updated.rowCount === 1;
