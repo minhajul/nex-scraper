@@ -26,13 +26,17 @@ Current settings in `apps/api/src/jobs/policy.ts`: Firecrawl 90s, R2 upload 30s,
 
 Startup updates existing queue defaults; messages already published retain their original options. Conditional domain transitions prevent terminal jobs from executing again.
 
-Validation: 12 focused tests pass, including actual HTTP cancellation against unresponsive local services. The Docker end-to-end suite passes 32 assertions plus storage-outage and terminal queue-failure checks. Runtime smoke checks also passed: SIGTERM during a 35-second scrape completed the job before exit, and a restarted worker reaped a SIGKILL-interrupted job with one attempt recorded. The crash fixture’s row age was advanced to avoid waiting 210s; the real 60s reaper interval was retained. Phase 2 and Phase 3 remain planned work.
+Validation: 12 focused tests pass, including actual HTTP cancellation against unresponsive local services. The Docker end-to-end suite passes 32 assertions plus storage-outage and terminal queue-failure checks. Runtime smoke checks also passed: SIGTERM during a 35-second scrape completed the job before exit, and a restarted worker reaped a SIGKILL-interrupted job with one attempt recorded. The crash fixture’s row age was advanced to avoid waiting 210s; the real 60s reaper interval was retained. Phase 2 is implemented in `664d93b`. The API creates the domain row and queue message through the same checked-out PostgreSQL client and returns success after commit. Publication failures and null queue results roll back both writes; connections are released, and connections that cannot roll back are discarded. The previous compensating failed-row update is removed. Client-facing enqueue errors omit database details.
+
+Phase 2 validation: the build and all 12 focused tests pass. The end-to-end suite passes 31 existing assertions, six atomic-submission checks (success and pre-commit visibility, failure before queue insertion, failure after both inserts, null queue result, abrupt connection loss, and the HTTP error contract), plus storage-outage and terminal queue-failure checks. The connection-loss check discards a real transaction connection without committing; it does not simulate an entire API process restart.
+
+Phase 3 remains planned work.
 
 ## Baseline findings behind this plan
 
 - Before Phase 1, the private IPv4 range labeled `10/8` only blocked `10.0/16`. This is now corrected and covered by boundary tests.
 - Before Phase 1, retry and expiry settings were implicit and inconsistent with the application reaper. Explicit queue settings now apply to new and existing queues, and upload retries are disabled.
-- Creating a job and publishing its queue message are separate writes. A crash between them can leave an accepted job stranded.
+- Before Phase 2, job creation and queue publication were separate writes. Both records now commit in one PostgreSQL transaction.
 - Before Phase 1, storage keys could collide for requests for the same URL in one second. New objects now use `scrapes/<jobId>.md`.
 - Some setup supports future features, such as pgvector, rather than today's scrape flow.
 
@@ -57,7 +61,7 @@ The original review included a successful TypeScript build and a direct reproduc
 - Killing a worker during a scrape eventually leaves the job failed rather than running forever, once a worker is available to run the reaper.
 - Slow dependencies time out, and a normal scrape has enough time to complete without being reaped.
 
-## Phase 2 — Make accepting a job reliable
+## Phase 2 — Make accepting a job reliable (implemented)
 
 ### Work
 
