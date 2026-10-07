@@ -1,6 +1,3 @@
-// Assertions for the e2e suite: the full async scrape lifecycle against a
-// running API + worker + fake S3 — including authentication and SSRF-guard
-// checks. Exits non-zero on failure; e2e.sh prints process logs in that case.
 import { createRequire } from 'node:module';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -48,11 +45,9 @@ const s3 = new S3Client({
   credentials: { accessKeyId: 'S3RVER', secretAccessKey: 'S3RVER' },
 });
 
-// 0. health endpoints stay unauthenticated (k8s probes cannot send keys)
 const ready = await fetch(`${API}/health/ready`);
 ok('GET /health/ready reports db up, no auth needed (200)', ready.status === 200, `got ${ready.status}`);
 
-// 1. authentication: protected endpoints reject missing/invalid keys
 const unauth = await postScrape(TARGET_URL, { 'content-type': 'application/json' });
 ok('unauthenticated scrape -> 401', unauth.status === 401, `got ${unauth.status}`);
 const badKey = await fetch(`${API}/api/scrape/00000000-0000-4000-8000-000000000000`, {
@@ -60,22 +55,20 @@ const badKey = await fetch(`${API}/api/scrape/00000000-0000-4000-8000-0000000000
 });
 ok('wrong API key -> 401 (before 404)', badKey.status === 401, `got ${badKey.status}`);
 
-// 2. SSRF guard: private, reserved and internal hosts are rejected up front
 const ssrfTargets = [
-  'http://169.254.169.254/latest/meta-data/', // cloud metadata (link-local IP)
-  'http://10.0.0.1/admin', // private IPv4 literal
-  'http://10.1.2.3/admin', // private address outside 10.0/16
-  'http://0.1.2.3/admin', // reserved address outside 0.0.0/24
-  'http://[::1]:3002/health', // IPv6 loopback literal
-  'http://localhost:3002/health', // loopback hostname
-  'http://firecrawl-api.nex-scraper.svc.cluster.local:3002', // internal DNS
+  'http://169.254.169.254/latest/meta-data/',
+  'http://10.0.0.1/admin',
+  'http://10.1.2.3/admin',
+  'http://0.1.2.3/admin',
+  'http://[::1]:3002/health',
+  'http://localhost:3002/health',
+  'http://firecrawl-api.nex-scraper.svc.cluster.local:3002',
 ];
 for (const target of ssrfTargets) {
   const res = await postScrape(target);
   ok(`SSRF guard rejects ${new URL(target).host}`, res.status === 400, `got ${res.status}`);
 }
 
-// 3. enqueue returns 202 immediately
 const { status: postStatus, body: accepted } = await postScrape(TARGET_URL);
 ok('POST /api/scrape returns 202', postStatus === 202, `got ${postStatus}`);
 ok(
@@ -84,7 +77,6 @@ ok(
   JSON.stringify(accepted),
 );
 
-// 4. poll the job to completion
 let job = null;
 for (let i = 0; i < 60; i++) {
   const res = await fetch(`${API}/api/scrape/${accepted.id}`, { headers: AUTH });
@@ -95,7 +87,6 @@ for (let i = 0; i < 60; i++) {
 ok('job reaches completed', job?.status === 'completed', `got ${job?.status} ${job?.error ?? ''}`);
 ok('job row carries r2 key + size', job?.r2Key === `scrapes/${accepted.id}.md` && job?.sizeBytes > 0);
 
-// 5. the markdown object is really in storage
 const object = await s3.send(new GetObjectCommand({ Bucket: S3_BUCKET, Key: job.r2Key }));
 const markdown = await object.Body.transformToString('utf8');
 ok(
@@ -105,7 +96,6 @@ ok(
 );
 ok('markdown contains the scraped url', markdown.includes(TARGET_URL));
 
-// 6. validation errors
 const bad = await postScrape('not-a-url');
 ok('invalid url -> 400', bad.status === 400, `got ${bad.status}`);
 
@@ -114,7 +104,6 @@ const missing = await fetch(`${API}/api/scrape/00000000-0000-4000-8000-000000000
 });
 ok('unknown job -> 404', missing.status === 404, `got ${missing.status}`);
 
-// Both entrypoints must update the old queue defaults seeded by e2e.sh.
 const boss = new PgBoss({ connectionString: process.env.E2E_DATABASE_URL });
 try {
   await boss.start();
@@ -128,7 +117,6 @@ try {
   await boss.stop();
 }
 
-// Real database checks for concurrent claims and terminal transition guards.
 const pool = new Pool({ connectionString: process.env.E2E_DATABASE_URL });
 try {
   const repository = new JobsRepository(pool);

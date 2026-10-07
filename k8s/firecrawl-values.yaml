@@ -1,31 +1,11 @@
-# =============================================================================
-# Firecrawl — Helm values overrides
-#
-# Chart source: github.com/firecrawl/firecrawl -> examples/kubernetes/firecrawl-helm
-# Installed as release "firecrawl" into namespace "nex-scraper" (see deploy.sh).
-#
-# The chart self-hosts every dependency the scraper needs — Redis, RabbitMQ,
-# the nuq-postgres job queue DB and the Playwright microservice — and
-# auto-wires their URLs (REDIS_URL, NUQ_DATABASE_URL,
-# PLAYWRIGHT_MICROSERVICE_URL, NUQ_RABBITMQ_URL) as long as those keys stay
-# empty here. Do not fill them in unless you bring external services.
-#
-# Resulting in-cluster API endpoint:
-#   http://firecrawl-api.nex-scraper.svc.cluster.local:3002
-# =============================================================================
 fullnameOverride: firecrawl
 
 image:
-  # Upstream publishes only ":latest" for this image, so pullPolicy must
-  # stay "Always" — nodes would otherwise serve a stale image forever after
-  # an upstream update. Pin image.tag to a real version if upstream ever
-  # publishes one.
   pullPolicy: Always
   dockerSecretEnabled: false
 
 imagePullSecrets: []
 
-# The chart only renders per-component resources when this is enabled.
 resources:
   enabled: true
 
@@ -61,7 +41,6 @@ extractWorker:
       memory: 1Gi
 
 nuqWorker:
-  # Chart default is 5 replicas — right-sized for dev clusters here.
   replicaCount: 1
   resources:
     requests:
@@ -83,15 +62,10 @@ nuqPrefetchWorker:
       memory: 512Mi
 
 nuqPostgres:
-  # Persist the nuq job queue across restarts (disabled by default upstream).
   persistence:
     enabled: true
     size: 5Gi
 
-# ---------------------------------------------------------------------------
-# Dependency services — all spun up by the chart itself, kept ClusterIP so
-# they stay internal to the cluster.
-# ---------------------------------------------------------------------------
 rabbitmq:
   enabled: true
   replicaCount: 1
@@ -109,12 +83,9 @@ service:
 
 config:
   NUM_WORKERS_PER_QUEUE: "4"
-  # Self-hosted mode: no Supabase/DB-backed authentication.
   USE_DB_AUTHENTICATION: "false"
   extra: {}
 
 secret:
-  # Any Bearer key is accepted by self-hosted Firecrawl; keep in sync with
-  # FIRECRAWL_API_KEY in worker.yaml.
   TEST_API_KEY: "fc-nex-local"
   extra: {}

@@ -7,11 +7,6 @@ import { ScrapeProcessor } from './processor';
 import { logger } from './logger';
 import { REAP_INTERVAL_MS, SCRAPE_QUEUE } from './jobs/policy';
 
-/**
- * Worker entrypoint — consumes the pg-boss "scrape" queue. Runs from the
- * same image as the API (k8s overrides the command to `node dist/worker.js`).
- * Framework-free on purpose: no HTTP surface, just the queue loop.
- */
 async function main(): Promise<void> {
   const env = loadWorkerEnv(process.env);
   logger.info('scraper-worker starting');
@@ -39,7 +34,6 @@ async function main(): Promise<void> {
 
     logger.info('Scraper worker ready — waiting for scrape jobs');
 
-    // Reconcile jobs orphaned by a crashed/restarted worker pod.
     const reapTimer = setInterval(() => {
       repository
         .reapStaleRunning()

@@ -2,12 +2,6 @@ import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from
 import { ConfigService } from '@nestjs/config';
 import { createHash, timingSafeEqual } from 'node:crypto';
 
-/**
- * Shared-secret authentication for the scrape endpoints. The expected key
- * comes from the `api-auth` Secret (env API_KEY); callers send it as
- * `Authorization: Bearer <key>` or `X-API-Key`. Comparison is timing-safe
- * (both sides are hashed to a fixed length first).
- */
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
   constructor(private readonly config: ConfigService) {}

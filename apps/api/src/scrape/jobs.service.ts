@@ -12,11 +12,6 @@ import { ScrapeJobRow } from '../jobs/repository';
 import { JobsRuntime, openJobsRuntime } from '../jobs/runtime';
 import { SCRAPE_QUEUE, SCRAPE_QUEUE_OPTIONS } from '../jobs/policy';
 
-/**
- * Owns the scrape-job domain: the durable `jobs` table and the pg-boss
- * queue used to hand work to the worker. The API never scrapes itself —
- * it accepts a request, persists a job, publishes it and returns 202.
- */
 @Injectable()
 export class JobsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(JobsService.name);
@@ -37,7 +32,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       client = await this.runtime.pool.connect();
       await client.query('BEGIN');
       const job = await this.runtime.repository.createJob(url, client);
-      // pg-boss inserts through this client, so both records commit together.
+
       const transactionClient = client;
       const messageId = await this.runtime.boss.send(SCRAPE_QUEUE, { jobId: job.id }, {
         ...SCRAPE_QUEUE_OPTIONS,
@@ -52,7 +47,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
         try {
           await client.query('ROLLBACK');
         } catch {
-          // A broken connection must not return to the pool.
+
           client.release(true);
           client = undefined;
         }
@@ -69,7 +64,6 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     return this.runtime.repository.getJobById(id);
   }
 
-  /** Readiness signal: is Postgres reachable right now (2s budget)? */
   async isDbReady(): Promise<boolean> {
     const timeout = new Promise<never>((_, reject) => {
       const timer = setTimeout(() => reject(new Error('db health check timed out')), 2_000);

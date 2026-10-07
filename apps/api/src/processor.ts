@@ -3,12 +3,6 @@ import { FirecrawlClient } from './firecrawl/firecrawl.client';
 import { R2Storage } from './storage/r2.storage';
 import { JobsRepository } from './jobs/repository';
 
-/**
- * Consumes one scrape job: Firecrawl scrape -> markdown upload to R2 ->
- * update the job row. Errors are persisted on the row, then re-thrown so
- * pg-boss records the failure on the queue side as well (retries are
- * disabled explicitly — re-POST to retry).
- */
 export class ScrapeProcessor {
   constructor(
     private readonly repository: JobsRepository,

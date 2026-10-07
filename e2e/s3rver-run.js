@@ -1,4 +1,3 @@
-// Fake S3 server using the exact development dependency in apps/api.
 const { createRequire } = require('node:module');
 const appRequire = createRequire(`${__dirname}/../apps/api/package.json`);
 const S3rver = appRequire('s3rver');

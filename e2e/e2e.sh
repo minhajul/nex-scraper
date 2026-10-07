@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# e2e.sh — end-to-end suite for the nex-scraper async flow
-#
-# Boots an isolated stack (throwaway Postgres container, mock Firecrawl,
-# fake S3), starts the built API + worker entrypoints against it, and
-# asserts the full job lifecycle — enqueue, poll to completion, storage
-# read-back, validation errors, and the storage-outage failure path.
-#
-# Everything is cleaned up on exit. Needs: docker, node, curl. Run: make e2e
-# =============================================================================
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

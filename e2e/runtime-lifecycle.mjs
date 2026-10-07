@@ -17,8 +17,6 @@ try {
   assert.equal(runtime.pool.ended, true);
   console.log('  PASS  repeated shutdown closes the runtime once');
 
-  // This role can connect but cannot initialize the schema/queue. Failed
-  // startup must release every connection, including partially opened ones.
   await admin.query("CREATE ROLE nex_startup_fixture LOGIN PASSWORD 'test'");
   try {
     const restricted = new URL(connectionString);

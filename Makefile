@@ -1,10 +1,3 @@
-# =============================================================================
-# nex-scraper — everyday operator commands
-#
-# First time:   make install && cp apps/api/.env.example apps/api/.env
-# Full deploy:  make deploy
-# Everything:   make help
-# =============================================================================
 NAMESPACE ?= nex-scraper
 APP_DIR   := apps/api
 IMAGE     ?= nex-scraper-api
@@ -21,7 +14,6 @@ CHART_DIR ?= .firecrawl-chart/examples/kubernetes/firecrawl-helm
 help: ## List available commands with descriptions
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-24s\033[0m %s\n", $$1, $$2}'
 
-# --- Local development (apps/api) ----------------------------------------------
 install: ## Install app dependencies
 	cd $(APP_DIR) && npm ci
 
@@ -40,7 +32,6 @@ clean: ## Remove the build output
 dev-worker: ## Run the worker in watch mode (needs apps/api/.env)
 	cd $(APP_DIR) && npm run dev:worker
 
-# --- Container ---------------------------------------------------------------
 image: ## Build the platform image — API + worker entrypoints (IMAGE=... TAG=...)
 	docker build -t $(IMAGE):$(TAG) $(APP_DIR)
 
@@ -50,7 +41,6 @@ test: ## Build and run focused tests
 e2e: ## Run the end-to-end suite against mocks (needs Docker)
 	./e2e/e2e.sh
 
-# --- Kubernetes stack ---------------------------------------------------------
 deploy: ## One-shot deploy of the whole stack (./deploy.sh)
 	./deploy.sh
 

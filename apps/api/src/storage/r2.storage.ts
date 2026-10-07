@@ -14,13 +14,6 @@ export interface StoredObject {
   sizeBytes: number;
 }
 
-/**
- * S3-compatible storage client pointed at Cloudflare R2.
- *
- * region must be "auto" and forcePathStyle must be true for R2 (the same
- * settings also make local MinIO/s3rver testing work). Used by the worker
- * entrypoint only.
- */
 export class R2Storage {
   private readonly s3: S3Client;
   private readonly bucket: string;
@@ -29,7 +22,7 @@ export class R2Storage {
     this.bucket = options.bucket;
     this.s3 = new S3Client({
       region: 'auto',
-      // One bounded attempt; clients resubmit failed jobs in this POC.
+
       maxAttempts: 1,
       endpoint: options.endpoint,
       forcePathStyle: true,

@@ -4,7 +4,6 @@ const { IsPublicHttpUrlConstraint } = require('../dist/scrape/dto/is-public-url.
 
 const validator = new IsPublicHttpUrlConstraint();
 
-// Literals make these boundary checks independent of DNS and the network.
 test('rejects private and reserved IPv4 ranges, including their boundaries', async () => {
   const blocked = [
     '0.0.0.0', '0.1.2.3', '0.255.255.255',

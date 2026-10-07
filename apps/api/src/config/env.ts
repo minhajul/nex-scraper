@@ -1,12 +1,3 @@
-/**
- * Fail-fast environment validation shared by both entrypoints.
- *
- * The API process (main.ts) needs PORT + DATABASE_URL + API_KEY; the worker
- * process (worker.ts) needs the Firecrawl and R2 credentials on top of
- * the database. Both refuse to start when something required is missing
- * or malformed instead of failing on the first job/request.
- */
-
 function requireString(config: Record<string, unknown>, key: string): string {
   const value = config[key];
   if (typeof value !== 'string' || value.trim().length === 0) {
@@ -18,12 +9,12 @@ function requireString(config: Record<string, unknown>, key: string): string {
 function requireUrl(config: Record<string, unknown>, key: string): string {
   const value = requireString(config, key);
   try {
-    // eslint-disable-next-line no-new
+
     new URL(value);
   } catch {
     throw new Error(`Environment variable ${key} must be a valid URL, got "${value}"`);
   }
-  return value.replace(/\/+$/, ''); // tolerate trailing slashes
+  return value.replace(/\/+$/, '');
 }
 
 function requirePostgresUrl(config: Record<string, unknown>, key: string): string {
@@ -32,7 +23,7 @@ function requirePostgresUrl(config: Record<string, unknown>, key: string): strin
     throw new Error(`Environment variable ${key} must be a postgresql:// connection string`);
   }
   try {
-    // eslint-disable-next-line no-new
+
     new URL(value);
   } catch {
     throw new Error(`Environment variable ${key} is not a valid URL: "${value}"`);
@@ -47,7 +38,6 @@ export interface ApiEnv {
   API_KEY: string;
 }
 
-/** Validates the API process environment; feeds Nest's ConfigModule. */
 export function validateApiEnv(config: Record<string, unknown>): Record<string, unknown> {
   const port = Number(config.PORT ?? 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -75,7 +65,6 @@ export interface WorkerEnv {
   S3_BUCKET_NAME: string;
 }
 
-/** Validates the worker process environment. */
 export function loadWorkerEnv(config: Record<string, unknown>): WorkerEnv {
   return {
     NODE_ENV: (config.NODE_ENV as string) ?? 'development',

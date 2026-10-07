@@ -6,7 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 
 async function bootstrap(): Promise<void> {
-  // Fastify serves this small JSON API without an upload middleware stack.
+
   const app = await NestFactory.create(AppModule, new FastifyAdapter());
 
   app.useGlobalPipes(
@@ -16,12 +16,11 @@ async function bootstrap(): Promise<void> {
       transform: true,
     }),
   );
-  // Graceful shutdown on SIGTERM so Kubernetes rolls pods cleanly.
+
   app.enableShutdownHooks();
 
-  // PORT is validated (fail-fast) by validateApiEnv during module init.
   const port = app.get(ConfigService).getOrThrow<number>('PORT');
-  // Bind all interfaces — required inside containers.
+
   await app.listen(port, '0.0.0.0');
   Logger.log(`nex-scraper API listening on http://0.0.0.0:${port}`, 'Bootstrap');
 }

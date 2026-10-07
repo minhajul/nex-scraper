@@ -1,5 +1,3 @@
-// Exercise the production service against real PostgreSQL/pg-boss. Fault
-// injection wraps send only; record inserts and rollback remain real SQL.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -53,8 +51,6 @@ try {
   }
   service.runtime.boss.send = send;
 
-  // Abruptly discard a connection after both writes without COMMIT/ROLLBACK.
-  // PostgreSQL must roll back just as it does when an API process disconnects.
   const client = await service.runtime.pool.connect();
   let lostJob;
   let backendPid;
@@ -79,8 +75,6 @@ try {
   assert.equal((await service.runtime.boss.findJobs(SCRAPE_QUEUE, { data: { jobId: lostJob.id } })).length, 0);
   console.log('  PASS  abrupt transaction connection loss leaves neither record committed');
 
-  // Check the real HTTP error contract without exposing database details.
-  // Only this fixture URL fails; the shared worker and other jobs keep running.
   await service.runtime.pool.query(`
     CREATE FUNCTION reject_atomic_fixture() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN

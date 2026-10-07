@@ -1,12 +1,6 @@
 import { Pool, PoolClient } from 'pg';
 import { STALE_JOB_SECONDS } from './policy';
 
-/**
- * The domain row for a scrape job — the durable, queryable record of one
- * scrape. pg-boss only handles queue delivery; this table is the source of
- * truth for status and (later) metadata / vector embeddings. Shared by the
- * API (create + read) and the worker (read + update).
- */
 export type ScrapeJobStatus = 'queued' | 'running' | 'completed' | 'failed';
 
 export interface ScrapeJobRow {
@@ -24,11 +18,6 @@ export interface ScrapeJobRow {
   finishedAt: Date | null;
 }
 
-/**
- * Idempotent schema bootstrap — both entrypoints run this on startup, so
- * no separate migration step is needed. Replace with real migrations
- * (node-pg-migrate / Prisma) once the schema grows beyond this.
- */
 export const JOBS_TABLE_DDL = `
   CREATE TABLE IF NOT EXISTS jobs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -49,8 +38,6 @@ export const JOBS_TABLE_DDL = `
   CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs (created_at DESC);
 `;
 
-// Advisory-lock key so the API and worker pods (which bootstrap concurrently
-// on a fresh deploy) cannot race on CREATE INDEX IF NOT EXISTS.
 const SCHEMA_LOCK_KEY = 'nex-scraper:schema';
 
 export async function ensureSchema(pool: Pool): Promise<void> {
@@ -94,7 +81,6 @@ export interface CompletionResult {
   sizeBytes: number;
 }
 
-/** All job-row access lives here — the API uses create/get, the worker the transitions. */
 export class JobsRepository {
   constructor(private readonly pool: Pool) {}
 
@@ -150,13 +136,6 @@ export class JobsRepository {
     return result.rowCount === 1;
   }
 
-  /**
-   * A worker crash/eviction mid-scrape leaves its row in 'running' forever
-   * (pg-boss expires the queue job with retries disabled and never touches
-   * the domain row). The worker reaps those on a timer. The threshold sits
-   * above the complete processing budget and queue expiry so live work
-   * has time to finish. Conditional transitions preserve terminal results.
-   */
   async reapStaleRunning(): Promise<string[]> {
     const result = await this.pool.query(
       `UPDATE jobs

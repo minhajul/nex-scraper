@@ -15,21 +15,11 @@ import { ScrapeRequestDto } from './dto/scrape-request.dto';
 import { ScrapeAcceptedResponse, ScrapeJobResponse, toJobResponse } from './dto/scrape-job.dto';
 import { JobsService } from './jobs.service';
 
-// Health endpoints stay outside this guard: Kubernetes probes cannot
-// authenticate, and /health is deliberately dependency-free.
 @Controller('api')
 @UseGuards(ApiKeyGuard)
 export class ScrapeController {
   constructor(private readonly jobs: JobsService) {}
 
-  /**
-   * POST /api/scrape { "url": "https://example.com/article" }
-   *
-   * Creates a scrape job and returns immediately — the worker processes it
-   * (Firecrawl scrape -> markdown upload to R2 -> job row update) without
-   * holding this connection open. Poll GET /api/scrape/:id for progress
-   * and the stored object key.
-   */
   @Post('scrape')
   @HttpCode(HttpStatus.ACCEPTED)
   async scrape(@Body() dto: ScrapeRequestDto): Promise<ScrapeAcceptedResponse> {
@@ -42,7 +32,6 @@ export class ScrapeController {
     };
   }
 
-  /** GET /api/scrape/:id — current status of a scrape job. */
   @Get('scrape/:id')
   async status(@Param('id', ParseUUIDPipe) id: string): Promise<ScrapeJobResponse> {
     const job = await this.jobs.getJob(id);

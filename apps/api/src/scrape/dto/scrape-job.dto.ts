@@ -1,6 +1,5 @@
 import { ScrapeJobRow } from '../../jobs/repository';
 
-/** Body of the 202 response returned by POST /api/scrape. */
 export interface ScrapeAcceptedResponse {
   id: string;
   status: string;
@@ -8,7 +7,6 @@ export interface ScrapeAcceptedResponse {
   statusUrl: string;
 }
 
-/** Body of GET /api/scrape/:id. */
 export interface ScrapeJobResponse {
   id: string;
   url: string;

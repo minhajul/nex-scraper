@@ -1,5 +1,3 @@
-// Mock of the self-hosted Firecrawl API used by the e2e suite (never talks
-// to the network). Returns a deterministic markdown document per URL.
 const http = require('node:http');
 
 const port = Number(process.env.FIRECRAWL_MOCK_PORT || 3101);

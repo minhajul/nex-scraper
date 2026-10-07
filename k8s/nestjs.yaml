@@ -1,17 +1,3 @@
-# =============================================================================
-# NestJS API gateway — accepts scrape requests, persists them as jobs
-# (pg-boss queue in Postgres) and returns 202 immediately; serves job
-# status to the frontend. Firecrawl and R2 are accessed by the scraper
-# worker (see worker.yaml).
-#
-#   In-cluster DNS : nestjs-api.nex-scraper.svc.cluster.local:3000
-#   Talks to       : postgres.nex-scraper.svc.cluster.local:5432 (jobs table + queue)
-# =============================================================================
-# =============================================================================
-# API key used by the ApiKeyGuard — callers send it as
-# `Authorization: Bearer <key>` (or X-API-Key). Replace the placeholder
-# (echo -n '<key>' | base64) and share it with every client.
-# =============================================================================
 apiVersion: v1
 kind: Secret
 metadata:
@@ -57,9 +43,6 @@ spec:
     spec:
       containers:
         - name: nestjs-api
-          # TODO: replace <org>; bump the tag with every release — immutable
-          # tags keep imagePullPolicy: IfNotPresent honest.
-          # Local clusters:  kind load docker-image <img>   |   minikube image load <img>
           image: ghcr.io/your-org/nex-scraper-api:0.1.0
           imagePullPolicy: IfNotPresent
           ports:
@@ -71,8 +54,6 @@ spec:
                 secretKeyRef:
                   name: api-auth
                   key: API_KEY
-            # Postgres credentials from the DB secret; DATABASE_URL is composed
-            # from them below so the password never appears in plain YAML.
             - name: POSTGRES_USER
               valueFrom:
                 secretKeyRef:
@@ -91,15 +72,12 @@ spec:
             - name: DATABASE_URL
               value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.nex-scraper.svc.cluster.local:5432/$(POSTGRES_DB)"
           readinessProbe:
-            # Checks Postgres reachability — pod leaves the Service endpoints
-            # (traffic stops) while the DB is down, instead of serving 502s.
             httpGet:
               path: /health/ready
               port: http
             initialDelaySeconds: 3
             periodSeconds: 10
           livenessProbe:
-            # Process-alive only: a DB outage must not cause restart loops.
             httpGet:
               path: /health
               port: http

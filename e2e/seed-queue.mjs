@@ -1,4 +1,3 @@
-// Simulate a queue created by the previous version; startup must update it.
 import { createRequire } from 'node:module';
 const require = createRequire(new URL('../apps/api/package.json', import.meta.url));
 const { PgBoss } = require('pg-boss');

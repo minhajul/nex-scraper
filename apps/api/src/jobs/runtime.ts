@@ -3,7 +3,6 @@ import { PgBoss } from 'pg-boss';
 import { ensureSchema, JobsRepository } from './repository';
 import { DATABASE_TIMEOUT_MS, ensureScrapeQueue, WORKER_SHUTDOWN_TIMEOUT_MS } from './policy';
 
-/** Shared setup and cleanup; each entrypoint owns the returned resources. */
 export async function openJobsRuntime(
   connectionString: string,
   onError: (message: string) => void,

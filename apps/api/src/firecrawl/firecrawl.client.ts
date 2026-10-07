@@ -22,11 +22,6 @@ interface FirecrawlScrapeResponse {
   };
 }
 
-/**
- * Thin client for the self-hosted Firecrawl API (helm release in the same
- * namespace). Uses the platform fetch — no extra SDK dependency. Used by
- * the worker entrypoint only.
- */
 export class FirecrawlClient {
   constructor(private readonly options: FirecrawlClientOptions) {}
 
