@@ -160,7 +160,7 @@ Poll for progress and the stored object key. The `r2Bucket` and `r2Key` fields i
 ```
 
 - Job lifecycle: `queued` → `running` → `completed` | `failed` (errors are persisted on the row). Failed jobs stay failed: automatic queue and upload retries are disabled; submit a new job to retry.
-- Processing budgets: Firecrawl 90s, R2 upload 30s, application database queries 5s. Queue expiry is 180s; interrupted running jobs are failed after 210s by a reaper every 60s when a worker is available. Worker shutdown drains for up to 150s, within a 180s Kubernetes grace period. Settings live in `apps/api/src/jobs/policy.ts`.
+- Processing budgets: Firecrawl 90s (including a three-second rendering wait for JavaScript pages), R2 upload 30s, application database queries 5s. Queue expiry is 180s; interrupted running jobs are failed after 210s by a reaper every 60s when a worker is available. Worker shutdown drains for up to 150s, within a 180s Kubernetes grace period. Settings live in `apps/api/src/jobs/policy.ts`.
 - Startup updates existing queue defaults. Messages published before the update retain their original queue options; terminal job guards prevent them from scraping completed or failed jobs again.
 - Object key layout: `scrapes/<jobId>.md` for new jobs; existing job keys remain unchanged.
 - `404` for unknown job ids.
