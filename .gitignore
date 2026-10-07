@@ -12,3 +12,6 @@ dist/
 *.tsbuildinfo
 
 /.idea
+
+.next/
+.env.local

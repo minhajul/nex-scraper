@@ -1,0 +1,102 @@
+"use client";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useState } from "react";
+import { api } from "@/lib/client";
+import { Brand, Icon } from "./icon";
+
+export function Workspace({
+  email,
+  children,
+}: {
+  email: string;
+  children: React.ReactNode;
+}) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function logout() {
+    setBusy(true);
+    setError("");
+    try {
+      await api("auth/logout", { method: "POST" });
+      router.replace("/login");
+      router.refresh();
+    } catch (error) {
+      setError((error as Error).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="workspace">
+      <aside className="sidebar">
+        <Link href="/">
+          <Brand />
+        </Link>
+        <span className="sidebar-label">WORKSPACE</span>
+        <nav>
+          <Link
+            className={pathname === "/dashboard" ? "selected" : ""}
+            href="/dashboard"
+          >
+            <Icon name="grid" /> Dashboard
+          </Link>
+          <Link
+            className={pathname.startsWith("/scrapes") ? "selected" : ""}
+            href="/scrapes"
+          >
+            <Icon name="files" /> All scrapes
+          </Link>
+        </nav>
+        <div className="sidebar-tip">
+          <Icon name="globe" />
+          <strong>A whole website?</strong>
+          <p>Choose Website crawl to collect up to 25 pages in one go.</p>
+        </div>
+        <div className="account">
+          <span className="avatar">{email.slice(0, 1).toUpperCase()}</span>
+          <div>
+            <strong>Personal workspace</strong>
+            <span title={email}>{email}</span>
+          </div>
+          <button
+            aria-label="Sign out"
+            title="Sign out"
+            onClick={logout}
+            disabled={busy}
+          >
+            <Icon name="logout" size={18} />
+          </button>
+        </div>
+        {error && (
+          <p className="notice error" role="alert">
+            {error}
+          </p>
+        )}
+      </aside>
+      <div className="workspace-main">
+        <header className="workspace-top">
+          <span>
+            Workspace{" "}
+            <span className="crumb">
+              /{" "}
+              {pathname === "/dashboard"
+                ? "Dashboard"
+                : pathname === "/scrapes"
+                  ? "All scrapes"
+                  : "Scrape details"}
+            </span>
+          </span>
+          <span className="workspace-status">
+            <span className="dot" /> Personal workspace
+          </span>
+        </header>
+        <main className="workspace-content">{children}</main>
+        <footer className="workspace-footer">
+          Nex Scraper <span>Keep the collection simple.</span>
+        </footer>
+      </div>
+    </div>
+  );
+}
