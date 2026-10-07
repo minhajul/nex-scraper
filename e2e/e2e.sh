@@ -104,6 +104,7 @@ log "Running assertions"
 if ! E2E_API_URL="http://127.0.0.1:${API_PORT}" \
      E2E_S3_ENDPOINT="http://127.0.0.1:${S3_PORT}" \
      E2E_S3_BUCKET="nex-e2e" \
+     E2E_DATABASE_URL="$DB_URL" \
      node "$E2E_DIR/assert.mjs"; then
   info "worker log (tail):"; tail -5 "$LOG_DIR/worker.log" || true
   info "api log (tail):"; tail -5 "$LOG_DIR/api.log" || true

@@ -6,6 +6,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const require = createRequire(new URL('../apps/api/package.json', import.meta.url));
 const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
+const { Pool } = require('pg');
+const { JobsRepository } = require('./dist/jobs/repository');
 
 const API = process.env.E2E_API_URL ?? 'http://127.0.0.1:3100';
 const S3_ENDPOINT = process.env.E2E_S3_ENDPOINT ?? 'http://127.0.0.1:9000';
@@ -60,6 +62,8 @@ ok('wrong API key -> 401 (before 404)', badKey.status === 401, `got ${badKey.sta
 const ssrfTargets = [
   'http://169.254.169.254/latest/meta-data/', // cloud metadata (link-local IP)
   'http://10.0.0.1/admin', // private IPv4 literal
+  'http://10.1.2.3/admin', // private address outside 10.0/16
+  'http://0.1.2.3/admin', // reserved address outside 0.0.0/24
   'http://[::1]:3002/health', // IPv6 loopback literal
   'http://localhost:3002/health', // loopback hostname
   'http://firecrawl-api.nex-scraper.svc.cluster.local:3002', // internal DNS
@@ -87,7 +91,7 @@ for (let i = 0; i < 60; i++) {
   await sleep(500);
 }
 ok('job reaches completed', job?.status === 'completed', `got ${job?.status} ${job?.error ?? ''}`);
-ok('job row carries r2 key + size', typeof job?.r2Key === 'string' && job?.sizeBytes > 0);
+ok('job row carries r2 key + size', job?.r2Key === `scrapes/${accepted.id}.md` && job?.sizeBytes > 0);
 
 // 5. the markdown object is really in storage
 const object = await s3.send(new GetObjectCommand({ Bucket: S3_BUCKET, Key: job.r2Key }));
@@ -107,6 +111,40 @@ const missing = await fetch(`${API}/api/scrape/00000000-0000-4000-8000-000000000
   headers: AUTH,
 });
 ok('unknown job -> 404', missing.status === 404, `got ${missing.status}`);
+
+// Real database checks for concurrent claims and terminal transition guards.
+const pool = new Pool({ connectionString: process.env.E2E_DATABASE_URL });
+try {
+  const repository = new JobsRepository(pool);
+  const row = await repository.createJob(TARGET_URL);
+  const claims = await Promise.all([repository.claimJob(row.id), repository.claimJob(row.id)]);
+  ok('only one concurrent claim succeeds', claims.filter(Boolean).length === 1);
+  const running = await repository.getJobById(row.id);
+  ok('claim increments attempts once and clears finishedAt', running.attempts === 1 && running.finishedAt === null);
+  const result = { bucket: S3_BUCKET, key: `scrapes/${row.id}.md`, sizeBytes: 1 };
+  ok('running job can complete', await repository.markCompleted(row.id, result));
+  ok('completed job cannot be claimed', await repository.claimJob(row.id) === null);
+  ok('completed job cannot become failed', !await repository.markFailed(row.id, 'late failure'));
+  ok('completed job cannot complete twice', !await repository.markCompleted(row.id, result));
+
+  const interrupted = await repository.createJob(TARGET_URL);
+  await repository.claimJob(interrupted.id);
+  await pool.query("UPDATE jobs SET updated_at = now() - interval '1 hour' WHERE id = $1", [interrupted.id]);
+  const reaped = await repository.reapStaleRunning();
+  ok('reaper fails interrupted running jobs', reaped.includes(interrupted.id));
+  ok('reaped job cannot complete late', !await repository.markCompleted(interrupted.id, result));
+  ok('reaped job keeps its recovery error', (await repository.getJobById(interrupted.id)).error.includes('reaped:'));
+
+  const fresh = await repository.createJob(TARGET_URL);
+  await repository.claimJob(fresh.id);
+  ok('reaper leaves fresh work running', !(await repository.reapStaleRunning()).includes(fresh.id));
+  await repository.markFailed(fresh.id, 'test cleanup');
+
+  const unpublished = await repository.createJob(TARGET_URL);
+  ok('enqueue failure can fail a queued job', await repository.markFailed(unpublished.id, 'queue unavailable', 'queued'));
+} finally {
+  await pool.end();
+}
 
 console.log(`\n${pass} passed, ${failures.length} failed`);
 if (failures.length > 0) {

@@ -131,7 +131,7 @@ Poll for progress and the stored object key:
   "status": "completed",
   "title": "Example Article",
   "r2Bucket": "nex-scraper-raw",
-  "r2Key": "scrapes/2026-09-13/example.com-15d3319f-065859.md",
+  "r2Key": "scrapes/abe37f95-9950-4bfc-a477-f227de4b788d.md",
   "sizeBytes": 107,
   "error": null,
   "attempts": 1,
@@ -142,7 +142,7 @@ Poll for progress and the stored object key:
 ```
 
 - Job lifecycle: `queued` → `running` → `completed` | `failed` (errors are persisted on the row).
-- Object key layout: `scrapes/<yyyy-mm-dd>/<hostname>-<sha1(url)[:8]>-<hhmmss>.md`.
+- Object key layout: `scrapes/<jobId>.md` for new jobs; existing job keys remain unchanged.
 - `404` for unknown job ids.
 - Jobs are processed by the worker entrypoint (`apps/api/src/worker.ts`, pg-boss queue in Postgres). Scale throughput with worker replicas — each processes one job at a time.
 

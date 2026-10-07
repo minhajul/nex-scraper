@@ -120,37 +120,47 @@ export class JobsRepository {
     return result.rows[0] ? mapRow(result.rows[0]) : null;
   }
 
-  async markRunning(id: string): Promise<void> {
-    await this.pool.query(
+  async claimJob(id: string): Promise<ScrapeJobRow | null> {
+    const result = await this.pool.query(
       `UPDATE jobs
-       SET status = 'running', attempts = attempts + 1, error = NULL, updated_at = now()
-       WHERE id = $1`,
+       SET status = 'running', attempts = attempts + 1, error = NULL,
+           finished_at = NULL, updated_at = now()
+       WHERE id = $1 AND status = 'queued'
+       RETURNING ${COLUMNS}`,
       [id],
     );
+    return result.rows[0] ? mapRow(result.rows[0]) : null;
   }
 
-  async markCompleted(id: string, result: CompletionResult): Promise<void> {
-    await this.pool.query(
+  async markCompleted(id: string, result: CompletionResult): Promise<boolean> {
+    const updated = await this.pool.query(
       `UPDATE jobs
        SET status = 'completed',
            r2_bucket = $2,
            r2_key = $3,
            title = $4,
            size_bytes = $5,
+           error = NULL,
            finished_at = now(),
            updated_at = now()
-       WHERE id = $1`,
+       WHERE id = $1 AND status = 'running'`,
       [id, result.bucket, result.key, result.title ?? null, result.sizeBytes],
     );
+    return updated.rowCount === 1;
   }
 
-  async markFailed(id: string, error: string): Promise<void> {
-    await this.pool.query(
+  async markFailed(
+    id: string,
+    error: string,
+    expectedStatus: 'queued' | 'running' = 'running',
+  ): Promise<boolean> {
+    const result = await this.pool.query(
       `UPDATE jobs
        SET status = 'failed', error = $2, finished_at = now(), updated_at = now()
-       WHERE id = $1`,
-      [id, error],
+       WHERE id = $1 AND status = $3`,
+      [id, error, expectedStatus],
     );
+    return result.rowCount === 1;
   }
 
   /**

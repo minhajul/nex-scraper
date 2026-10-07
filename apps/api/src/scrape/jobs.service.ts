@@ -50,7 +50,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       // Never leave a row stuck in 'queued' when delivery failed.
-      await this.repository.markFailed(job.id, `Queue unavailable: ${reason}`);
+      await this.repository.markFailed(job.id, `Queue unavailable: ${reason}`, 'queued');
       throw new HttpException(
         `Failed to enqueue scrape job: ${reason}`,
         HttpStatus.BAD_GATEWAY,
