@@ -3,7 +3,7 @@ const { test } = require('node:test');
 require('reflect-metadata');
 const { SearchClient } = require('../dist/search/search.client');
 const { SearchService } = require('../dist/search/search.service');
-const { WorkersAiClient } = require('../dist/search/llm.client');
+const { WorkersAiClient, AiSearchChatClient } = require('../dist/search/llm.client');
 const { AskService } = require('../dist/search/ask.service');
 const { SearchController, SearchDto, AskDto } = require('../dist/search/search.controller');
 const { plainToInstance } = require('class-transformer');
@@ -81,6 +81,22 @@ test('workers ai client rejects errors and empty responses', async () => {
   ]) {
     await assert.rejects(new WorkersAiClient('a', 'b', '@cf/test', async () => resp).generate([]));
   }
+});
+
+test('ai search chat client executes chat completions endpoint and returns message', async () => {
+  const client = new AiSearchChatClient('acc1', 'inst1', 'tok1', 'default', async (url, options) => {
+    assert.equal(url, 'https://api.cloudflare.com/client/v4/accounts/acc1/ai-search/namespaces/default/instances/inst1/chat/completions');
+    assert.equal(options.headers.Authorization, 'Bearer tok1');
+    return Response.json({
+      choices: [{ message: { content: 'Native AI Search response' } }],
+    });
+  });
+
+  const answer = await client.generate([{ role: 'user', content: 'test' }]);
+  assert.equal(answer, 'Native AI Search response');
+
+  // Rejection handling
+  await assert.rejects(new AiSearchChatClient('a', 'b', 'c', 'default', async () => new Response('err', { status: 500 })).generate([]));
 });
 
 test('ask service synthesizes grounded answer with citations and handles empty results', async () => {

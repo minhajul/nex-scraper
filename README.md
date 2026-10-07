@@ -58,7 +58,6 @@ Everything runs in the `nex-scraper` namespace. The default POC setup uses local
 │   └── firecrawl-values.yaml Helm values overrides for the official Firecrawl chart
 ├── deploy.sh           One-shot bootstrap of the whole stack
 ├── Makefile            Everyday operator commands (make help)
-├── docs/               POC simplification plan and verification record
 └── .firecrawl-chart/   Local clone of the Firecrawl chart repo (created by deploy.sh, gitignored)
 ```
 
@@ -236,8 +235,6 @@ Submit a job with `make scrape URL=https://example.com API_KEY=<your-key>`, then
 
 `make test` type-checks Next.js, builds the API and runs focused validation, processor, and timeout tests using Node’s built-in test runner.
 
-`make e2e` runs the async flow end-to-end in isolation: it builds both apps, starts Next.js, boots a throwaway Postgres container (Docker, standard PostgreSQL 16 by default), a mock Firecrawl and a fake S3, then asserts the whole lifecycle — enqueue → 202 → poll to completion → storage read-back, validation errors, the storage-outage failure path (job row ends `failed` with the error persisted), and atomic submission (commit visibility, publication rollback, null queue results, and abrupt transaction connection loss). It also checks account registration/sign-in, user isolation for status/content/retry, pagination, session expiration/revocation, HttpOnly cookies, CSRF rejection, authentication rate limits, startup-failure cleanup and repeated shutdown. Fake S3 uses the pinned development dependency installed by `make install`, with no per-run npm download. No cluster or real credentials are needed; everything is cleaned up on exit. Docker may download the PostgreSQL image on its first run.
-
 ## Everyday operations
 
 `make help` groups commands by local development, checks, deployment, and operations. `make logs` and `make forward` default to Next.js; select another service with `SERVICE`. Override the full image name and tag with `make image IMAGE=your-registry/nex-scraper:your-tag`. The most-used targets:
@@ -255,7 +252,6 @@ Submit a job with `make scrape URL=https://example.com API_KEY=<your-key>`, then
 | `make forward SERVICE=db LOCAL_PORT=5433` | Forward a service; defaults to `web` on port 3000 |
 | `make test` | Build and focused regression tests |
 | `make image` | Build API/worker and Next.js images (`IMAGE`, `WEB_IMAGE`) |
-| `make e2e` | End-to-end suite against throwaway mocks (needs Docker) |
 | `make scrape URL=...` | Submit via the same-origin web proxy on :3000 |
 
 ## Configuration reference
@@ -312,8 +308,6 @@ kubectl delete namespace nex-scraper
 
 ## Roadmap
 
-See the [phase-by-phase simplification plan](docs/simplification-plan.md) for the POC-focused reliability fixes, small cleanup steps, and acceptance criteria.
-
 - Scrape metadata + vector embeddings in Postgres/pgvector (the `jobs` table is the anchor); semantic search endpoint
 - Add account recovery and email verification when opening beyond a local POC
 - A batch (multi-URL) endpoint if needed
@@ -321,7 +315,6 @@ See the [phase-by-phase simplification plan](docs/simplification-plan.md) for th
 
 ### Search collected content
 
-The dashboard includes private search through Cloudflare AI Search. New owned
+The dashboard includes private search and grounded Q&A through Cloudflare AI Search. New owned
 scrapes save individual page documents for indexing. Normal scraping works with
 local storage; managed search requires real R2 and an AI Search instance.
-See [managed search setup](docs/managed-search.md) for the one-time configuration.

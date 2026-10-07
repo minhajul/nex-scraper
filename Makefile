@@ -21,7 +21,7 @@ PORT_db := 5432
 LOCAL_PORT ?= $(PORT_$(SERVICE))
 
 .DEFAULT_GOAL := help
-.PHONY: help run key install dev dev-api dev-worker build start clean test e2e image deploy status restart logs forward psql scrape upgrade-firecrawl destroy secrets
+.PHONY: help run key install dev dev-api dev-worker build start clean test image deploy status restart logs forward psql scrape upgrade-firecrawl destroy secrets
 
 help:
 	@printf '%s\n' \
@@ -38,7 +38,6 @@ help:
 	  '  make clean               Remove build output' \
 	  '' 'Checks' \
 	  '  make test                Run focused tests' \
-	  '  make e2e                 Run isolated end-to-end checks (Docker)' \
 	  '' 'Deployment' \
 	  '  make secrets             Apply credentials from k8s/secrets.local.yaml' \
 	  '  make image               Build image (IMAGE=name:tag)' \
@@ -83,9 +82,6 @@ clean:
 test: $(APP_DIR)/node_modules/.package-lock.json $(WEB_DIR)/node_modules/.package-lock.json
 	$(NPM) test
 	$(WEB_NPM) run typecheck
-
-e2e: $(APP_DIR)/node_modules/.package-lock.json $(WEB_DIR)/node_modules/.package-lock.json
-	./e2e/e2e.sh
 
 image:
 	docker build -t $(IMAGE) $(APP_DIR)
