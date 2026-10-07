@@ -14,17 +14,31 @@ Keep NestJS, PostgreSQL, pg-boss, separate API and worker entrypoints, and the s
 
 There are three small phases. Complete the behavior fixes first; cleanup is useful only if it makes the code easier to maintain.
 
-## Findings behind this plan
+## Implementation status
 
-- The private IPv4 range labeled `10/8` only blocks `10.0/16`. Direct checks accepted `10.1.2.3` and `10.255.255.254`.
-- Retry and expiry settings are implicit. The installed pg-boss code defaults to two retries and a fifteen-minute expiry, while comments describe disabled retries and the application reaps running jobs after five minutes. Inspect the existing database queue settings before changing them.
+Phase 1 is implemented on the existing `main` branch in three commits:
+
+- `4d3e852`: fix public-IP validation ranges and IPv6 literal handling.
+- `5466a80`: use job-specific storage keys and guard database job transitions.
+- `0d5419a`: centralize execution budgets, disable automatic retries, and align worker shutdown and stale-job recovery.
+
+Current settings in `apps/api/src/jobs/policy.ts`: Firecrawl 90s, R2 upload 30s, application database queries 5s, worker drain 150s, queue expiry 180s, and stale-running recovery after 210s on a 60s interval. Kubernetes allows 180s for worker termination.
+
+Startup updates existing queue defaults; messages already published retain their original options. Conditional domain transitions prevent terminal jobs from executing again.
+
+Validation: 12 focused tests pass, including actual HTTP cancellation against unresponsive local services. The Docker end-to-end suite passes 32 assertions plus storage-outage and terminal queue-failure checks. Runtime smoke checks also passed: SIGTERM during a 35-second scrape completed the job before exit, and a restarted worker reaped a SIGKILL-interrupted job with one attempt recorded. The crash fixture’s row age was advanced to avoid waiting 210s; the real 60s reaper interval was retained. Phase 2 and Phase 3 remain planned work.
+
+## Baseline findings behind this plan
+
+- Before Phase 1, the private IPv4 range labeled `10/8` only blocked `10.0/16`. This is now corrected and covered by boundary tests.
+- Before Phase 1, retry and expiry settings were implicit and inconsistent with the application reaper. Explicit queue settings now apply to new and existing queues, and upload retries are disabled.
 - Creating a job and publishing its queue message are separate writes. A crash between them can leave an accepted job stranded.
-- Storage keys use URL hashing and timestamps at second resolution. Two requests for the same URL in one second can overwrite one object.
+- Before Phase 1, storage keys could collide for requests for the same URL in one second. New objects now use `scrapes/<jobId>.md`.
 - Some setup supports future features, such as pgvector, rather than today's scrape flow.
 
-Review validation: the TypeScript build passed and the IPv4 bug was reproduced directly. The Docker end-to-end suite was not run during the review.
+The original review included a successful TypeScript build and a direct reproduction of the IPv4 bug. Implementation verification is recorded above.
 
-## Phase 1 — Fix the behavior that can break trust
+## Phase 1 — Fix the behavior that can break trust (implemented)
 
 ### Work
 

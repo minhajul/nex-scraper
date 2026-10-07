@@ -61,10 +61,10 @@ docker rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true
 docker run -d --name "$PG_CONTAINER" -p "${PG_PORT}:5432" \
   -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=nex_scraper "$PG_IMG" >/dev/null
 for _ in $(seq 1 60); do
-  docker exec "$PG_CONTAINER" pg_isready -U postgres >/dev/null 2>&1 && break
+  docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break
   sleep 1
 done
-docker exec "$PG_CONTAINER" pg_isready -U postgres >/dev/null || die "Postgres did not become ready"
+docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U postgres >/dev/null || die "Postgres did not become ready"
 
 log "Starting mock Firecrawl (:${FIRECRAWL_PORT}) and fake S3 (:${S3_PORT})"
 mkdir -p "$LOG_DIR" "$S3RVER_DIR/data"
