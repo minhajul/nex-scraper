@@ -142,3 +142,11 @@ Keep the remaining limitations explicit:
 Kafka, automatic retry orchestration, a NestJS rewrite, generalized infrastructure abstractions, and additional deployment tooling are outside this plan. Revisit them against observed needs rather than adding them as preparation.
 
 Stop after these phases and use the product. The next change should solve a problem observed in the POC or deliver a specific user-facing feature.
+
+## Running the POC
+
+Use `make run` on the existing local Kubernetes cluster. It builds and loads the shared application image, generates missing credentials, deploys the stack, creates the local S3 bucket, and forwards the API to localhost:3000. Existing secrets and persistent volumes survive reruns. `make scrape URL=https://example.com` reads the key automatically; `make key` shows it for another client. `make build` installs dependencies as needed.
+
+Local S3 storage is an explicitly chosen POC convenience: no Cloudflare account is required. Firecrawl runs one worker per queue, without extraction or prefetch workers. Keep the cluster local and use the scrape flow before adding more infrastructure.
+
+Verified on OrbStack on 2026-10-07: all 12 focused tests passed; a real example.com scrape completed and its 1,342-byte Markdown object was read back from local S3. A second `make run` preserved all three credential secrets, the completed job and its object, and automatically forwarded the ready API to localhost:3000. Your configured API key was preserved. kind and minikube loading paths are provided but were not tested here.

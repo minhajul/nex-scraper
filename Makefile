@@ -33,7 +33,6 @@ help:
 	  '' 'Checks' \
 	  '  make test                Run focused tests' \
 	  '  make e2e                 Run isolated end-to-end checks (Docker)' \
-	  '  make scrape URL=... API_KEY=...  Submit a scrape (API_URL optional)' \
 	  '' 'Deployment' \
 	  '  make image               Build image (IMAGE=name:tag)' \
 	  '  make deploy              Deploy the stack to Kubernetes' \
