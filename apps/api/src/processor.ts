@@ -26,17 +26,16 @@ export class ScrapeProcessor {
       const { markdown, title } = result;
       const key = `scrapes/${jobId}.md`;
       const stored = await this.storage.putText(key, markdown);
-      const documents: SearchDocument[] = [];
-      if (job.ownerId) {
-        const pages = result.pages ?? [{ url: job.url, title, markdown }];
-        for (const [index, page] of pages.entries()) {
+      const pages = result.pages ?? [{ url: job.url, title, markdown }];
+      const documents: SearchDocument[] = job.ownerId ? await Promise.all(
+        pages.map(async (page, index) => {
           const documentKey = `documents/${job.ownerId}/${jobId}/${index + 1}.md`;
           await this.storage.putText(documentKey, page.markdown, undefined, {
-            owner_id: job.ownerId, job_id: jobId,
+            owner_id: job.ownerId!, job_id: jobId,
           });
-          documents.push({ key: documentKey, url: page.url, title: page.title ?? page.url });
-        }
-      }
+          return { key: documentKey, url: page.url, title: page.title ?? page.url };
+        }),
+      ) : [];
       const completed = await this.repository.markCompleted(jobId, {
         documents,
         bucket: stored.bucket,

@@ -20,7 +20,7 @@ index it. Search needs a real Cloudflare R2 bucket and an AI Search instance.
 
 1. Create an R2 bucket and an S3 access key with read/write access to that bucket.
 2. Create an AI Search instance using that bucket as its data source. Include only
-   the `documents/` prefix; exclude `scrapes/` to avoid indexing combined copies.
+   the `/documents/**` path pattern; exclude `/scrapes/**` to avoid indexing combined copies.
    Keep folder metadata available for retrieval filtering. Custom metadata schemas
    are not required: isolation uses the built-in `folder` field.
 3. Create an account API token with AI Search Run and Edit permissions. Keep the
