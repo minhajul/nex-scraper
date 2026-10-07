@@ -158,3 +158,9 @@ The existing API serves one HTML page at `/`, with no frontend framework, extra 
 Validation: 16 focused tests passed, including content status checks, safe storage errors and stalled-download cancellation. The end-to-end suite passed 41 primary assertions plus atomic publication, runtime cleanup and storage-outage checks.
 
 The deployed Kubernetes page was checked in a browser, including invalid-key handling and the narrow-screen layout. Deployed history and content endpoints successfully read the existing completed job and its 1,342-byte Markdown object.
+
+## JavaScript rendering fix
+
+On 2026-10-08, `cereon.app` returned HTTP 200 but both engines produced empty Markdown before JavaScript rendered the page. A three-second Firecrawl `waitFor` resolved the failure. The worker now includes that wait within its existing 90-second scrape budget, and provider errors show the code and readable message instead of truncated JSON.
+
+Verified: 18 focused tests and the end-to-end suite passed. After deployment, application job `ce16caf5-5003-4463-b398-587673ba6b91` completed for `https://cereon.app`; the content endpoint read its 15,881-byte Markdown object successfully. Failed historical jobs stay failed; resubmit to retry. The wait adds three seconds to fresh browser scrapes and does not guarantee success for every JavaScript or protected site.
