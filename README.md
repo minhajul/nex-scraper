@@ -318,3 +318,10 @@ See the [phase-by-phase simplification plan](docs/simplification-plan.md) for th
 - Add account recovery and email verification when opening beyond a local POC
 - A batch (multi-URL) endpoint if needed
 - SSRF hardening on the `url` parameter (allowlist / private-network blocking) before internet-facing exposure
+
+### Search collected content
+
+The dashboard includes private search through Cloudflare AI Search. New owned
+scrapes save individual page documents for indexing. Normal scraping works with
+local storage; managed search requires real R2 and an AI Search instance.
+See [managed search setup](docs/managed-search.md) for the one-time configuration.

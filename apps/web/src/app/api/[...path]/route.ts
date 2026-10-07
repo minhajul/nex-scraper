@@ -8,7 +8,7 @@ async function proxy(
   const { path } = await context.params;
   const pathname = path.join("/");
   if (
-    !/^(auth\/(login|register|me|logout)|scrape(?:\/[a-f0-9-]+(?:\/(content|retry))?)?)$/.test(
+    !/^(search|auth\/(login|register|me|logout)|scrape(?:\/[a-f0-9-]+(?:\/(content|retry))?)?)$/.test(
       pathname,
     )
   ) {
