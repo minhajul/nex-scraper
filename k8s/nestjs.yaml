@@ -51,6 +51,9 @@ spec:
           envFrom:
             - secretRef:
                 name: r2-credentials
+            - secretRef:
+                name: ai-search-credentials
+                optional: true
           env:
             - name: API_KEY
               valueFrom:

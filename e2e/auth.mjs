@@ -120,6 +120,26 @@ try {
     content.status === 200 &&
       typeof (await content.json()).markdown === "string",
   );
+  const manifest = (await pool.query("SELECT documents FROM jobs WHERE id = $1", [job.id])).rows[0].documents;
+  check("owned scrapes publish a page manifest", manifest.length === 1 && manifest[0].key === `documents/${alice.user.id}/${job.id}/1.md`);
+  const { SearchService } = require("./dist/search/search.service");
+  const { SearchClient } = require("./dist/search/search.client");
+  const originalSearch = SearchClient.prototype.search;
+  SearchClient.prototype.search = async () => [
+    { id: 'owned', score: .9, text: 'Owned passage', item: { key: manifest[0].key } },
+    { id: 'foreign', score: .8, text: 'Foreign secret', item: { key: 'documents/other/job/1.md' } },
+  ];
+  try {
+    const search = new SearchService({ get: () => 'test' }, { pool });
+    const result = await search.search('content', alice.user.id);
+    check("real PostgreSQL ownership validation excludes foreign search chunks", result.results.length === 1 && result.results[0].jobId === job.id);
+    check("another account cannot retrieve owned search chunks", (await search.search('content', bob.user.id)).results.length === 0);
+    await pool.query("UPDATE jobs SET status = 'failed' WHERE id = $1", [job.id]);
+    check("failed jobs are excluded even if their objects were indexed", (await search.search('content', alice.user.id)).results.length === 0);
+    await pool.query("UPDATE jobs SET status = 'completed' WHERE id = $1", [job.id]);
+  } finally { SearchClient.prototype.search = originalSearch; }
+  check("search rejects operator keys without a user identity", (await request('search', { method: 'POST', body: JSON.stringify({ query: 'content' }) }, 'e2e-test-key')).status === 401);
+  check("search rejects blank queries", (await request('search', { method: 'POST', body: JSON.stringify({ query: '   ' }) }, alice.token)).status === 400);
   const retryComplete = await request(
     `scrape/${job.id}/retry`,
     { method: "POST" },
@@ -212,6 +232,15 @@ try {
     signedInPage.status === 200 &&
       (await signedInPage.text()).includes("alice@example.com"),
   );
+  const searchUnavailable = await fetch(web + '/api/search', {
+    method: 'POST', headers: { Cookie: sessionCookie, Origin: web, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: 'pricing' }),
+  });
+  check("dashboard search reports missing configuration clearly", searchUnavailable.status === 503 && (await searchUnavailable.json()).message.includes('not configured'));
+  check("search enforces cookie origin protection", (await fetch(web + '/api/search', {
+    method: 'POST', headers: { Cookie: sessionCookie, Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: 'pricing' }),
+  })).status === 403);
   const csrf = await fetch(web + "/api/scrape", {
     method: "POST",
     headers: {

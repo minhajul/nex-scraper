@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, Job, active } from "@/lib/client";
 import { Icon } from "./icon";
+import { Search } from "./search";
 import { JobList } from "./job-list";
 
 export function Dashboard() {
@@ -132,6 +133,7 @@ export function Dashboard() {
           </div>
         </form>
       </section>
+      <Search />
       <section className="panel">
         <div className="panel-heading">
           <h2>Recent scrapes</h2>
