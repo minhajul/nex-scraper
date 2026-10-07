@@ -2,78 +2,88 @@
 set -euo pipefail
 
 NAMESPACE="nex-scraper"
-HELM_RELEASE="firecrawl"
-FIRECRAWL_REPO="https://github.com/firecrawl/firecrawl.git"
 FIRECRAWL_REF="${FIRECRAWL_REF:-v2.11.332}"
-FIRECRAWL_CHART_SUBPATH="examples/kubernetes/firecrawl-helm"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-K8S_DIR="${SCRIPT_DIR}/k8s"
 CHART_DIR="${CHART_DIR:-${SCRIPT_DIR}/.firecrawl-chart}"
+CHART_PATH="${CHART_DIR}/examples/kubernetes/firecrawl-helm"
+cd "$SCRIPT_DIR"
 
-log()  { printf '\n\033[1;36m==>\033[0m %s\n' "$*"; }
-info() { printf '    \033[0;36m->\033[0m %s\n' "$*"; }
-die()  { printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+log() { printf '\n==> %s\n' "$*"; }
+die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+kube() { kubectl --context "$CONTEXT" -n "$NAMESPACE" "$@"; }
+without_secret() { awk 'body {print} /^---$/ {body=1}' "$1"; }
 
-for cmd in kubectl helm git; do
-  command -v "${cmd}" >/dev/null 2>&1 || die "'${cmd}' is required but not installed."
+for cmd in docker kubectl helm git openssl; do
+  command -v "$cmd" >/dev/null || die "$cmd is required."
 done
+CONTEXT="$(kubectl config current-context)"
+case "$CONTEXT" in
+  orbstack|kind-*|minikube) ;;
+  *) die "This POC setup supports OrbStack, kind and minikube. Select your local context first." ;;
+esac
+kubectl --context "$CONTEXT" cluster-info >/dev/null
+if [ "$CONTEXT" = minikube ]; then command -v minikube >/dev/null; fi
+if [[ "$CONTEXT" = kind-* ]]; then command -v kind >/dev/null; fi
+IMAGE="nex-scraper-api:local-$(date +%s)-$(openssl rand -hex 3)"
+TEMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TEMP_DIR"' EXIT
+umask 077
 
-log "Using kubectl context: $(kubectl config current-context)"
-kubectl cluster-info >/dev/null 2>&1 \
-  || die "Cannot reach the Kubernetes cluster — check your kubeconfig."
+log "Building application for $CONTEXT"
+docker build -t "$IMAGE" apps/api
+case "$CONTEXT" in
+  kind-*) kind load docker-image "$IMAGE" --name "${CONTEXT#kind-}" ;;
+  minikube) minikube image load "$IMAGE" ;;
+esac
 
-log "Ensuring namespace '${NAMESPACE}' exists"
-kubectl get namespace "${NAMESPACE}" >/dev/null 2>&1 \
-  || kubectl create namespace "${NAMESPACE}"
+kubectl --context "$CONTEXT" get namespace "$NAMESPACE" >/dev/null 2>&1 || \
+  kubectl --context "$CONTEXT" create namespace "$NAMESPACE"
 
-log "Deploying PostgreSQL 16 (pgvector) and Cloudflare R2 credentials"
-kubectl apply -f "${K8S_DIR}/postgres.yaml"
-kubectl apply -f "${K8S_DIR}/r2-secret.yaml"
-
-log "Waiting for PostgreSQL to become ready"
-kubectl rollout status deployment/postgres -n "${NAMESPACE}" --timeout=180s
-
-log "Fetching Firecrawl Helm chart into ${CHART_DIR}"
-if [ ! -d "${CHART_DIR}/${FIRECRAWL_CHART_SUBPATH}" ]; then
-  git clone --depth 1 --filter=blob:none --sparse --branch "${FIRECRAWL_REF}" "${FIRECRAWL_REPO}" "${CHART_DIR}"
-  git -C "${CHART_DIR}" sparse-checkout set "${FIRECRAWL_CHART_SUBPATH}"
-else
-  info "Reusing existing clone at FIRECRAWL_REF=${FIRECRAWL_REF} (delete ${CHART_DIR} to switch versions)"
+log "Preparing credentials (existing secrets are reused)"
+if ! kube get secret api-auth >/dev/null 2>&1; then
+  awk '{print} /^---$/ {exit}' k8s/nestjs.yaml > "$TEMP_DIR/api.yaml"
+  API_KEY="$(kubectl create --dry-run=client -f "$TEMP_DIR/api.yaml" -o go-template='{{if .stringData}}{{index .stringData "API_KEY"}}{{else}}{{index .data "API_KEY" | base64decode}}{{end}}')"
+  if [ -z "$API_KEY" ] || [[ "$API_KEY" = CHANGE_ME* ]]; then API_KEY="$(openssl rand -hex 32)"; fi
+  printf 'API_KEY=%s\n' "$API_KEY" > "$TEMP_DIR/api.env"
+  kube create secret generic api-auth --from-env-file="$TEMP_DIR/api.env"
+fi
+if ! kube get secret postgres-credentials >/dev/null 2>&1; then
+  printf 'POSTGRES_USER=postgres\nPOSTGRES_DB=nex_scraper\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > "$TEMP_DIR/db.env"
+  kube create secret generic postgres-credentials --from-env-file="$TEMP_DIR/db.env"
+fi
+if ! kube get secret r2-credentials >/dev/null 2>&1; then
+  printf 'S3_ENDPOINT=http://local-s3:8333\nS3_BUCKET_NAME=nex-scraper-raw\nS3_ACCESS_KEY_ID=%s\nS3_SECRET_ACCESS_KEY=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > "$TEMP_DIR/s3.env"
+  kube create secret generic r2-credentials --from-env-file="$TEMP_DIR/s3.env"
 fi
 
-log "Installing/upgrading Helm release '${HELM_RELEASE}' (pulls several images, be patient)"
-helm upgrade --install "${HELM_RELEASE}" "${CHART_DIR}/${FIRECRAWL_CHART_SUBPATH}" \
-  --namespace "${NAMESPACE}" \
-  --create-namespace \
-  --values "${K8S_DIR}/firecrawl-values.yaml" \
-  --wait \
-  --timeout 20m
+log "Starting database and persistent local S3 storage"
+without_secret k8s/postgres.yaml | kube apply -f -
+ENDPOINT="$(kube get secret r2-credentials -o go-template='{{index .data "S3_ENDPOINT" | base64decode}}')"
+if [ "$ENDPOINT" = http://local-s3:8333 ]; then
+  kube apply -f k8s/local-s3.yaml
+  kube rollout status deployment/local-s3 --timeout=300s
+fi
+kube rollout status deployment/postgres --timeout=180s
 
-log "Deploying NestJS API gateway and scraper worker"
-kubectl apply -f "${K8S_DIR}/nestjs.yaml"
-kubectl apply -f "${K8S_DIR}/worker.yaml"
-kubectl rollout status deployment/nestjs-api -n "${NAMESPACE}" --timeout=300s
-kubectl rollout status deployment/scraper-worker -n "${NAMESPACE}" --timeout=300s
+if [ ! -d "$CHART_PATH" ]; then
+  log "Fetching pinned Firecrawl chart"
+  git clone --depth 1 --filter=blob:none --sparse --branch "$FIRECRAWL_REF" https://github.com/firecrawl/firecrawl.git "$CHART_DIR"
+  git -C "$CHART_DIR" sparse-checkout set examples/kubernetes/firecrawl-helm
+fi
+log "Starting Firecrawl (first download can take several minutes)"
+helm upgrade --install firecrawl "$CHART_PATH" --kube-context "$CONTEXT" \
+  --namespace "$NAMESPACE" --values k8s/firecrawl-values.yaml --wait --timeout 20m
 
-log "Deployment complete — resources in namespace '${NAMESPACE}':"
-kubectl get pods,svc,pvc,secrets -n "${NAMESPACE}"
+log "Starting API and worker"
+without_secret k8s/nestjs.yaml | sed "s|ghcr.io/your-org/nex-scraper-api:0.1.0|$IMAGE|g" | kube apply -f -
+sed "s|ghcr.io/your-org/nex-scraper-api:0.1.0|$IMAGE|g" k8s/worker.yaml | kube apply -f -
+kube rollout status deployment/nestjs-api --timeout=300s
+kube rollout status deployment/scraper-worker --timeout=300s
 
-cat <<EOF
-
-  Stack endpoints (in-cluster DNS)
-  ----------------------------------------------------------------------------
-  PostgreSQL    postgres.${NAMESPACE}.svc.cluster.local:5432
-  Firecrawl     http://firecrawl-api.${NAMESPACE}.svc.cluster.local:3002
-  NestJS API    http://nestjs-api.${NAMESPACE}.svc.cluster.local:3000
-  Worker        deployment/scraper-worker (processes the pg-boss scrape queue; POST
-                /api/scrape returns 202, poll GET /api/scrape/:id for the result)
-
-  Smoke-test from your machine:
-    kubectl -n ${NAMESPACE} port-forward svc/nestjs-api 3000:3000
-    kubectl -n ${NAMESPACE} port-forward svc/firecrawl-api 3002:3002
-
-  Before going further:
-    - Replace the placeholder credentials in k8s/postgres.yaml and
-      k8s/r2-secret.yaml (encode with: echo -n '<value>' | base64), re-run.
-    - Point both k8s/nestjs.yaml and k8s/worker.yaml at your application image.
-EOF
+log "Ready. Use: make scrape URL=https://example.com"
+if [ "${1:-}" = run ]; then
+  printf 'API: http://localhost:3000\nCtrl+C stops forwarding; the stack and data remain in Kubernetes.\n'
+  kube port-forward svc/nestjs-api 3000:3000
+else
+  printf 'Use make forward to open localhost:3000. Use make key to show your API key.\n'
+fi

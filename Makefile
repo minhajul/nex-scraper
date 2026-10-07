@@ -4,7 +4,7 @@ NAMESPACE ?= nex-scraper
 IMAGE ?= nex-scraper-api:0.1.0
 SERVICE ?= api
 API_URL ?= http://localhost:3000
-API_KEY ?= CHANGE_ME_API_KEY
+API_KEY ?=
 
 DEPLOYMENT_api := nestjs-api
 DEPLOYMENT_worker := scraper-worker
@@ -16,11 +16,15 @@ PORT_db := 5432
 LOCAL_PORT ?= $(PORT_$(SERVICE))
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev dev-worker build start clean test e2e image deploy status restart logs forward psql scrape upgrade-firecrawl
+.PHONY: help run key install dev dev-worker build start clean test e2e image deploy status restart logs forward psql scrape upgrade-firecrawl
 
 help:
 	@printf '%s\n' \
-	  'Local development' \
+	  'Quick start' \
+	  '  make run                 Build, deploy and open localhost:3000' \
+	  '  make scrape URL=...      Submit a scrape (key read from Kubernetes)' \
+	  '  make key                 Show the API key' \
+	  '' 'Local development' \
 	  '  make install             Install locked dependencies' \
 	  '  make dev                 Start the API in watch mode' \
 	  '  make dev-worker          Start the worker in watch mode' \
@@ -70,6 +74,12 @@ e2e:
 image:
 	docker build -t $(IMAGE) $(APP_DIR)
 
+run:
+	./deploy.sh run
+
+key:
+	@kubectl -n $(NAMESPACE) get secret api-auth -o go-template='{{index .data "API_KEY" | base64decode}}{{"\n"}}'
+
 deploy:
 	./deploy.sh
 
@@ -80,7 +90,7 @@ status:
 	kubectl config current-context
 	kubectl -n $(NAMESPACE) get pods,svc,pvc
 
-restart: build
+restart:
 	kubectl -n $(NAMESPACE) rollout restart deployment/nestjs-api deployment/scraper-worker
 	kubectl -n $(NAMESPACE) rollout status deployment/nestjs-api
 	kubectl -n $(NAMESPACE) rollout status deployment/scraper-worker
@@ -101,7 +111,10 @@ scrape: export REQUEST_API_KEY := $(value API_KEY)
 scrape: export REQUEST_API_URL := $(value API_URL)
 scrape:
 	$(if $(strip $(value URL)),,$(error URL is required, e.g. make scrape URL=https://example.com))
-	@node -e 'process.stdout.write(JSON.stringify({url: process.env.REQUEST_URL}))' | \
+	@if [ -z "$$REQUEST_API_KEY" ]; then \
+	  REQUEST_API_KEY=$$(kubectl -n $(NAMESPACE) get secret api-auth -o go-template='{{index .data "API_KEY" | base64decode}}') || exit 1; \
+	fi; \
+	node -e 'process.stdout.write(JSON.stringify({url: process.env.REQUEST_URL}))' | \
 	  curl --fail-with-body --silent --show-error --request POST "$${REQUEST_API_URL%/}/api/scrape" \
 	    --header 'Content-Type: application/json' --header "Authorization: Bearer $$REQUEST_API_KEY" \
 	    --data-binary @- --write-out '\n'

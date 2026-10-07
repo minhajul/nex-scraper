@@ -14,7 +14,7 @@ api:
   resources:
     requests:
       cpu: 500m
-      memory: 1Gi
+      memory: 256Mi
     limits:
       cpu: "1"
       memory: 2Gi
@@ -24,44 +24,34 @@ worker:
   resources:
     requests:
       cpu: 250m
-      memory: 512Mi
+      memory: 256Mi
     limits:
       cpu: "1"
       memory: 1Gi
 
 extractWorker:
-  enabled: true
-  replicaCount: 1
-  resources:
-    requests:
-      cpu: 250m
-      memory: 512Mi
-    limits:
-      cpu: "1"
-      memory: 1Gi
+  enabled: false
 
 nuqWorker:
   replicaCount: 1
   resources:
     requests:
       cpu: 250m
-      memory: 512Mi
+      memory: 256Mi
     limits:
       cpu: "1"
       memory: 1Gi
 
 nuqPrefetchWorker:
-  enabled: true
-  replicaCount: 1
+  enabled: false
+
+nuqPostgres:
   resources:
     requests:
       cpu: 100m
-      memory: 256Mi
+      memory: 128Mi
     limits:
-      cpu: 500m
       memory: 512Mi
-
-nuqPostgres:
   persistence:
     enabled: true
     size: 5Gi
@@ -69,6 +59,12 @@ nuqPostgres:
 rabbitmq:
   enabled: true
   replicaCount: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
 
 redis:
   replicaCount: 1
@@ -82,7 +78,7 @@ service:
     port: 3002
 
 config:
-  NUM_WORKERS_PER_QUEUE: "4"
+  NUM_WORKERS_PER_QUEUE: "1"
   USE_DB_AUTHENTICATION: "false"
   extra: {}
 
