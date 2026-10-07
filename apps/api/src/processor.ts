@@ -20,13 +20,19 @@ export class ScrapeProcessor {
     logger.info(`Job ${jobId} running: ${job.url}`);
 
     try {
-      const { markdown, title } = await this.firecrawl.scrapeMarkdown(job.url);
+      const result = job.kind === 'crawl'
+        ? await this.firecrawl.crawlMarkdown(job.url, (completed, total) => this.repository.updateCrawlProgress(jobId, completed, total))
+        : await this.firecrawl.scrapeMarkdown(job.url);
+      const { markdown, title } = result;
       const key = `scrapes/${jobId}.md`;
       const stored = await this.storage.putText(key, markdown);
       const completed = await this.repository.markCompleted(jobId, {
         bucket: stored.bucket,
         key: stored.key,
         title,
+        pageCount: result.pageCount,
+        pageTotal: result.pageTotal,
+        warning: result.warning,
         sizeBytes: stored.sizeBytes,
       });
       if (!completed) {
