@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PgBoss } from 'pg-boss';
-import { Pool } from 'pg';
+import { Pool, PoolClient } from 'pg';
 import { ensureSchema, JobsRepository, ScrapeJobRow } from '../jobs/repository';
 import {
   DATABASE_TIMEOUT_MS, ensureScrapeQueue, SCRAPE_QUEUE, SCRAPE_QUEUE_OPTIONS,
@@ -46,19 +46,36 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async enqueueScrape(url: string): Promise<ScrapeJobRow> {
-    const job = await this.repository.createJob(url);
+    let client: PoolClient | undefined;
     try {
-      await this.boss.send(SCRAPE_QUEUE, { jobId: job.id }, SCRAPE_QUEUE_OPTIONS);
+      client = await this.pool.connect();
+      await client.query('BEGIN');
+      const job = await this.repository.createJob(url, client);
+      // pg-boss inserts through this client, so both records commit together.
+      const transactionClient = client;
+      const messageId = await this.boss.send(SCRAPE_QUEUE, { jobId: job.id }, {
+        ...SCRAPE_QUEUE_OPTIONS,
+        db: { executeSql: (sql, values) => transactionClient.query(sql, values) },
+      });
+      if (!messageId) throw new Error('Queue did not accept the scrape job');
+      await client.query('COMMIT');
       this.logger.log(`Enqueued scrape job ${job.id} for ${url}`);
       return job;
     } catch (error) {
+      if (client) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          // A broken connection must not return to the pool.
+          client.release(true);
+          client = undefined;
+        }
+      }
       const reason = error instanceof Error ? error.message : String(error);
-      // Never leave a row stuck in 'queued' when delivery failed.
-      await this.repository.markFailed(job.id, `Queue unavailable: ${reason}`, 'queued');
-      throw new HttpException(
-        `Failed to enqueue scrape job: ${reason}`,
-        HttpStatus.BAD_GATEWAY,
-      );
+      this.logger.error(`Failed to enqueue scrape: ${reason}`);
+      throw new HttpException('Failed to enqueue scrape job', HttpStatus.BAD_GATEWAY);
+    } finally {
+      client?.release();
     }
   }
 

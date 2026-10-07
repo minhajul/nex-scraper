@@ -1,4 +1,4 @@
-import { Pool } from 'pg';
+import { Pool, PoolClient } from 'pg';
 import { STALE_JOB_SECONDS } from './policy';
 
 /**
@@ -108,8 +108,8 @@ export interface CompletionResult {
 export class JobsRepository {
   constructor(private readonly pool: Pool) {}
 
-  async createJob(url: string): Promise<ScrapeJobRow> {
-    const result = await this.pool.query(
+  async createJob(url: string, client: Pool | PoolClient = this.pool): Promise<ScrapeJobRow> {
+    const result = await client.query(
       `INSERT INTO jobs (url) VALUES ($1) RETURNING ${COLUMNS}`,
       [url],
     );
@@ -150,16 +150,12 @@ export class JobsRepository {
     return updated.rowCount === 1;
   }
 
-  async markFailed(
-    id: string,
-    error: string,
-    expectedStatus: 'queued' | 'running' = 'running',
-  ): Promise<boolean> {
+  async markFailed(id: string, error: string): Promise<boolean> {
     const result = await this.pool.query(
       `UPDATE jobs
        SET status = 'failed', error = $2, finished_at = now(), updated_at = now()
-       WHERE id = $1 AND status = $3`,
-      [id, error, expectedStatus],
+       WHERE id = $1 AND status = 'running'`,
+      [id, error],
     );
     return result.rowCount === 1;
   }

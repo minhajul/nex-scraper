@@ -156,8 +156,6 @@ try {
   ok('reaper leaves fresh work running', !(await repository.reapStaleRunning()).includes(fresh.id));
   await repository.markFailed(fresh.id, 'test cleanup');
 
-  const unpublished = await repository.createJob(TARGET_URL);
-  ok('enqueue failure can fail a queued job', await repository.markFailed(unpublished.id, 'queue unavailable', 'queued'));
 } finally {
   await pool.end();
 }

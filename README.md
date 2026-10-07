@@ -118,7 +118,9 @@ Response `202`:
 }
 ```
 
-`400` for an invalid or non-public URL (see SSRF guard below); `401` when the API key is missing or wrong; `502` when the job cannot be enqueued.
+`400` for an invalid or non-public URL (see SSRF guard below); `401` when the API key is missing or wrong; `502` when the job cannot be enqueued. The job row and queue message commit in one PostgreSQL transaction before `202` is returned. Failures before commit roll back both records.
+
+A response can be lost after a successful commit, so submitting again may create another job; client request deduplication is not implemented.
 
 ### `GET /api/scrape/:id`
 
@@ -167,7 +169,7 @@ Tip: keep `FIRECRAWL_API_URL=http://localhost:3002` in the worker `.env` (the de
 
 `npm test --prefix apps/api` builds the package and runs focused validation, processor, and timeout tests using Node’s built-in test runner.
 
-`make e2e` runs the async flow end-to-end in isolation: it builds the package, boots a throwaway Postgres container (Docker, pgvector image when pullable), a mock Firecrawl and a fake S3, then asserts the whole lifecycle — enqueue → 202 → poll to completion → storage read-back, validation errors, and the storage-outage failure path (job row ends `failed` with the error persisted). No cluster or real credentials needed; everything is cleaned up on exit.
+`make e2e` runs the async flow end-to-end in isolation: it builds the package, boots a throwaway Postgres container (Docker, pgvector image when pullable), a mock Firecrawl and a fake S3, then asserts the whole lifecycle — enqueue → 202 → poll to completion → storage read-back, validation errors, the storage-outage failure path (job row ends `failed` with the error persisted), and atomic submission (commit visibility, publication rollback, null queue results, and abrupt transaction connection loss). No cluster or real credentials needed; everything is cleaned up on exit.
 
 ## Everyday operations
 

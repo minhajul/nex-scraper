@@ -114,6 +114,10 @@ if ! E2E_API_URL="http://127.0.0.1:${API_PORT}" \
   die "assertions failed — full logs in $LOG_DIR"
 fi
 
+log "Verifying atomic job submission and rollback"
+E2E_DATABASE_URL="$DB_URL" E2E_API_URL="http://127.0.0.1:${API_PORT}" \
+  node "$E2E_DIR/atomic-enqueue.mjs"
+
 log "Failure path: stopping fake S3 — the job must fail with a persisted error"
 kill "$S3_PID" >/dev/null 2>&1 || true
 sleep 1
