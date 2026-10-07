@@ -1,4 +1,4 @@
-import { SCRAPE_TIMEOUT_MS } from '../jobs/policy';
+import { SCRAPE_RENDER_WAIT_MS, SCRAPE_TIMEOUT_MS } from '../jobs/policy';
 
 export interface FirecrawlClientOptions {
   baseUrl: string;
@@ -13,6 +13,7 @@ export interface ScrapeResult {
 interface FirecrawlScrapeResponse {
   success: boolean;
   error?: string;
+  code?: string;
   data?: {
     markdown?: string;
     metadata?: {
@@ -36,7 +37,7 @@ export class FirecrawlClient {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey}`,
         },
-        body: JSON.stringify({ url, formats: ['markdown'] }),
+        body: JSON.stringify({ url, formats: ['markdown'], waitFor: SCRAPE_RENDER_WAIT_MS }),
         signal: AbortSignal.timeout(SCRAPE_TIMEOUT_MS),
       });
     } catch (error) {
@@ -46,8 +47,15 @@ export class FirecrawlClient {
 
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
+      let reason = detail.slice(0, 1_000);
+      try {
+        const error = JSON.parse(detail) as FirecrawlScrapeResponse;
+        if (typeof error.error === 'string') {
+          reason = `${typeof error.code === 'string' ? `${error.code}: ` : ''}${error.error}`.slice(0, 1_000);
+        }
+      } catch {}
       throw new Error(
-        `Firecrawl scrape failed with status ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ''}`,
+        `Firecrawl scrape failed with status ${response.status}${reason ? `: ${reason}` : ''}`,
       );
     }
 

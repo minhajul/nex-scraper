@@ -69,3 +69,27 @@ test('object storage read budget also aborts a stalled response body', async t =
   t.after(() => storage.close());
   await assert.rejects(storage.getText('test', 'scrapes/test.md'), /abort/i);
 });
+
+test('Firecrawl allows JavaScript content to render before extraction', async t => {
+  const endpoint = await hangingServer(t, (req, res) => {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      assert.deepEqual(JSON.parse(body), { url: 'https://example.com/', formats: ['markdown'], waitFor: 3000 });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ success: true, data: { markdown: '# Rendered content' } }));
+    });
+  });
+  assert.deepEqual(await new FirecrawlClient({ baseUrl: endpoint, apiKey: 'test' }).scrapeMarkdown('https://example.com/'),
+    { markdown: '# Rendered content', title: undefined });
+});
+
+test('Firecrawl errors preserve the provider code and readable message', async t => {
+  const reason = 'All scraping engines failed. ' + 'Page content was not available. '.repeat(12);
+  const endpoint = await hangingServer(t, (_req, res) => {
+    res.writeHead(500, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ success: false, code: 'SCRAPE_ALL_ENGINES_FAILED', error: reason }));
+  });
+  await assert.rejects(new FirecrawlClient({ baseUrl: endpoint, apiKey: 'test' }).scrapeMarkdown('https://example.com/'),
+    error => error.message === `Firecrawl scrape failed with status 500: SCRAPE_ALL_ENGINES_FAILED: ${reason}`);
+});

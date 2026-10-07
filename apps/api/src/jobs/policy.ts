@@ -2,6 +2,7 @@ import type { PgBoss } from 'pg-boss';
 
 export const SCRAPE_QUEUE = 'scrape';
 export const SCRAPE_TIMEOUT_MS = 90_000;
+export const SCRAPE_RENDER_WAIT_MS = 3_000;
 export const UPLOAD_TIMEOUT_MS = 30_000;
 export const DATABASE_TIMEOUT_MS = 5_000;
 
