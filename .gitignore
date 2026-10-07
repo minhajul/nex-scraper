@@ -12,6 +12,7 @@ dist/
 *.tsbuildinfo
 
 /.idea
+.DS_Store
 
 .next/
 .env.local
