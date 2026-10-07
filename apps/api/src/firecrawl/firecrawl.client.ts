@@ -5,7 +5,14 @@ export interface FirecrawlClientOptions {
   apiKey: string;
 }
 
+export interface ScrapePage {
+  url: string;
+  title?: string;
+  markdown: string;
+}
+
 export interface ScrapeResult {
+  pages?: ScrapePage[];
   markdown: string;
   title?: string;
   pageCount?: number;
@@ -86,7 +93,8 @@ export class FirecrawlClient {
       throw new Error(`Firecrawl could not scrape ${url}: ${reason}`);
     }
 
-    return { markdown: body.data.markdown, title: body.data.metadata?.title };
+    return { markdown: body.data.markdown, title: body.data.metadata?.title,
+      pages: [{ url, markdown: body.data.markdown, title: body.data.metadata?.title }] };
   }
 
   async crawlMarkdown(url: string, onProgress: (completed: number, total: number) => Promise<void>): Promise<ScrapeResult> {
@@ -162,6 +170,7 @@ export class FirecrawlClient {
           const total = Math.max(pages.size, Math.min(CRAWL_PAGE_LIMIT, (Number(status.total) || 0) + failedPages));
           if (pages.size < total) warnings.push(`${pages.size} of ${total} attempted pages had readable same-website content.`);
           return {
+            pages: [...pages].map(([url, page]) => ({ url, ...page })),
             title: `Website: ${host}`,
             markdown: [...pages].map(([source, page]) => `# ${page.title}\n\nSource: ${source}\n\n${page.markdown}`).join('\n\n---\n\n'),
             pageCount: pages.size, pageTotal: total,

@@ -81,7 +81,7 @@ test('Firecrawl allows JavaScript content to render before extraction', async t 
     });
   });
   assert.deepEqual(await new FirecrawlClient({ baseUrl: endpoint, apiKey: 'test' }).scrapeMarkdown('https://example.com/'),
-    { markdown: '# Rendered content', title: undefined });
+    { markdown: '# Rendered content', title: undefined, pages: [{ url: 'https://example.com/', markdown: '# Rendered content', title: undefined }] });
 });
 
 test('Firecrawl errors preserve the provider code and readable message', async t => {
