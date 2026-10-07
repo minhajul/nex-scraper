@@ -3,6 +3,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 API_DIR="$ROOT/apps/api"
+WEB_DIR="$ROOT/apps/web"
+WEB_PORT="${WEB_PORT:-3200}"
 E2E_DIR="$ROOT/e2e"
 API_PORT="${API_PORT:-3100}"
 PG_PORT="${PG_PORT:-5433}"
@@ -35,6 +37,7 @@ check_port_free() {
     die "Port $1 is already in use — free it or override the corresponding *_PORT variable."
   fi
 }
+check_port_free "$WEB_PORT"
 check_port_free "$API_PORT"
 check_port_free "$PG_PORT"
 check_port_free "$FIRECRAWL_PORT"
@@ -43,6 +46,7 @@ check_port_free "$S3_PORT"
 log "Building the package"
 [ -d "$API_DIR/node_modules/s3rver" ] || die "Test dependencies missing — run: make install"
 (cd "$API_DIR" && npm run build >/dev/null)
+(cd "$WEB_DIR" && npm run build >/dev/null)
 
 log "Starting throwaway Postgres (:${PG_PORT})"
 PG_IMG="${PG_IMG:-postgres:16-alpine}"
@@ -89,6 +93,15 @@ for _ in $(seq 1 40); do
 done
 curl -s -o /dev/null "http://127.0.0.1:${API_PORT}/health" || die "API did not start"
 
+log "Starting Next.js (:${WEB_PORT})"
+(cd "$WEB_DIR" && API_URL="http://127.0.0.1:${API_PORT}" exec node node_modules/next/dist/bin/next start -p "$WEB_PORT") > "$LOG_DIR/web.log" 2>&1 &
+PIDS+=($!)
+for _ in $(seq 1 40); do
+  curl -s -o /dev/null "http://127.0.0.1:${WEB_PORT}/" && break
+  sleep 0.5
+done
+curl -s -o /dev/null "http://127.0.0.1:${WEB_PORT}/" || die "Next.js did not start"
+
 log "Running assertions"
 if ! E2E_API_URL="http://127.0.0.1:${API_PORT}" \
      E2E_S3_ENDPOINT="http://127.0.0.1:${S3_PORT}" \
@@ -99,6 +112,9 @@ if ! E2E_API_URL="http://127.0.0.1:${API_PORT}" \
   info "api log (tail):"; tail -5 "$LOG_DIR/api.log" || true
   die "assertions failed — full logs in $LOG_DIR"
 fi
+
+log "Verifying accounts, ownership and frontend sessions"
+E2E_DATABASE_URL="$DB_URL" E2E_API_URL="http://127.0.0.1:${API_PORT}" E2E_WEB_URL="http://127.0.0.1:${WEB_PORT}" node "$E2E_DIR/auth.mjs"
 
 log "Verifying atomic job submission and rollback"
 E2E_DATABASE_URL="$DB_URL" E2E_API_URL="http://127.0.0.1:${API_PORT}" \

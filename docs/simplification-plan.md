@@ -131,12 +131,12 @@ Keep the remaining limitations explicit:
 
 | Boundary | Current approach | Revisit when |
 |---|---|---|
-| Transient failures | Failed jobs require resubmission | Real usage shows manual retries are a recurring problem |
+| Transient failures | Manual retry creates a new job and preserves the failed attempt | Real usage shows manual retries are a recurring problem |
 | Worker interruption | Reaper marks stale work failed | Automatic recovery becomes a product requirement |
 | Upload succeeds, database update fails | An orphaned R2 object may remain | Storage cleanup becomes a measurable operational problem |
-| Schema evolution | Locked startup bootstrap | The schema needs its first alteration or data migration |
+| Schema evolution | Locked, additive startup bootstrap | A change needs a data backfill or rollback |
 | Scraper network access | Existing URL checks; DNS rebinding and redirects remain limitations | Before exposing scraping to untrusted users, enforce private-network blocking at the fetch/egress boundary |
-| Request volume | Shared API key, no rate limiter | External access or measured traffic requires abuse protection |
+| Request volume | User sessions plus an operator key; authentication rate limits | External access or measured traffic requires abuse protection |
 | Embeddings and downstream events | Deferred | A concrete search feature or independent consumer needs them |
 
 Kafka, automatic retry orchestration, a NestJS rewrite, generalized infrastructure abstractions, and additional deployment tooling are outside this plan. Revisit them against observed needs rather than adding them as preparation.
@@ -145,15 +145,15 @@ Stop after these phases and use the product. The next change should solve a prob
 
 ## Running the POC
 
-Use `make run` on the existing local Kubernetes cluster. It builds and loads the shared application image, generates missing credentials, deploys the stack, creates the local S3 bucket, and forwards the API to localhost:3000. Existing secrets and persistent volumes survive reruns. `make scrape URL=https://example.com` reads the key automatically; `make key` shows it for another client. `make build` installs dependencies as needed.
+Use `make run` on the existing local Kubernetes cluster. It builds and loads the API/worker and Next.js images, generates missing credentials, deploys the stack, creates the local S3 bucket, and forwards Next.js to localhost:3000. Create an email/password account to use the browser. Existing secrets and persistent volumes survive reruns. `make scrape URL=https://example.com` reads the key automatically; `make key` shows it for another client. `make build` installs dependencies as needed.
 
-Local S3 storage is an explicitly chosen POC convenience: no Cloudflare account is required. Firecrawl runs one worker per queue, without extraction or prefetch workers. Keep the cluster local and use the scrape flow before adding more infrastructure.
+Local S3 storage is an explicitly chosen POC convenience: no Cloudflare account is required. Firecrawl runs one worker per queue, without extraction workers and with one small prefetch worker for website crawls. Keep the cluster local and use the scrape flow before adding more infrastructure.
 
 Verified on OrbStack on 2026-10-07: all 12 focused tests passed; a real example.com scrape completed and its 1,342-byte Markdown object was read back from local S3. A second `make run` preserved all three credential secrets, the completed job and its object, and automatically forwarded the ready API to localhost:3000. Your configured API key was preserved. kind and minikube loading paths are provided but were not tested here.
 
-## Basic web interface
+## Basic web interface (earlier implementation)
 
-The existing API serves one HTML page at `/`, with no frontend framework, extra package or service. Users connect with the existing API key, submit URLs, follow live status, select from the latest 25 jobs, view details, and read/copy/download stored Markdown. History and content endpoints require API-key authentication; content is displayed as plain text. API storage credentials are optional for startup but required for reading results, and are injected by Kubernetes.
+Before the Next.js frontend, the API served one HTML page at `/`, with no frontend framework, extra package or service. Users connect with the existing API key, submit URLs, follow live status, select from the latest 25 jobs, view details, and read/copy/download stored Markdown. History and content endpoints require API-key authentication; content is displayed as plain text. API storage credentials are optional for startup but required for reading results, and are injected by Kubernetes.
 
 Validation: 16 focused tests passed, including content status checks, safe storage errors and stalled-download cancellation. The end-to-end suite passed 41 primary assertions plus atomic publication, runtime cleanup and storage-outage checks.
 
@@ -174,3 +174,22 @@ Crawls have a 10-minute provider budget, 11-minute queue expiry, 30-second reque
 Validated with 24 focused tests and 46 main end-to-end assertions plus the atomic submission, cleanup and outage checks. Tests cover crawl scope, pagination, filtering, empty results, cancellation, deadlines, persistence and the stored combined content.
 
 Live verification on 2026-10-08: website job `8984eaf8-00e8-447c-9177-22d594eced99` crawled `https://cereon.app`, saved 8 readable pages from 9 attempted pages, and returned a warning for one failed page. The combined 57,000-byte Markdown object was retrieved and its source URL count matched the saved page count. One small Firecrawl prefetch worker was enabled because crawl jobs need it to move queued pages into processing. The website selector was checked in the browser.
+
+
+## Next.js workspace and accounts
+
+Added at the user’s request after the three simplification phases. `apps/web` owns the Next.js App Router interface; `apps/api` serves JSON only. Keep the frontend as a small separate package and image, without a monorepo tool, extra state library, UI framework or identity provider.
+
+Delivered pages: landing, registration, sign-in, URL submission dashboard, paginated scrape history and details. Details poll active jobs and display saved Markdown as text. Failed jobs offer manual retry, creating a fresh job while preserving the old failure. Copy and authenticated Markdown downloads are available.
+
+Authentication uses existing PostgreSQL: users with salted scrypt password hashes and revocable seven-day sessions, stored as token hashes. Next.js keeps the token in an HttpOnly, SameSite cookie and forwards requests to NestJS. Every job listing, status/content read and retry is scoped to the signed-in user. Old jobs are retained under the trusted operator API-key workflow. Browser users do not need an API key.
+
+`make run` builds and deploys both images and opens the web app on port 3000. `make forward` reconnects to the web app; `make forward SERVICE=api LOCAL_PORT=3001` supports frontend development with `make dev`. CLI scraping continues through the same-origin proxy. Existing credentials, accounts, sessions, job history and S3 objects survive deployments.
+
+Validation on 2026-10-08: Next.js production build and TypeScript checks passed; all 24 focused API tests passed. The isolated end-to-end suite passed 44 scrape assertions, 32 account/frontend assertions, atomic-publication and runtime-cleanup checks, plus the storage-outage failure case. Coverage includes registration, wrong passwords, private job access, retries, pagination, session expiry/revocation, cookie flags, origin checks, authentication rate limiting and Markdown download headers. Runtime API dependencies were patched; the production dependency audit reports zero known vulnerabilities.
+
+Browser verification on OrbStack included registration, a real single-page scrape, displayed Markdown, Copy, an authenticated Markdown download, a cleared URL form and the phone-sized dashboard. Retry was checked using a deliberately failed fixture in a separate test account; the new job completed through the real worker, leaving the failed fixture intact.
+
+POC boundaries: no email verification, password reset, social sign-in or teams. Authentication limits apply to the connecting IP, so users behind the local Next.js proxy share its limit. Local HTTP cookies use `COOKIE_SECURE=false`; HTTPS hosting requires `true`. Scrape quotas and network-boundary hardening remain later work before opening the product to untrusted users.
+
+The production frontend build uses Webpack, two page-generation workers and a 768 MiB Node heap limit inside Docker to reduce pressure on the small local cluster. The development server retains the default Next.js compiler.
