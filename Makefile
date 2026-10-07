@@ -1,84 +1,104 @@
+APP_DIR := apps/api
+NPM := npm --prefix $(APP_DIR)
 NAMESPACE ?= nex-scraper
-APP_DIR   := apps/api
-IMAGE     ?= nex-scraper-api
-TAG       ?= 0.1.0
+IMAGE ?= nex-scraper-api:0.1.0
+SERVICE ?= api
+API_URL ?= http://localhost:3000
 API_KEY ?= CHANGE_ME_API_KEY
-FIRECRAWL_RELEASE ?= firecrawl
-CHART_DIR ?= .firecrawl-chart/examples/kubernetes/firecrawl-helm
+
+DEPLOYMENT_api := nestjs-api
+DEPLOYMENT_worker := scraper-worker
+DEPLOYMENT_firecrawl := firecrawl-api
+DEPLOYMENT_db := postgres
+PORT_api := 3000
+PORT_firecrawl := 3002
+PORT_db := 5432
+LOCAL_PORT ?= $(PORT_$(SERVICE))
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev dev-worker build start clean image test e2e deploy \
-        upgrade-firecrawl status restart logs logs-worker \
-        logs-firecrawl port-forward-api port-forward-firecrawl port-forward-db psql scrape
+.PHONY: help install dev dev-worker build start clean test e2e image deploy status restart logs forward psql scrape upgrade-firecrawl
 
-help: ## List available commands with descriptions
-	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-24s\033[0m %s\n", $$1, $$2}'
+help:
+	@printf '%s\n' \
+	  'Local development' \
+	  '  make install             Install locked dependencies' \
+	  '  make dev                 Start the API in watch mode' \
+	  '  make dev-worker          Start the worker in watch mode' \
+	  '  make build / start       Compile / run the API' \
+	  '  make clean               Remove build output' \
+	  '' 'Checks' \
+	  '  make test                Run focused tests' \
+	  '  make e2e                 Run isolated end-to-end checks (Docker)' \
+	  '  make scrape URL=... API_KEY=...  Submit a scrape (API_URL optional)' \
+	  '' 'Deployment' \
+	  '  make image               Build image (IMAGE=name:tag)' \
+	  '  make deploy              Deploy the stack to Kubernetes' \
+	  '  make upgrade-firecrawl   Update the existing Firecrawl release' \
+	  '' 'Operations (NAMESPACE=nex-scraper)' \
+	  '  make status / restart    Inspect / restart the application' \
+	  '  make logs SERVICE=api|worker|firecrawl|db' \
+	  '  make forward SERVICE=api|firecrawl|db [LOCAL_PORT=...]' \
+	  '  make psql                Open a database shell'
 
-install: ## Install app dependencies
-	cd $(APP_DIR) && npm ci
+install:
+	$(NPM) ci
 
-dev: ## Run the API in watch mode (needs apps/api/.env)
-	cd $(APP_DIR) && npm run dev
+dev:
+	$(NPM) run dev
 
-build: ## Compile the app (tsc -> apps/api/dist)
-	cd $(APP_DIR) && npm run build
+dev-worker:
+	$(NPM) run dev:worker
 
-start: ## Run the compiled app
-	cd $(APP_DIR) && npm start
+build:
+	$(NPM) run build
 
-clean: ## Remove the build output
+start:
+	$(NPM) start
+
+clean:
 	rm -rf $(APP_DIR)/dist
 
-dev-worker: ## Run the worker in watch mode (needs apps/api/.env)
-	cd $(APP_DIR) && npm run dev:worker
+test:
+	$(NPM) test
 
-image: ## Build the platform image — API + worker entrypoints (IMAGE=... TAG=...)
-	docker build -t $(IMAGE):$(TAG) $(APP_DIR)
-
-test: ## Build and run focused tests
-	cd $(APP_DIR) && npm test
-
-e2e: ## Run the end-to-end suite against mocks (needs Docker)
+e2e:
 	./e2e/e2e.sh
 
-deploy: ## One-shot deploy of the whole stack (./deploy.sh)
+image:
+	docker build -t $(IMAGE) $(APP_DIR)
+
+deploy:
 	./deploy.sh
 
-upgrade-firecrawl: ## Re-apply Firecrawl Helm values (requires cloned chart)
-	helm upgrade --install $(FIRECRAWL_RELEASE) $(CHART_DIR) -n $(NAMESPACE) -f k8s/firecrawl-values.yaml
+upgrade-firecrawl:
+	helm upgrade --install firecrawl .firecrawl-chart/examples/kubernetes/firecrawl-helm -n $(NAMESPACE) -f k8s/firecrawl-values.yaml --wait --timeout 20m
 
-status: ## Show kubectl context + all stack resources in the namespace
-	@echo "kubectl context: $$(kubectl config current-context)"
-	kubectl get pods,svc,pvc,secrets -n $(NAMESPACE)
+status:
+	kubectl config current-context
+	kubectl -n $(NAMESPACE) get pods,svc,pvc
 
-restart: ## Rolling-restart the API + worker deployments
-	kubectl rollout restart deployment/nestjs-api deployment/scraper-worker -n $(NAMESPACE)
-	kubectl rollout status deployment/nestjs-api -n $(NAMESPACE)
-	kubectl rollout status deployment/scraper-worker -n $(NAMESPACE)
+restart:
+	kubectl -n $(NAMESPACE) rollout restart deployment/nestjs-api deployment/scraper-worker
+	kubectl -n $(NAMESPACE) rollout status deployment/nestjs-api
+	kubectl -n $(NAMESPACE) rollout status deployment/scraper-worker
 
-logs: ## Follow the NestJS API logs
-	kubectl logs -f deployment/nestjs-api -n $(NAMESPACE)
+logs:
+	$(if $(DEPLOYMENT_$(SERVICE)),,$(error SERVICE must be api, worker, firecrawl or db))
+	kubectl -n $(NAMESPACE) logs -f deployment/$(DEPLOYMENT_$(SERVICE))
 
-logs-worker: ## Follow the scraper worker logs
-	kubectl logs -f deployment/scraper-worker -n $(NAMESPACE)
+forward:
+	$(if $(PORT_$(SERVICE)),,$(error SERVICE must be api, firecrawl or db))
+	kubectl -n $(NAMESPACE) port-forward svc/$(DEPLOYMENT_$(SERVICE)) $(LOCAL_PORT):$(PORT_$(SERVICE))
 
-logs-firecrawl: ## Follow the Firecrawl API logs
-	kubectl logs -f deployment/$(FIRECRAWL_RELEASE)-api -n $(NAMESPACE)
-
-port-forward-api: ## Forward localhost:3000 -> nestjs-api:3000
-	kubectl -n $(NAMESPACE) port-forward svc/nestjs-api 3000:3000
-
-port-forward-firecrawl: ## Forward localhost:3002 -> firecrawl-api:3002
-	kubectl -n $(NAMESPACE) port-forward svc/$(FIRECRAWL_RELEASE)-api 3002:3002
-
-port-forward-db: ## Forward PostgreSQL to localhost:5432 for local development
-	kubectl -n $(NAMESPACE) port-forward svc/postgres 5432:5432
-
-psql: ## Open a psql shell inside the Postgres pod
+psql:
 	kubectl -n $(NAMESPACE) exec -it deployment/postgres -- psql -U postgres -d nex_scraper
 
-scrape: ## POST to /api/scrape (API on :3000) — e.g. make scrape URL=https://example.com API_KEY=my-key
-ifndef URL
-	$(error URL is required, e.g. make scrape URL=https://example.com)
-endif
-	@curl -s -X POST "http://localhost:3000/api/scrape" -H 'content-type: application/json' -H "authorization: Bearer $(API_KEY)" -d "{\"url\":\"$(URL)\"}" -w '\n'
+scrape: export REQUEST_URL := $(value URL)
+scrape: export REQUEST_API_KEY := $(value API_KEY)
+scrape: export REQUEST_API_URL := $(value API_URL)
+scrape:
+	$(if $(strip $(value URL)),,$(error URL is required, e.g. make scrape URL=https://example.com))
+	@node -e 'process.stdout.write(JSON.stringify({url: process.env.REQUEST_URL}))' | \
+	  curl --fail-with-body --silent --show-error --request POST "$${REQUEST_API_URL%/}/api/scrape" \
+	    --header 'Content-Type: application/json' --header "Authorization: Bearer $$REQUEST_API_KEY" \
+	    --data-binary @- --write-out '\n'

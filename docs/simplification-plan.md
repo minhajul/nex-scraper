@@ -37,7 +37,7 @@ Phase 3 is implemented in two commits:
 - `bc426bd`: share database/queue setup and cleanup in `src/jobs/runtime.ts`, release partially initialized resources, and remove unused vector-extension bootstrap.
 - `bac9d6e`: pin fake S3 as a development dependency, use lockfile installation, simplify its runner, run the suite on standard PostgreSQL, and add runtime lifecycle checks.
 
-Explicit response mapping, the advisory-locked schema bootstrap, separate entrypoints, deployment manifests, and the existing persistent-database image are retained. The Makefile now includes focused tests and database port forwarding; the README explains local startup and the remaining POC boundaries.
+Explicit response mapping, the advisory-locked schema bootstrap, separate entrypoints, deployment manifests, and the existing persistent-database image are retained. The Makefile includes focused tests and service-based database port forwarding (`make forward SERVICE=db`); the README explains local startup and the remaining POC boundaries.
 
 Phase 3 validation: the build and 12 focused tests pass. End-to-end checks cover the scrape flow, atomic submission, no vector extension, idempotent shutdown, startup-failure cleanup, and storage outages. A runtime smoke check also confirms that the refactored worker completes a 35-second active scrape before exiting on SIGTERM. All three phases are implemented; further architecture changes should follow observed product needs.
 

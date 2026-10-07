@@ -95,8 +95,8 @@ make deploy
 **4. Try it:**
 
 ```bash
-make status                     # context + pods/services/PVCs/secrets
-make port-forward-api           # localhost:3000 -> nestjs-api:3000
+make status                     # context + pods/services/PVCs
+make forward SERVICE=api           # localhost:3000 -> nestjs-api:3000
 make scrape URL=https://example.com
 ```
 
@@ -172,11 +172,11 @@ Edit `apps/api/.env` with your database and API key. For the worker, also supply
 To use dependencies from your existing cluster, run these in separate terminals:
 
 ```bash
-make port-forward-db           # localhost:5432 -> PostgreSQL
-make port-forward-firecrawl    # localhost:3002 -> Firecrawl
+make forward SERVICE=db           # localhost:5432 -> PostgreSQL
+make forward SERVICE=firecrawl    # localhost:3002 -> Firecrawl
 ```
 
-Set `DATABASE_URL` to `postgresql://<user>:<password>@localhost:5432/<database>` using your cluster credentials, and `FIRECRAWL_API_URL` to `http://localhost:3002`. If localhost:5432 is occupied, forward to another port and use that port in the URL. Encode reserved characters in the connection-string username and password.
+Set `DATABASE_URL` to `postgresql://<user>:<password>@localhost:5432/<database>` using your cluster credentials, and `FIRECRAWL_API_URL` to `http://localhost:3002`. If localhost:5432 is occupied, use `make forward SERVICE=db LOCAL_PORT=5433` and put port 5433 in the URL. Encode reserved characters in the connection-string username and password.
 
 Start the application in two more terminals:
 
@@ -195,17 +195,17 @@ Submit a job with `make scrape URL=https://example.com API_KEY=<your-key>`, then
 
 ## Everyday operations
 
-`make help` lists everything. The most-used targets:
+`make help` groups commands by local development, checks, deployment, and operations. `make logs` and `make forward` default to the API; select another service with `SERVICE`. Override the full image name and tag with `make image IMAGE=your-registry/nex-scraper:your-tag`. The most-used targets:
 
 | Command | What it does |
 |---|---|
 | `make deploy` | Deploy / update the whole stack |
 | `make status` | kubectl context + all stack resources |
-| `make logs` / `make logs-worker` / `make logs-firecrawl` | Tail API / worker / Firecrawl logs |
+| `make logs SERVICE=worker` (also `api`, `firecrawl`, `db`) | Tail logs for one service |
 | `make restart` | Rolling-restart the API + worker |
 | `make upgrade-firecrawl` | Re-apply Firecrawl Helm values |
 | `make psql` | psql shell inside the Postgres pod |
-| `make port-forward-api` / `make port-forward-firecrawl` / `make port-forward-db` | Local access to in-cluster services |
+| `make forward SERVICE=db LOCAL_PORT=5433` | Forward a service; defaults to `api` and its normal port |
 | `make test` | Build and focused regression tests |
 | `make image` | Build the platform image (API + worker entrypoints) |
 | `make e2e` | End-to-end suite against throwaway mocks (needs Docker) |
