@@ -6,8 +6,8 @@ metadata:
   labels:
     app.kubernetes.io/part-of: nex-scraper
 type: Opaque
-data:
-  API_KEY: Q0hBTkdFX01FX0FQSV9LRVk=
+stringData:
+  API_KEY: REMOVED
 ---
 apiVersion: v1
 kind: ConfigMap
