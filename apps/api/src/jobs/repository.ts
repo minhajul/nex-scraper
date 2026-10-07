@@ -1,8 +1,8 @@
-import { Pool, PoolClient } from 'pg';
-import { STALE_JOB_SECONDS } from './policy';
+import { Pool, PoolClient } from "pg";
+import { STALE_JOB_SECONDS } from "./policy";
 
-export type ScrapeJobStatus = 'queued' | 'running' | 'completed' | 'failed';
-export type ScrapeJobKind = 'scrape' | 'crawl';
+export type ScrapeJobStatus = "queued" | "running" | "completed" | "failed";
+export type ScrapeJobKind = "scrape" | "crawl";
 
 export interface ScrapeJobRow {
   id: string;
@@ -24,6 +24,23 @@ export interface ScrapeJobRow {
 }
 
 export const JOBS_TABLE_DDL = `
+  CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);
+  CREATE TABLE IF NOT EXISTS auth_rate_limits (
+    key TEXT PRIMARY KEY,
+    attempts INTEGER NOT NULL DEFAULT 1,
+    resets_at TIMESTAMPTZ NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS jobs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     url TEXT NOT NULL,
@@ -45,21 +62,27 @@ export const JOBS_TABLE_DDL = `
     ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'scrape' CHECK (kind IN ('scrape', 'crawl')),
     ADD COLUMN IF NOT EXISTS page_count INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS page_total INTEGER NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS warning TEXT;
+    ADD COLUMN IF NOT EXISTS warning TEXT,
+    ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id);
+  CREATE INDEX IF NOT EXISTS idx_jobs_owner_created ON jobs(owner_id, created_at DESC, id DESC);
   UPDATE jobs SET page_count = 1, page_total = 1
     WHERE kind = 'scrape' AND status = 'completed' AND page_total = 0;
 `;
 
-const SCHEMA_LOCK_KEY = 'nex-scraper:schema';
+const SCHEMA_LOCK_KEY = "nex-scraper:schema";
 
 export async function ensureSchema(pool: Pool): Promise<void> {
   const client = await pool.connect();
   try {
-    await client.query(`SELECT pg_advisory_lock(hashtext('${SCHEMA_LOCK_KEY}')::bigint)`);
+    await client.query(
+      `SELECT pg_advisory_lock(hashtext('${SCHEMA_LOCK_KEY}')::bigint)`,
+    );
     try {
       await client.query(JOBS_TABLE_DDL);
     } finally {
-      await client.query(`SELECT pg_advisory_unlock(hashtext('${SCHEMA_LOCK_KEY}')::bigint)`);
+      await client.query(
+        `SELECT pg_advisory_unlock(hashtext('${SCHEMA_LOCK_KEY}')::bigint)`,
+      );
     }
   } finally {
     client.release();
@@ -67,7 +90,7 @@ export async function ensureSchema(pool: Pool): Promise<void> {
 }
 
 const COLUMNS =
-  'id, url, status, kind, page_count, page_total, warning, r2_bucket, r2_key, title, size_bytes, error, attempts, created_at, updated_at, finished_at';
+  "id, url, status, kind, page_count, page_total, warning, r2_bucket, r2_key, title, size_bytes, error, attempts, created_at, updated_at, finished_at";
 
 function mapRow(row: Record<string, unknown>): ScrapeJobRow {
   return {
@@ -103,21 +126,36 @@ export interface CompletionResult {
 export class JobsRepository {
   constructor(private readonly pool: Pool) {}
 
-  async createJob(url: string, client: Pool | PoolClient = this.pool, kind: ScrapeJobKind = 'scrape'): Promise<ScrapeJobRow> {
+  async createJob(
+    url: string,
+    client: Pool | PoolClient = this.pool,
+    kind: ScrapeJobKind = "scrape",
+    ownerId?: string,
+  ): Promise<ScrapeJobRow> {
     const result = await client.query(
-      `INSERT INTO jobs (url, kind) VALUES ($1, $2) RETURNING ${COLUMNS}`,
-      [url, kind],
+      `INSERT INTO jobs (url, kind, owner_id) VALUES ($1, $2, $3) RETURNING ${COLUMNS}`,
+      [url, kind, ownerId ?? null],
     );
     return mapRow(result.rows[0]);
   }
 
-  async getJobById(id: string): Promise<ScrapeJobRow | null> {
-    const result = await this.pool.query(`SELECT ${COLUMNS} FROM jobs WHERE id = $1`, [id]);
+  async getJobById(id: string, ownerId?: string): Promise<ScrapeJobRow | null> {
+    const result = await this.pool.query(
+      `SELECT ${COLUMNS} FROM jobs WHERE id = $1 AND ($2::uuid IS NULL OR owner_id = $2)`,
+      [id, ownerId ?? null],
+    );
     return result.rows[0] ? mapRow(result.rows[0]) : null;
   }
 
-  async listRecentJobs(): Promise<ScrapeJobRow[]> {
-    const result = await this.pool.query(`SELECT ${COLUMNS} FROM jobs ORDER BY created_at DESC, id DESC LIMIT 25`);
+  async listRecentJobs(
+    ownerId?: string,
+    offset = 0,
+    limit = 25,
+  ): Promise<ScrapeJobRow[]> {
+    const result = await this.pool.query(
+      `SELECT ${COLUMNS} FROM jobs WHERE ($1::uuid IS NULL OR owner_id = $1) ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
+      [ownerId ?? null, limit, offset],
+    );
     return result.rows.map(mapRow);
   }
 
@@ -146,18 +184,32 @@ export class JobsRepository {
            finished_at = now(),
            updated_at = now()
        WHERE id = $1 AND status = 'running'`,
-      [id, result.bucket, result.key, result.title ?? null, result.sizeBytes,
-        result.pageCount ?? 1, result.pageTotal ?? 1, result.warning ?? null],
+      [
+        id,
+        result.bucket,
+        result.key,
+        result.title ?? null,
+        result.sizeBytes,
+        result.pageCount ?? 1,
+        result.pageTotal ?? 1,
+        result.warning ?? null,
+      ],
     );
     return updated.rowCount === 1;
   }
 
-  async updateCrawlProgress(id: string, completed: number, total: number): Promise<void> {
+  async updateCrawlProgress(
+    id: string,
+    completed: number,
+    total: number,
+  ): Promise<void> {
     const result = await this.pool.query(
       `UPDATE jobs SET page_count = $2, page_total = $3, updated_at = now()
-       WHERE id = $1 AND status = 'running'`, [id, completed, total],
+       WHERE id = $1 AND status = 'running'`,
+      [id, completed, total],
     );
-    if (result.rowCount !== 1) throw new Error(`Job ${id} is no longer running`);
+    if (result.rowCount !== 1)
+      throw new Error(`Job ${id} is no longer running`);
   }
 
   async markFailed(id: string, error: string): Promise<boolean> {

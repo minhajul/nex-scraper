@@ -48,10 +48,7 @@ const s3 = new S3Client({
 const ready = await fetch(`${API}/health/ready`);
 ok('GET /health/ready reports db up, no auth needed (200)', ready.status === 200, `got ${ready.status}`);
 
-const page = await fetch(API);
-ok('web interface is served as HTML', page.status === 200 && page.headers.get('content-type')?.includes('text/html'));
-ok('web interface does not embed the API key', !(await page.text()).includes(API_KEY));
-ok('web interface forbids embedding in frames', page.headers.get('content-security-policy')?.includes("frame-ancestors 'none'"));
+ok('API no longer serves the web interface', (await fetch(API)).status === 404);
 for (const path of ['/api/scrape', '/api/scrape/00000000-0000-4000-8000-000000000000/content']) {
   ok(`${path} requires authentication`, (await fetch(API + path)).status === 401);
 }
