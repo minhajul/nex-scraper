@@ -50,8 +50,9 @@ Everything runs in the `nex-scraper` namespace. Scraped Markdown is stored in Cl
 │                       src/jobs/runtime.ts owns shared database/queue setup and cleanup
 ├── k8s/                Kubernetes manifests
 │   ├── postgres.yaml         pgvector Postgres: Deployment + Service + PVC + credentials Secret
-│   ├── r2-secret.yaml        Optional Cloudflare R2 credentials template
-│   ├── nestjs.yaml           API Deployment + Service + ConfigMap
+│   ├── secrets.local.yaml.example  R2 + AI Search credentials template (copy to secrets.local.yaml)
+│   ├── network-policies.yaml Ingress rules between the app and Firecrawl pods
+│   ├── nestjs.yaml           API Deployment + Service + ConfigMap + PodDisruptionBudget
 │   ├── web.yaml              Next.js Deployment + Service
 │   ├── worker.yaml           Worker Deployment + ConfigMap
 │   └── firecrawl-values.yaml Helm values overrides for the official Firecrawl chart
