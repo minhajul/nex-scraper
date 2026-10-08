@@ -92,7 +92,7 @@ export function Details({ id }: { id: string }) {
   const charCount = markdown ? markdown.length : 0;
 
   const statPanel = `${panel} px-5 py-4.5 max-md:mb-3.75 max-md:p-3.75`;
-  const statLabel = "mb-1.5 flex items-center gap-1.5 text-10 text-sage-500";
+  const statLabel = "mb-1.5 flex items-center gap-1.5 text-11 text-sage-500";
   const statValue = "text-13 font-semibold max-md:text-12";
   const toolbarButton = `${button("secondary", "none")} gap-2 rounded-7 px-3.25 py-1.75 text-[12.5px] max-md:p-2.5 max-md:text-[0px]`;
 
@@ -290,9 +290,9 @@ export function Details({ id }: { id: string }) {
             )}
           </section>
 
-          <div className="flex flex-wrap gap-5 text-9 text-sage-450">
+          <div className="flex flex-wrap gap-5 text-11 text-sage-450">
             <span>
-              Job ID <code className="ml-1.25 text-9 text-moss-400">{job.id}</code>
+              Job ID <code className="ml-1.25 text-11 text-moss-400">{job.id}</code>
             </span>
             <span>Attempts: {job.attempts}</span>
             {job.finishedAt && <span>Finished {date(job.finishedAt)}</span>}

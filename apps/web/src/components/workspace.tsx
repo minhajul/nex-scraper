@@ -43,7 +43,7 @@ export function Workspace({
         <Link href="/">
           <Brand size="sidebar" />
         </Link>
-        <span className="mx-3 mt-11.75 mb-3 text-9 tracking-[0.13em] text-sage-450 max-md:hidden">
+        <span className="mx-3 mt-11.75 mb-3 text-10 tracking-[0.13em] text-sage-450 max-md:hidden">
           WORKSPACE
         </span>
         <nav className="flex flex-col gap-1.25 max-md:ml-auto max-md:flex-row max-md:gap-1">
@@ -92,11 +92,11 @@ export function Workspace({
             {email.slice(0, 1).toUpperCase()}
           </span>
           <div className="min-w-0 flex-1">
-            <strong className="block text-10 font-semibold max-md:hidden">
+            <strong className="block text-11 font-semibold max-md:hidden">
               Personal workspace
             </strong>
             <span
-              className="block overflow-hidden text-10 text-ellipsis whitespace-nowrap text-sage-500 max-md:text-11"
+              className="block overflow-hidden text-11 text-ellipsis whitespace-nowrap text-sage-500"
               title={email}
             >
               {email}
@@ -132,7 +132,7 @@ export function Workspace({
             </span>
           </span>
           <span
-            className="flex items-center gap-1.75 text-10 max-md:hidden"
+            className="flex items-center gap-1.75 text-11 max-md:hidden"
             title={
               searchEnabled
                 ? "Storage connected and AI search is on"
@@ -149,7 +149,7 @@ export function Workspace({
             {children}
           </CapabilitiesProvider>
         </main>
-        <footer className="flex justify-between border-t border-sage-200 px-10.5 py-5 text-10 text-sage-450 max-lg:px-6.5 max-md:px-5 max-md:py-4.5">
+        <footer className="flex justify-between border-t border-sage-200 px-10.5 py-5 text-11 text-sage-450 max-lg:px-6.5 max-md:px-5 max-md:py-4.5">
           Nex Scraper <span>Keep the collection simple.</span>
         </footer>
       </div>

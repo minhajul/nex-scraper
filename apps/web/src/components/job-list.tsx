@@ -32,8 +32,8 @@ export function Status({
 const cell = "px-5 max-lg:px-3.5";
 const firstCell = "pl-6.25 pr-5 max-lg:pr-3.5 max-md:pl-5";
 const headCell =
-  "bg-sage-50 py-3 text-9 font-medium tracking-[0.07em] text-sage-450";
-const bodyCell = "border-t border-sage-150 py-4 text-11";
+  "bg-sage-50 py-3 text-11 font-medium tracking-[0.04em] text-sage-500";
+const bodyCell = "border-t border-sage-150 py-4 text-12";
 const hideOnMobile = "max-md:hidden";
 
 export function JobList({ jobs, loading }: { jobs: Job[]; loading: boolean }) {
@@ -90,7 +90,7 @@ export function JobList({ jobs, loading }: { jobs: Job[]; loading: boolean }) {
                     <strong className="block max-w-[250px] overflow-hidden text-12 font-semibold text-ellipsis max-md:max-w-[145px]">
                       {job.title || safeHostname(job.url)}
                     </strong>
-                    <small className="block max-w-[250px] overflow-hidden text-10 text-ellipsis text-sage-450 max-md:max-w-[145px]">
+                    <small className="block max-w-[250px] overflow-hidden text-11 text-ellipsis text-sage-450 max-md:max-w-[145px]">
                       {job.url}
                     </small>
                   </span>

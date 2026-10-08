@@ -116,9 +116,9 @@ export function Search() {
     <section className={panel} id="search">
       <div className={panelHeading}>
         <div className={panelTitleGroup}>
-          <h2 className={panelTitle}>Intelligence & Search</h2>
+          <h2 className={panelTitle}>Ask your library</h2>
           <span className={subtle}>
-            Answers with sources from your scrapes
+            Get answers with sources from everything you’ve scraped
           </span>
         </div>
 
@@ -224,7 +224,7 @@ export function Search() {
             <div className="mb-6 rounded-12 border border-emerald-100 bg-white px-6 py-5.5 shadow-[0_2px_5px_color-mix(in_srgb,var(--color-emerald-600)_5%,transparent)]">
               <div className="mb-4 flex items-center justify-between border-b border-emerald-50 pb-3">
                 <div className="inline-flex items-center gap-1.75 text-12 font-bold tracking-[0.05em] text-emerald-600 uppercase">
-                  <Icon name="sparkles" size={14} /> Grounded AI Answer
+                  <Icon name="sparkles" size={14} /> Answer
                 </div>
                 <button
                   type="button"
