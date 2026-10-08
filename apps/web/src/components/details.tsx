@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, Job, active, date, storageLabel } from "@/lib/client";
+import { api, Job, active, date } from "@/lib/client";
 import { useCapabilities } from "./capabilities";
 import { Icon } from "./icon";
 import { Status } from "./job-list";
@@ -163,8 +163,8 @@ export function Details({ id }: { id: string }) {
                     : "Extracting content…"}
                 </strong>
                 <p>
-                  This page updates on its own. The Markdown is saved to{" "}
-                  {storageLabel(capabilities)}
+                  This page updates on its own. The Markdown is saved to
+                  Cloudflare R2
                   {searchEnabled && " and indexed for AI search"} when it’s
                   ready.
                 </p>

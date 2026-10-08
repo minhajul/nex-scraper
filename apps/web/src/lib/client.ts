@@ -49,17 +49,12 @@ export const active = (job: Job) =>
   job.status === "queued" || job.status === "running";
 
 export type Capabilities = {
-  storage: "r2" | "s3";
   search: { enabled: boolean; model: string | null };
 };
 
 export const NO_CAPABILITIES: Capabilities = {
-  storage: "s3",
   search: { enabled: false, model: null },
 };
-
-export const storageLabel = (c: Capabilities) =>
-  c.storage === "r2" ? "Cloudflare R2" : "S3 storage";
 
 export const modelLabel = (c: Capabilities) =>
   c.search.model?.split("/").pop() ?? null;
