@@ -25,7 +25,7 @@ export function JobList({ jobs, loading }: { jobs: Job[]; loading: boolean }) {
     return (
       <div className="empty" role="status">
         <span className="spinner" />
-        <p style={{ marginTop: 12 }}>Loading your scrapes…</p>
+        <p>Loading your scrapes…</p>
       </div>
     );
   if (!jobs.length)

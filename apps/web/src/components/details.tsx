@@ -87,7 +87,7 @@ export function Details({ id }: { id: string }) {
           <h1>{job?.title || "Scrape Details"}</h1>
           {job?.url && (
             <p className="detail-url">
-              <a href={job.url} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--muted)" }}>
+              <a href={job.url} target="_blank" rel="noopener noreferrer">
                 {job.url} <Icon name="external" size={14} />
               </a>
             </p>
@@ -111,7 +111,7 @@ export function Details({ id }: { id: string }) {
       {!job && !error && (
         <div className="panel empty" role="status">
           <span className="spinner" />
-          <p style={{ marginTop: 12 }}>Loading scrape details…</p>
+          <p>Loading scrape details…</p>
         </div>
       )}
 
@@ -119,7 +119,7 @@ export function Details({ id }: { id: string }) {
         <>
           <div className="detail-stats">
             <div className="panel">
-              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span>
                 <Icon name={job.kind === "crawl" ? "globe" : "files"} size={14} /> Collection type
               </span>
               <strong>
@@ -127,7 +127,7 @@ export function Details({ id }: { id: string }) {
               </strong>
             </div>
             <div className="panel">
-              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span>
                 <Icon name="files" size={14} /> Pages collected
               </span>
               <strong>
@@ -136,7 +136,7 @@ export function Details({ id }: { id: string }) {
               </strong>
             </div>
             <div className="panel">
-              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span>
                 <Icon name="database" size={14} /> Stored size
               </span>
               <strong>
@@ -146,7 +146,7 @@ export function Details({ id }: { id: string }) {
               </strong>
             </div>
             <div className="panel">
-              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span>
                 <Icon name="clock" size={14} /> Created
               </span>
               <strong>{date(job.createdAt)}</strong>

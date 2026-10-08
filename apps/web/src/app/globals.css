@@ -292,8 +292,7 @@ input[type="radio"] {
 .marketing-nav,
 .marketing-footer,
 .hero,
-.features,
-.landing-cta {
+.features {
   max-width: 1200px;
   margin: auto;
 }
@@ -502,7 +501,7 @@ input[type="radio"] {
   padding: 38px;
   border-radius: 14px;
   background: #eaf1e2;
-  margin-bottom: 60px;
+  margin: 0 auto 60px;
   max-width: 1136px;
 }
 .landing-cta h2 {
@@ -953,6 +952,9 @@ input[type="radio"] {
   font-size: 12px;
   margin: 9px 0 16px;
 }
+.empty .spinner + p {
+  margin-top: 12px;
+}
 .empty-icon {
   background: #f4f7ef;
   width: 58px;
@@ -1051,6 +1053,12 @@ input[type="radio"] {
 .detail-url {
   overflow-wrap: anywhere;
 }
+.detail-url a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
 .detail-stats {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -1060,7 +1068,9 @@ input[type="radio"] {
   padding: 18px 20px;
 }
 .detail-stats span {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 10px;
   color: #92a089;
   margin-bottom: 6px;
@@ -1599,6 +1609,9 @@ input[type="radio"] {
   align-items: center;
   gap: 8px;
   margin-top: 14px;
+}
+.url-samples {
+  margin: 10px 0 18px;
 }
 .suggestions-label {
   font-size: 12px;
