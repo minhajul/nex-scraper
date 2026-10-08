@@ -189,10 +189,9 @@ export function Details({ id }: { id: string }) {
                     : "Extracting content…"}
                 </strong>
                 <p className="mt-0.75 text-11 text-sage-500">
-                  This page updates on its own. The Markdown is saved to
-                  Cloudflare R2
-                  {searchEnabled && " and indexed for AI search"} when it’s
-                  ready.
+                  This page updates on its own. The Markdown is saved to your
+                  library{searchEnabled && " and indexed for AI search"} when
+                  it’s ready.
                 </p>
               </div>
             </div>

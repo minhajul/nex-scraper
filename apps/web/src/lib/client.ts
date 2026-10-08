@@ -55,6 +55,3 @@ export type Capabilities = {
 export const NO_CAPABILITIES: Capabilities = {
   search: { enabled: false, model: null },
 };
-
-export const modelLabel = (c: Capabilities) =>
-  c.search.model?.split("/").pop() ?? null;
