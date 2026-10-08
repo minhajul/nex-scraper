@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, Job, active, modelLabel, storageLabel } from "@/lib/client";
+import { api, Job, active, modelLabel } from "@/lib/client";
 import { useCapabilities } from "./capabilities";
 import { Icon } from "./icon";
 import { Search } from "./search";
@@ -18,7 +18,6 @@ export function Dashboard() {
   const router = useRouter();
   const capabilities = useCapabilities();
   const searchEnabled = capabilities.search.enabled;
-  const storage = storageLabel(capabilities);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState<"scrape" | "crawl">("scrape");
@@ -76,7 +75,7 @@ export function Dashboard() {
           <span className="eyebrow">WORKSPACE DASHBOARD</span>
           <h1>Web Intelligence & Extraction</h1>
           <p>
-            Turn pages into clean Markdown, saved to {storage}
+            Turn pages into clean Markdown, saved to Cloudflare R2
             {searchEnabled && " and ready to ask questions about"}.
           </p>
         </div>
@@ -91,7 +90,7 @@ export function Dashboard() {
         </span>
         <span className="pipeline-arrow">→</span>
         <span className="pipeline-pill">
-          <Icon name="database" size={14} /> {storage}
+          <Icon name="database" size={14} /> Cloudflare R2
         </span>
         {searchEnabled && (
           <>
@@ -191,7 +190,7 @@ export function Dashboard() {
 
           <div className="form-footer">
             <span>
-              <Icon name="check" size={16} /> Saved to {storage}
+              <Icon name="check" size={16} /> Saved to Cloudflare R2
             </span>
             <button className="button dark" disabled={busy || !url.trim()}>
               {busy ? (

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { api, Capabilities, modelLabel, storageLabel } from "@/lib/client";
+import { api, Capabilities, modelLabel } from "@/lib/client";
 import { CapabilitiesProvider } from "./capabilities";
 import { Brand, Icon } from "./icon";
 
@@ -121,7 +121,7 @@ export function Workspace({
             }
           >
             <span className="status-dot" />
-            {storageLabel(capabilities)}
+            Cloudflare R2
             {searchEnabled && " · AI search on"}
           </span>
         </header>

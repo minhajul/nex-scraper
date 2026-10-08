@@ -1,6 +1,6 @@
 # nex-scraper
 
-Self-hosted data-scraping platform with a **Next.js frontend** for email/password accounts, URL submission and private scrape history: a **NestJS API gateway** that accepts scrape requests and queues them, a **worker** that drives **Firecrawl** and stores the raw **Markdown** in **S3-compatible storage**, backed by **PostgreSQL** for job state and queue delivery.
+Self-hosted data-scraping platform with a **Next.js frontend** for email/password accounts, URL submission and private scrape history: a **NestJS API gateway** that accepts scrape requests and queues them, a **worker** that drives **Firecrawl** and stores the raw **Markdown** in **Cloudflare R2**, backed by **PostgreSQL** for job state and queue delivery.
 
 ## Architecture
 
@@ -23,8 +23,8 @@ Self-hosted data-scraping platform with a **Next.js frontend** for email/passwor
                │  upload .md          │ playwright, nuq-postgres)│
                ▼                      └────────────┬─────────────┘
      ┌───────────────────┐                         │
-     │  Local S3 / R2    │                  external websites
-     │  (S3-compatible)  │
+     │  Cloudflare R2    │                  external websites
+     │  (Markdown files) │
      └───────────────────┘
 ```
 
@@ -34,12 +34,12 @@ Self-hosted data-scraping platform with a **Next.js frontend** for email/passwor
 | NestJS API (`apps/api`) | JSON endpoints, accounts, sessions, job ownership and queue publication | `nestjs-api.nex-scraper.svc.cluster.local:3000` |
 | Scraper worker (entrypoint of `apps/api`) | Consumes the queue: Firecrawl scrape → R2 upload → job update | `deployment/scraper-worker` (no HTTP) |
 | Firecrawl | Scrapes / crawls / interacts with external sites (official Helm chart) | `firecrawl-api.nex-scraper.svc.cluster.local:3002` |
-| Local S3 ([SeaweedFS](https://github.com/seaweedfs/seaweedfs#quick-start)) | Persistent raw `.md` files; bucket created automatically | `local-s3:8333` |
+| Cloudflare R2 | Raw `.md` files; one bucket you create in Cloudflare | `https://<account-id>.r2.cloudflarestorage.com` |
 | PostgreSQL 16 | Accounts, sessions, `jobs` table + pg-boss queue | `postgres.nex-scraper.svc.cluster.local:5432` |
 
 The existing Kubernetes manifests retain the pgvector-capable PostgreSQL image, but the application does not enable or require the vector extension. Schema startup uses an advisory lock; versioned migrations can be added when changes require data backfills or rollbacks.
 
-Everything runs in the `nex-scraper` namespace. The default POC setup uses local S3 storage with a persistent volume. Existing R2 credentials are also supported and are reused.
+Everything runs in the `nex-scraper` namespace. Scraped Markdown is stored in Cloudflare R2 only; `deploy.sh` stops before building anything if R2 credentials are missing or still placeholders.
 
 ## Repository layout
 
@@ -50,7 +50,6 @@ Everything runs in the `nex-scraper` namespace. The default POC setup uses local
 │                       src/jobs/runtime.ts owns shared database/queue setup and cleanup
 ├── k8s/                Kubernetes manifests
 │   ├── postgres.yaml         pgvector Postgres: Deployment + Service + PVC + credentials Secret
-│   ├── local-s3.yaml         Persistent local S3 storage
 │   ├── r2-secret.yaml        Optional Cloudflare R2 credentials template
 │   ├── nestjs.yaml           API Deployment + Service + ConfigMap
 │   ├── web.yaml              Next.js Deployment + Service
@@ -63,6 +62,12 @@ Everything runs in the `nex-scraper` namespace. The default POC setup uses local
 
 ## Quick start
 
+Create an R2 bucket and an R2 API token in Cloudflare, then copy the credentials template and fill it in:
+
+```bash
+cp k8s/secrets.local.yaml.example k8s/secrets.local.yaml
+```
+
 Start Docker and your local Kubernetes cluster, then run:
 
 ```bash
@@ -71,7 +76,7 @@ make run
 
 Requires Docker, `kubectl`, Helm, Git and OpenSSL. The `make scrape` helper and local builds also use Node.js 22 or newer. The setup supports OrbStack (your current cluster), kind and minikube, with a default StorageClass. For kind, the `kind` CLI is also needed; for minikube, its CLI is needed. The selected Kubernetes context is printed before setup.
 
-This command builds both application images, makes them available to the cluster, generates missing credentials, deploys PostgreSQL, local S3 and Firecrawl, starts Next.js, the API and worker, and forwards the web app to **http://localhost:3000**. No Cloudflare account, `.env` file, manual image edits, or separate API-key generation is needed. The first startup downloads images and can take several minutes. Firecrawl uses one worker per queue; the extraction worker is disabled, while one small prefetch worker supports website crawling.
+This command builds both application images, makes them available to the cluster, applies your R2 credentials, generates the remaining credentials, deploys PostgreSQL and Firecrawl, starts Next.js, the API and worker, and forwards the web app to **http://localhost:3000**. No `.env` file, manual image edits, or separate API-key generation is needed. The first startup downloads images and can take several minutes. Firecrawl uses one worker per queue; the extraction worker is disabled, while one small prefetch worker supports website crawling.
 
 Open **http://localhost:3000** and create an email/password account. No API key is needed in the browser.
 
@@ -171,7 +176,7 @@ A response can be lost after a successful commit, so submitting again may create
 
 ### `GET /api/scrape/:id`
 
-Poll for progress and the stored object key. The `r2Bucket` and `r2Key` fields identify the object in either local S3 or R2:
+Poll for progress and the stored object key. The `r2Bucket` and `r2Key` fields identify the object in R2:
 
 ```json
 {
@@ -271,7 +276,7 @@ Submit a job with `make scrape URL=https://example.com API_KEY=<your-key>`, then
 | `DATABASE_URL` | Same Postgres DSN as the API | from the `postgres-credentials` Secret |
 | `FIRECRAWL_API_URL` | Firecrawl base URL | `http://firecrawl-api.nex-scraper.svc.cluster.local:3002` |
 | `FIRECRAWL_API_KEY` | Bearer key shared with Firecrawl's `TEST_API_KEY` | random, from the `firecrawl-auth` Secret |
-| `S3_ENDPOINT` | S3-compatible endpoint | `http://local-s3:8333` by default |
+| `S3_ENDPOINT` | Cloudflare R2 endpoint | `https://<account-id>.r2.cloudflarestorage.com` |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | R2 credentials | from the `r2-credentials` Secret |
 | `S3_BUCKET_NAME` | Bucket for raw markdown | `nex-scraper-raw` |
 
@@ -304,7 +309,7 @@ helm uninstall firecrawl -n nex-scraper
 kubectl delete namespace nex-scraper
 ```
 
-⚠️ Deleting the namespace also deletes the database and local S3 PVCs — job history and stored Markdown are lost.
+⚠️ Deleting the namespace also deletes the database PVC, so job history is lost. Markdown files stay in your R2 bucket.
 
 ## Roadmap
 

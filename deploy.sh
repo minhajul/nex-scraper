@@ -30,14 +30,6 @@ TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT
 umask 077
 
-log "Building application for $CONTEXT"
-docker build -t "$IMAGE" apps/api
-docker build -t "$WEB_IMAGE" apps/web
-case "$CONTEXT" in
-  kind-*) kind load docker-image "$IMAGE" "$WEB_IMAGE" --name "${CONTEXT#kind-}" ;;
-  minikube) minikube image load "$IMAGE" "$WEB_IMAGE" ;;
-esac
-
 kubectl --context "$CONTEXT" get namespace "$NAMESPACE" >/dev/null 2>&1 || \
   kubectl --context "$CONTEXT" create namespace "$NAMESPACE"
 kubectl --context "$CONTEXT" label namespace "$NAMESPACE" --overwrite \
@@ -64,21 +56,31 @@ if ! kube get secret firecrawl-auth >/dev/null 2>&1; then
   printf 'FIRECRAWL_API_KEY=fc-%s\n' "$(openssl rand -hex 24)" > "$TEMP_DIR/firecrawl.env"
   kube create secret generic firecrawl-auth --from-env-file="$TEMP_DIR/firecrawl.env"
 fi
-if ! kube get secret r2-credentials >/dev/null 2>&1; then
-  printf 'S3_ENDPOINT=http://local-s3:8333\nS3_BUCKET_NAME=nex-scraper-raw\nS3_ACCESS_KEY_ID=%s\nS3_SECRET_ACCESS_KEY=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > "$TEMP_DIR/s3.env"
-  kube create secret generic r2-credentials --from-env-file="$TEMP_DIR/s3.env"
+kube get secret r2-credentials >/dev/null 2>&1 || \
+  die "R2 credentials are missing. Copy k8s/secrets.local.yaml.example to k8s/secrets.local.yaml and add your Cloudflare R2 keys."
+R2_CONFIG="$(kube get secret r2-credentials -o go-template='{{range $k, $v := .data}}{{$k}}={{$v | base64decode}}{{"\n"}}{{end}}')"
+ENDPOINT="$(printf '%s\n' "$R2_CONFIG" | sed -n 's/^S3_ENDPOINT=//p')"
+case "$ENDPOINT" in
+  https://*.r2.cloudflarestorage.com) ;;
+  *) die "S3_ENDPOINT in the r2-credentials secret must be a Cloudflare R2 endpoint (https://<account-id>.r2.cloudflarestorage.com), got: ${ENDPOINT:-<empty>}" ;;
+esac
+if printf '%s\n' "$R2_CONFIG" | grep -q 'YOUR_'; then
+  die "The r2-credentials secret still has placeholder values. Fill in k8s/secrets.local.yaml and run again."
 fi
+
+log "Building application for $CONTEXT"
+docker build -t "$IMAGE" apps/api
+docker build -t "$WEB_IMAGE" apps/web
+case "$CONTEXT" in
+  kind-*) kind load docker-image "$IMAGE" "$WEB_IMAGE" --name "${CONTEXT#kind-}" ;;
+  minikube) minikube image load "$IMAGE" "$WEB_IMAGE" ;;
+esac
 
 log "Applying network policies"
 kube apply -f k8s/network-policies.yaml
 
-log "Starting database and persistent local S3 storage"
+log "Starting database"
 without_secret k8s/postgres.yaml | kube apply -f -
-ENDPOINT="$(kube get secret r2-credentials -o go-template='{{index .data "S3_ENDPOINT" | base64decode}}')"
-if [ "$ENDPOINT" = http://local-s3:8333 ]; then
-  kube apply -f k8s/local-s3.yaml
-  kube rollout status deployment/local-s3 --timeout=300s
-fi
 kube rollout status deployment/postgres --timeout=180s
 
 if [ ! -d "$CHART_PATH" ]; then
