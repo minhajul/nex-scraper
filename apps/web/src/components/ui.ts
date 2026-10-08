@@ -11,13 +11,13 @@ const buttonVariants: Record<ButtonVariant, string> = {
 };
 
 const buttonSizes: Record<ButtonSize, string> = {
-  md: "rounded-9 px-4.5 py-2.75 text-[13.5px]",
-  sm: "rounded-7 px-3.25 py-1.75 text-[12.5px]",
+  md: "gap-2 rounded-9 px-4.5 py-2.75 text-[13.5px]",
+  sm: "gap-2 rounded-7 px-3.25 py-1.75 text-[12.5px]",
   none: "",
 };
 
 export function button(variant: ButtonVariant, size: ButtonSize = "md") {
-  return `inline-flex items-center justify-center gap-2 leading-[1.5] font-semibold transition-all duration-150 motion-reduce:transition-none ${buttonVariants[variant]} ${buttonSizes[size]}`;
+  return `inline-flex items-center justify-center leading-[1.5] font-semibold transition-all duration-150 motion-reduce:transition-none ${buttonVariants[variant]} ${buttonSizes[size]}`;
 }
 
 export const textLink =
@@ -78,3 +78,10 @@ export const pageTitle = "mt-2.5 mb-2.25 text-29 max-md:text-25";
 export const empty = "px-6.25 py-11.5 text-center text-sage-450";
 
 export const emptyText = "mt-2.25 mb-4 text-12";
+
+export const suggestions = "flex flex-wrap items-center gap-2";
+
+export const suggestionsLabel = "mr-0.5 text-12 font-semibold text-slate-500";
+
+export const suggestionChip =
+  "rounded-20 border border-slate-200 bg-slate-100 px-3 py-1.25 text-12 text-slate-700 transition-all duration-150 not-disabled:hover:-translate-y-px not-disabled:hover:border-emerald-200 not-disabled:hover:bg-emerald-50 not-disabled:hover:text-emerald-600";
