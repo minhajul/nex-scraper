@@ -71,10 +71,16 @@ const brandSizes = {
   },
 };
 
-export function Brand({ size = "nav" }: { size?: keyof typeof brandSizes }) {
+export function Brand({
+  size = "nav",
+  className = "",
+}: {
+  size?: keyof typeof brandSizes;
+  className?: string;
+}) {
   return (
     <span
-      className={`inline-flex items-center font-display leading-none font-[750] tracking-[-1px] whitespace-nowrap ${brandSizes[size].text}`}
+      className={`inline-flex items-center font-display leading-none font-[750] tracking-[-1px] whitespace-nowrap ${brandSizes[size].text} ${className}`}
     >
       <span
         className={`mr-2.25 inline-flex items-center justify-center rounded-9 bg-slate-900 pr-0.75 italic tracking-[-3px] text-mint-100 ${brandSizes[size].mark}`}
