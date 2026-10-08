@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { api } from "@/lib/client";
+import { api, modelLabel } from "@/lib/client";
+import { useCapabilities } from "./capabilities";
 import { Icon } from "./icon";
 
 type TabMode = "ask" | "search";
@@ -41,6 +42,7 @@ const SUGGESTIONS = [
 ];
 
 export function Search() {
+  const model = modelLabel(useCapabilities());
   const [tab, setTab] = useState<TabMode>("ask");
   const [query, setQuery] = useState("");
   const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
@@ -97,7 +99,10 @@ export function Search() {
       <div className="panel-heading">
         <div className="panel-title-group">
           <h2>Intelligence & Search</h2>
-          <span className="subtle">Cloudflare AI Search + Workers AI</span>
+          <span className="subtle">
+            Answers with sources from your scrapes
+            {model && ` · ${model}`}
+          </span>
         </div>
 
         <div className="search-tabs" role="tablist">

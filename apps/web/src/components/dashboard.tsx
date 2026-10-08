@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, Job, active } from "@/lib/client";
+import { api, Job, active, modelLabel, storageLabel } from "@/lib/client";
+import { useCapabilities } from "./capabilities";
 import { Icon } from "./icon";
 import { Search } from "./search";
 import { JobList } from "./job-list";
@@ -15,6 +16,9 @@ const SAMPLE_URLS = [
 
 export function Dashboard() {
   const router = useRouter();
+  const capabilities = useCapabilities();
+  const searchEnabled = capabilities.search.enabled;
+  const storage = storageLabel(capabilities);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState<"scrape" | "crawl">("scrape");
@@ -71,36 +75,47 @@ export function Dashboard() {
         <div>
           <span className="eyebrow">WORKSPACE DASHBOARD</span>
           <h1>Web Intelligence & Extraction</h1>
-          <p>Scrape, store in Cloudflare R2, index into AI Search, and query with Workers AI.</p>
+          <p>
+            Turn pages into clean Markdown, saved to {storage}
+            {searchEnabled && " and ready to ask questions about"}.
+          </p>
         </div>
         <span className="heading-icon">
           <Icon name="sparkles" size={24} />
         </span>
       </div>
 
-      <div className="pipeline-strip" title="Active ingestion & retrieval pipeline">
+      <div className="pipeline-strip" title="How your scrapes are processed">
         <span className="pipeline-pill">
-          <Icon name="globe" size={14} /> Firecrawl Crawl Engine
+          <Icon name="globe" size={14} /> Firecrawl
         </span>
         <span className="pipeline-arrow">→</span>
         <span className="pipeline-pill">
-          <Icon name="database" size={14} /> Cloudflare R2 Storage
+          <Icon name="database" size={14} /> {storage}
         </span>
-        <span className="pipeline-arrow">→</span>
-        <span className="pipeline-pill">
-          <Icon name="search" size={14} /> Cloudflare AI Search
-        </span>
-        <span className="pipeline-arrow">→</span>
-        <span className="pipeline-pill">
-          <Icon name="cpu" size={14} /> Workers AI (Llama 3.1 8B)
-        </span>
+        {searchEnabled && (
+          <>
+            <span className="pipeline-arrow">→</span>
+            <span className="pipeline-pill">
+              <Icon name="search" size={14} /> Cloudflare AI Search
+            </span>
+            <span className="pipeline-arrow">→</span>
+            <span className="pipeline-pill">
+              <Icon name="cpu" size={14} /> {modelLabel(capabilities)}
+            </span>
+          </>
+        )}
       </div>
 
       <section className="panel scrape-panel">
         <div className="panel-heading">
           <div className="panel-title-group">
             <h2>New Ingestion Job</h2>
-            <span className="subtle">Extract markdown and automatically index for semantic Q&A</span>
+            <span className="subtle">
+              {searchEnabled
+                ? "Extract Markdown and index it for questions"
+                : "Extract a page or website as clean Markdown"}
+            </span>
           </div>
         </div>
 
@@ -176,7 +191,7 @@ export function Dashboard() {
 
           <div className="form-footer">
             <span>
-              <Icon name="check" size={16} /> Saved directly to R2 bucket & PostgreSQL
+              <Icon name="check" size={16} /> Saved to {storage}
             </span>
             <button className="button dark" disabled={busy || !url.trim()}>
               {busy ? (
@@ -193,7 +208,7 @@ export function Dashboard() {
         </form>
       </section>
 
-      <Search />
+      {searchEnabled ? <Search /> : <SearchSetup />}
 
       <section className="panel">
         <div className="panel-heading">
@@ -208,5 +223,23 @@ export function Dashboard() {
         <JobList jobs={jobs} loading={loading} />
       </section>
     </>
+  );
+}
+
+function SearchSetup() {
+  return (
+    <section className="panel search-setup" id="search">
+      <span className="feature-icon">
+        <Icon name="sparkles" size={20} />
+      </span>
+      <div>
+        <h2>Ask questions about your scrapes</h2>
+        <p>
+          AI search isn’t set up yet. Add your Cloudflare AI Search details to
+          the <code>ai-search-credentials</code> secret and redeploy to get
+          answers with sources from everything you’ve scraped.
+        </p>
+      </div>
+    </section>
   );
 }

@@ -754,6 +754,9 @@ input[type="radio"] {
   align-items: center;
   gap: 7px;
 }
+.workspace-status .status-dot {
+  color: var(--green);
+}
 .workspace-content {
   width: 100%;
   max-width: 1150px;
@@ -1120,6 +1123,31 @@ input[type="radio"] {
   flex-wrap: wrap;
   font-size: 9px;
   color: #a0ac96;
+}
+.search-setup {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 22px 24px;
+}
+.search-setup .feature-icon {
+  flex-shrink: 0;
+}
+.search-setup h2 {
+  font-size: 16px;
+  margin-bottom: 6px;
+}
+.search-setup p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  max-width: 640px;
+}
+.search-setup code {
+  font-size: 12px;
+  background: #f1f5f9;
+  border-radius: 4px;
+  padding: 1px 5px;
 }
 .job-meta code {
   font-size: 9px;
