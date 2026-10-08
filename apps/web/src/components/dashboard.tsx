@@ -134,7 +134,7 @@ export function Dashboard() {
             />
           </div>
 
-          <div className="search-suggestions" style={{ marginTop: 10, marginBottom: 18 }}>
+          <div className="search-suggestions url-samples">
             <span className="suggestions-label">Try sample:</span>
             {SAMPLE_URLS.map((sample, idx) => (
               <button
