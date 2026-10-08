@@ -2,16 +2,20 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { api } from "@/lib/client";
+import { api, Capabilities, modelLabel, storageLabel } from "@/lib/client";
+import { CapabilitiesProvider } from "./capabilities";
 import { Brand, Icon } from "./icon";
 
 export function Workspace({
   email,
+  capabilities,
   children,
 }: {
   email: string;
+  capabilities: Capabilities;
   children: React.ReactNode;
 }) {
+  const searchEnabled = capabilities.search.enabled;
   const pathname = usePathname();
   const router = useRouter();
   const [error, setError] = useState("");
@@ -48,17 +52,31 @@ export function Workspace({
           >
             <Icon name="files" size={17} /> All scrapes
           </Link>
-          <Link
-            className=""
-            href="/dashboard#search"
-          >
-            <Icon name="sparkles" size={17} /> AI Intelligence
-          </Link>
+          {searchEnabled && (
+            <Link href="/dashboard#search">
+              <Icon name="sparkles" size={17} /> Ask your scrapes
+            </Link>
+          )}
         </nav>
         <div className="sidebar-tip">
           <Icon name="sparkles" size={16} />
-          <strong>Grounded AI Retrieval</strong>
-          <p>Scrapes in R2 are indexed by Cloudflare AI Search for instant Llama 3.1 Q&A.</p>
+          {searchEnabled ? (
+            <>
+              <strong>Ask your scrapes</strong>
+              <p>
+                Finished scrapes are indexed by Cloudflare AI Search, so you
+                can ask questions and get answers with sources.
+              </p>
+            </>
+          ) : (
+            <>
+              <strong>AI search is off</strong>
+              <p>
+                Connect Cloudflare AI Search to ask questions about your
+                scrapes.
+              </p>
+            </>
+          )}
         </div>
         <div className="account">
           <span className="avatar">{email.slice(0, 1).toUpperCase()}</span>
@@ -94,11 +112,24 @@ export function Workspace({
                   : "Scrape details"}
             </span>
           </span>
-          <span className="workspace-status">
-            <span className="status-dot" style={{ color: "var(--green)" }} /> R2 + AI Search Active
+          <span
+            className="workspace-status"
+            title={
+              searchEnabled
+                ? `AI answers by ${modelLabel(capabilities)}`
+                : "AI search is not configured"
+            }
+          >
+            <span className="status-dot" />
+            {storageLabel(capabilities)}
+            {searchEnabled && " · AI search on"}
           </span>
         </header>
-        <main className="workspace-content">{children}</main>
+        <main className="workspace-content">
+          <CapabilitiesProvider value={capabilities}>
+            {children}
+          </CapabilitiesProvider>
+        </main>
         <footer className="workspace-footer">
           Nex Scraper <span>Keep the collection simple.</span>
         </footer>

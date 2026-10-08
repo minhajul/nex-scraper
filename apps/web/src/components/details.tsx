@@ -2,12 +2,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, Job, active, date } from "@/lib/client";
+import { api, Job, active, date, storageLabel } from "@/lib/client";
+import { useCapabilities } from "./capabilities";
 import { Icon } from "./icon";
 import { Status } from "./job-list";
 
 export function Details({ id }: { id: string }) {
   const router = useRouter();
+  const capabilities = useCapabilities();
+  const searchEnabled = capabilities.search.enabled;
   const [job, setJob] = useState<Job | null>(null);
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -134,7 +137,7 @@ export function Details({ id }: { id: string }) {
             </div>
             <div className="panel">
               <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <Icon name="database" size={14} /> R2 storage size
+                <Icon name="database" size={14} /> Stored size
               </span>
               <strong>
                 {job.sizeBytes === null
@@ -144,7 +147,7 @@ export function Details({ id }: { id: string }) {
             </div>
             <div className="panel">
               <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <Icon name="clock" size={14} /> Ingested timestamp
+                <Icon name="clock" size={14} /> Created
               </span>
               <strong>{date(job.createdAt)}</strong>
             </div>
@@ -156,11 +159,14 @@ export function Details({ id }: { id: string }) {
               <div>
                 <strong>
                   {job.status === "queued"
-                    ? "Your scrape is in the ingestion queue."
-                    : "Extracting content with Firecrawl…"}
+                    ? "Your scrape is waiting in the queue."
+                    : "Extracting content…"}
                 </strong>
                 <p>
-                  This view auto-refreshes. Content will stream to Cloudflare R2 and AI Search automatically.
+                  This page updates on its own. The Markdown is saved to{" "}
+                  {storageLabel(capabilities)}
+                  {searchEnabled && " and indexed for AI search"} when it’s
+                  ready.
                 </p>
               </div>
             </div>
@@ -169,10 +175,11 @@ export function Details({ id }: { id: string }) {
           {job.status === "failed" && (
             <div className="failure-panel">
               <div>
-                <h2>Ingestion did not complete</h2>
+                <h2>This scrape didn’t finish</h2>
                 <p>{job.error || "The scrape could not be completed."}</p>
                 <small>
-                  Retry spawns a clean job and preserves this record in history.
+                  Retrying starts a new scrape and keeps this one in your
+                  history.
                 </small>
               </div>
               <button className="button dark" onClick={retry} disabled={busy}>
@@ -187,18 +194,24 @@ export function Details({ id }: { id: string }) {
           <section className="panel">
             <div className="panel-heading">
               <div className="panel-title-group">
-                <h2>Extracted Markdown Content</h2>
+                <h2>Markdown</h2>
                 <span className="subtle">
                   {markdown !== null
-                    ? `${lineCount.toLocaleString()} lines • ${charCount.toLocaleString()} characters stored in R2`
-                    : "Clean Markdown, ready for AI synthesis or LLM pipelines"}
+                    ? `${lineCount.toLocaleString()} lines • ${charCount.toLocaleString()} characters`
+                    : "Clean Markdown, ready to read, copy or download"}
                 </span>
               </div>
               {markdown !== null && (
                 <div className="content-actions">
-                  <Link href="/dashboard#search" className="button secondary small" title="Query this document in AI Search">
-                    <Icon name="sparkles" size={15} /> Ask AI
-                  </Link>
+                  {searchEnabled && (
+                    <Link
+                      href="/dashboard#search"
+                      className="button secondary small"
+                      title="Ask questions about your scrapes"
+                    >
+                      <Icon name="sparkles" size={15} /> Ask AI
+                    </Link>
+                  )}
                   <button className="button secondary small" onClick={copy}>
                     <Icon name={copied ? "check" : "copy"} size={15} />
                     {copied ? "Copied" : "Copy"}
@@ -233,7 +246,7 @@ export function Details({ id }: { id: string }) {
                 <Icon name="files" size={28} />
                 <p>
                   {job.status === "completed"
-                    ? "Retrieving content from R2 storage…"
+                    ? "Loading content…"
                     : "Extracted markdown will display here once scraping completes."}
                 </p>
               </div>

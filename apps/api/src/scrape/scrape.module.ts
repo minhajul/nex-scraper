@@ -8,9 +8,10 @@ import { Module } from "@nestjs/common";
 import { ScrapeController } from "./scrape.controller";
 import { JobsService } from "./jobs.service";
 import { HealthController } from "../health.controller";
+import { CapabilitiesController } from "../capabilities.controller";
 
 @Module({
-  controllers: [ScrapeController, HealthController, AuthController, SearchController],
+  controllers: [ScrapeController, HealthController, AuthController, SearchController, CapabilitiesController],
   providers: [JobsService, AuthService, ApiKeyGuard, SearchService, AskService],
 })
 export class ScrapeModule {}

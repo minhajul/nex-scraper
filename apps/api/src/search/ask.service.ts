@@ -2,6 +2,7 @@ import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config';
 import { SearchService } from './search.service';
 import { WorkersAiClient, AiSearchChatClient } from './llm.client';
+import { readSearchConfig } from './config';
 
 export interface AskCitation {
   id: string;
@@ -27,12 +28,7 @@ export class AskService {
   ) {}
 
   async ask(question: string, ownerId: string, topK = 5): Promise<AskResponse> {
-    const clean = (val?: string) => val?.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
-    const account = clean(this.config.get<string>('CLOUDFLARE_ACCOUNT_ID'));
-    const token = clean(this.config.get<string>('CLOUDFLARE_API_TOKEN'));
-    const model = clean(this.config.get<string>('CLOUDFLARE_AI_MODEL')) || '@cf/meta/llama-3.1-8b-instruct';
-    const instance = clean(this.config.get<string>('AI_SEARCH_INSTANCE'));
-    const namespace = clean(this.config.get<string>('AI_SEARCH_NAMESPACE')) || 'default';
+    const { account, token, model, instance, namespace } = readSearchConfig(this.config);
 
     if (!account || !token) {
       throw new ServiceUnavailableException(
