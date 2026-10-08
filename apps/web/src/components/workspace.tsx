@@ -54,12 +54,11 @@ export function Workspace({
             className={navLink(pathname.startsWith("/scrapes"))}
             href="/scrapes"
           >
-            <Icon name="files" size={17} className="max-md:w-4" /> All scrapes
+            <Icon name="files" size={17} className="max-md:w-4" /> Scrapes
           </Link>
           {searchEnabled && (
             <Link className={navLink(false)} href="/dashboard#search">
-              <Icon name="sparkles" size={17} className="max-md:w-4" /> Ask
-              your scrapes
+              <Icon name="sparkles" size={17} className="max-md:w-4" /> Ask AI
             </Link>
           )}
         </nav>
@@ -144,7 +143,7 @@ export function Workspace({
             {searchEnabled && " · AI search on"}
           </span>
         </header>
-        <main className="mx-auto w-full max-w-[1150px] flex-1 px-10.5 pt-9.75 pb-10 max-lg:px-6.5 max-md:px-5 max-md:py-7 xl:pt-12">
+        <main className="mx-auto w-full flex-1 px-10.5 pt-9.75 pb-10 max-lg:px-6.5 max-md:px-5 max-md:py-7 xl:pt-12">
           <CapabilitiesProvider value={capabilities}>
             {children}
           </CapabilitiesProvider>
