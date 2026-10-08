@@ -64,7 +64,7 @@ export function History() {
           <p className="text-13">Every URL, every result. All in one place.</p>
         </div>
         <Link
-          className={`${button("dark", "none")} rounded-9 px-4.5 py-2.75 text-[13.5px] max-md:px-3.5 max-md:py-2.5 max-md:text-11`}
+          className={`${button("dark", "none")} gap-2 rounded-9 px-4.5 py-2.75 text-[13.5px] max-md:px-3.5 max-md:py-2.5 max-md:text-11`}
           href="/dashboard"
         >
           New scrape <Icon name="arrow" size={18} />
