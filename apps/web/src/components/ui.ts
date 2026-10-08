@@ -70,3 +70,11 @@ export function badge(status: keyof typeof badgeVariants) {
 
 export const featureIcon =
   "grid size-10.25 place-items-center rounded-9 bg-sage-150 text-sage-700";
+
+export const pageHeading = "mb-7.5 flex items-center justify-between gap-6.25";
+
+export const pageTitle = "mt-2.5 mb-2.25 text-29 max-md:text-25";
+
+export const empty = "px-6.25 py-11.5 text-center text-sage-450";
+
+export const emptyText = "mt-2.25 mb-4 text-12";
