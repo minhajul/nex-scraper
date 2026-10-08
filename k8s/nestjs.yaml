@@ -7,7 +7,7 @@ metadata:
     app.kubernetes.io/part-of: nex-scraper
 type: Opaque
 stringData:
-  API_KEY: 5d1784614f125ed787e9430e36a57b50142469c149788f47970f944d03911a76
+  API_KEY: CHANGE_ME
 ---
 apiVersion: v1
 kind: ConfigMap

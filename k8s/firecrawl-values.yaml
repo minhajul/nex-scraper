@@ -91,5 +91,4 @@ config:
   extra: {}
 
 secret:
-  TEST_API_KEY: "fc-nex-local"
   extra: {}

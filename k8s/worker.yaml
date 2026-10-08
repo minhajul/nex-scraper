@@ -8,7 +8,6 @@ metadata:
 data:
   NODE_ENV: "production"
   FIRECRAWL_API_URL: "http://firecrawl-api.nex-scraper.svc.cluster.local:3002"
-  FIRECRAWL_API_KEY: "fc-nex-local"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -40,6 +39,8 @@ spec:
           envFrom:
             - configMapRef:
                 name: worker-config
+            - secretRef:
+                name: firecrawl-auth
             - secretRef:
                 name: r2-credentials
           env:

@@ -56,6 +56,10 @@ if ! kube get secret postgres-credentials >/dev/null 2>&1; then
   printf 'POSTGRES_USER=postgres\nPOSTGRES_DB=nex_scraper\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > "$TEMP_DIR/db.env"
   kube create secret generic postgres-credentials --from-env-file="$TEMP_DIR/db.env"
 fi
+if ! kube get secret firecrawl-auth >/dev/null 2>&1; then
+  printf 'FIRECRAWL_API_KEY=fc-%s\n' "$(openssl rand -hex 24)" > "$TEMP_DIR/firecrawl.env"
+  kube create secret generic firecrawl-auth --from-env-file="$TEMP_DIR/firecrawl.env"
+fi
 if ! kube get secret r2-credentials >/dev/null 2>&1; then
   printf 'S3_ENDPOINT=http://local-s3:8333\nS3_BUCKET_NAME=nex-scraper-raw\nS3_ACCESS_KEY_ID=%s\nS3_SECRET_ACCESS_KEY=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > "$TEMP_DIR/s3.env"
   kube create secret generic r2-credentials --from-env-file="$TEMP_DIR/s3.env"
@@ -76,8 +80,10 @@ if [ ! -d "$CHART_PATH" ]; then
   git -C "$CHART_DIR" sparse-checkout set examples/kubernetes/firecrawl-helm
 fi
 log "Starting Firecrawl (first download can take several minutes)"
+kube get secret firecrawl-auth -o go-template='secret:{{"\n"}}  TEST_API_KEY: "{{index .data "FIRECRAWL_API_KEY" | base64decode}}"{{"\n"}}' > "$TEMP_DIR/firecrawl-secret.yaml"
 helm upgrade --install firecrawl "$CHART_PATH" --kube-context "$CONTEXT" \
-  --namespace "$NAMESPACE" --values k8s/firecrawl-values.yaml --wait --timeout 20m
+  --namespace "$NAMESPACE" --values k8s/firecrawl-values.yaml --values "$TEMP_DIR/firecrawl-secret.yaml" \
+  --wait --timeout 20m
 
 log "Starting API, worker and Next.js"
 without_secret k8s/nestjs.yaml | sed "s|ghcr.io/your-org/nex-scraper-api:0.1.0|$IMAGE|g" | kube apply -f -
