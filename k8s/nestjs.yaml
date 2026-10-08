@@ -48,6 +48,13 @@ spec:
         runAsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: nestjs-api
       containers:
         - name: nestjs-api
           image: ghcr.io/your-org/nex-scraper-api:0.1.0
@@ -84,17 +91,21 @@ spec:
                   key: POSTGRES_DB
             - name: DATABASE_URL
               value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.nex-scraper.svc.cluster.local:5432/$(POSTGRES_DB)"
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 2
+            failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /health/ready
               port: http
-            initialDelaySeconds: 3
             periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /health
               port: http
-            initialDelaySeconds: 15
             periodSeconds: 20
           resources:
             requests:
@@ -132,3 +143,18 @@ spec:
     - name: http
       port: 3000
       targetPort: http
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: nestjs-api
+  namespace: nex-scraper
+  labels:
+    app.kubernetes.io/name: nestjs-api
+    app.kubernetes.io/component: api-gateway
+    app.kubernetes.io/part-of: nex-scraper
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nestjs-api
