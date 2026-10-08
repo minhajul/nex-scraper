@@ -34,7 +34,7 @@ kubectl --context "$CONTEXT" get namespace "$NAMESPACE" >/dev/null 2>&1 || \
   kubectl --context "$CONTEXT" create namespace "$NAMESPACE"
 kubectl --context "$CONTEXT" label namespace "$NAMESPACE" --overwrite \
   pod-security.kubernetes.io/enforce=baseline \
-  pod-security.kubernetes.io/warn=restricted \
+  pod-security.kubernetes.io/warn=baseline \
   pod-security.kubernetes.io/audit=restricted >/dev/null
 
 log "Preparing credentials (existing secrets are reused)"
