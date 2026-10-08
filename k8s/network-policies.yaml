@@ -1,0 +1,152 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: nex-scraper
+  labels:
+    app.kubernetes.io/part-of: nex-scraper
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-ingress
+  namespace: nex-scraper
+  labels:
+    app.kubernetes.io/part-of: nex-scraper
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: nex-web
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-ingress
+  namespace: nex-scraper
+  labels:
+    app.kubernetes.io/part-of: nex-scraper
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: nestjs-api
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nex-web
+      ports:
+        - port: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-ingress
+  namespace: nex-scraper
+  labels:
+    app.kubernetes.io/part-of: nex-scraper
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [nestjs-api, scraper-worker]
+      ports:
+        - port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: local-s3-ingress
+  namespace: nex-scraper
+  labels:
+    app.kubernetes.io/part-of: nex-scraper
+spec:
+  podSelector:
+    matchLabels:
+      app: local-s3
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [nestjs-api, scraper-worker]
+      ports:
+        - port: 8333
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: firecrawl-api-ingress
+  namespace: nex-scraper
+  labels:
+    app.kubernetes.io/part-of: nex-scraper
+spec:
+  podSelector:
+    matchLabels:
+      app: firecrawl-api
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: scraper-worker
+      ports:
+        - port: 3002
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: firecrawl-internal
+  namespace: nex-scraper
+  labels:
+    app.kubernetes.io/part-of: nex-scraper
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values:
+          - firecrawl-api
+          - firecrawl-worker
+          - firecrawl-extract-worker
+          - firecrawl-nuq-worker
+          - firecrawl-nuq-prefetch-worker
+          - firecrawl-nuq-postgres
+          - firecrawl-redis
+          - firecrawl-rabbitmq
+          - firecrawl-playwright
+          - firecrawl-cclog-worker
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - firecrawl-api
+                  - firecrawl-worker
+                  - firecrawl-extract-worker
+                  - firecrawl-nuq-worker
+                  - firecrawl-nuq-prefetch-worker
+                  - firecrawl-nuq-postgres
+                  - firecrawl-redis
+                  - firecrawl-rabbitmq
+                  - firecrawl-playwright
+                  - firecrawl-cclog-worker
