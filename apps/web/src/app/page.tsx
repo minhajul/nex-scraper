@@ -146,7 +146,7 @@ export default function Home() {
         </section>
       </main>
       <footer className="marketing-footer">
-        <Brand />
+        <Brand size="footer" />
         <span>Built for a simpler scraping workflow.</span>
         <Link href="/login">Open your workspace ↗</Link>
       </footer>

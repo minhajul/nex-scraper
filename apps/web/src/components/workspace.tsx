@@ -36,7 +36,7 @@ export function Workspace({
     <div className="workspace">
       <aside className="sidebar">
         <Link href="/">
-          <Brand />
+          <Brand size="sidebar" />
         </Link>
         <span className="sidebar-label">WORKSPACE</span>
         <nav>
