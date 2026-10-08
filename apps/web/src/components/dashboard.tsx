@@ -6,11 +6,10 @@ import { api, Job, active } from "@/lib/client";
 import { useCapabilities } from "./capabilities";
 import {
   button,
+  dot,
   eyebrow,
   featureIcon,
   notice,
-  pageHeading,
-  pageTitle,
   panel,
   panelHeading,
   panelTitle,
@@ -25,6 +24,43 @@ import {
 import { Icon } from "./icon";
 import { Search } from "./search";
 import { JobList } from "./job-list";
+
+const MODES = {
+  scrape: {
+    label: "Single page",
+    icon: "files",
+    hint: "Grabs exactly the page you paste.",
+  },
+  crawl: {
+    label: "Whole website",
+    icon: "globe",
+    hint: "Follows links on the same site, up to 25 pages.",
+  },
+} as const;
+
+const STEPS = [
+  {
+    icon: "link",
+    title: "Paste a link",
+    text: "Any public page, or the start of a site you want crawled.",
+  },
+  {
+    icon: "files",
+    title: "Get clean Markdown",
+    text: "Menus, ads and scripts are stripped. The content stays.",
+  },
+  {
+    icon: "database",
+    title: "Keep it in your library",
+    text: "Read, copy or download every result whenever you need it.",
+  },
+  {
+    icon: "sparkles",
+    title: "Ask questions",
+    text: "Get answers that cite the pages they came from.",
+    needsSearch: true,
+  },
+] as const;
 
 const SAMPLE_URLS = [
   { label: "Anthropic Docs", url: "https://docs.anthropic.com/en/docs/welcome" },
@@ -86,81 +122,90 @@ export function Dashboard() {
     }
   }
 
-  const modeCard = (chosen: boolean) =>
-    `flex cursor-pointer items-center gap-3 rounded-9 border px-3.5 py-4.25 max-md:p-3.75 ${
-      chosen ? "border-moss-400 bg-sage-100" : "border-sage-250 bg-white"
-    }`;
+  const steps = STEPS.filter((step) => !("needsSearch" in step) || searchEnabled);
+
   return (
     <>
-      <div className={pageHeading}>
-        <div>
-          <span className={eyebrow}>WORKSPACE DASHBOARD</span>
-          <h1 className={pageTitle}>Web Intelligence & Extraction</h1>
-          <p className="text-13">
-            Turn pages into clean Markdown, saved to your library
-            {searchEnabled && " and ready to ask questions about"}.
-          </p>
-        </div>
-        <span className="grid size-12.25 place-items-center rounded-14 bg-sage-200 text-moss-500 max-md:hidden">
-          <Icon name="sparkles" size={24} />
+      <section className="relative mb-6 overflow-hidden rounded-20 border border-sage-250 bg-white bg-[radial-gradient(ellipse_at_100%_0%,var(--color-sage-150),transparent_55%)] p-10 shadow-card max-md:p-6">
+        <span className={eyebrow}>
+          <span className={dot} /> WEB PAGES IN, CLEAN MARKDOWN OUT
         </span>
-      </div>
+        <h1 className="mt-4 max-w-[680px] text-40 leading-[1.1] tracking-[-0.045em] text-sage-950 max-md:text-29">
+          Turn any web page into{" "}
+          <span className="text-sage-700">clean, AI-ready Markdown.</span>
+        </h1>
+        <p className="mt-4 max-w-[580px] text-15 leading-[1.7]">
+          Paste a link to save one page or crawl a whole site. We strip the
+          clutter and keep the content in your library
+          {searchEnabled ? ", ready to read, download or ask questions about." : ", ready to read or download."}
+        </p>
 
-      <div
-        className="mb-6 flex flex-wrap items-center gap-2.5 rounded-10 border border-slate-200 bg-white px-4 py-2.5 shadow-sm"
-        title="How your scrapes are processed"
-      >
-        <span className={pipelinePill}>
-          <Icon name="globe" size={14} /> Fetch the page
-        </span>
-        <span className={pipelineArrow}>→</span>
-        <span className={pipelinePill}>
-          <Icon name="files" size={14} /> Clean Markdown
-        </span>
-        <span className={pipelineArrow}>→</span>
-        <span className={pipelinePill}>
-          <Icon name="database" size={14} /> Saved to your library
-        </span>
-        {searchEnabled && (
-          <>
-            <span className={pipelineArrow}>→</span>
-            <span className={pipelinePill}>
-              <Icon name="sparkles" size={14} /> Ask questions
-            </span>
-          </>
-        )}
-      </div>
+        <form onSubmit={submit} className="mt-8">
+          <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <legend className="sr-only">What should we collect?</legend>
+            <div className="inline-flex rounded-12 border border-sage-250 bg-sage-100 p-1">
+              {(Object.keys(MODES) as (keyof typeof MODES)[]).map((key) => (
+                <label
+                  key={key}
+                  className="flex cursor-pointer items-center gap-2 rounded-9 px-4 py-2 text-13 font-semibold text-sage-600 transition-colors has-checked:bg-white has-checked:text-slate-900 has-checked:shadow-sm has-focus-visible:outline-3 has-focus-visible:outline-moss-300"
+                >
+                  <input
+                    type="radio"
+                    name="mode"
+                    value={key}
+                    className="sr-only"
+                    checked={mode === key}
+                    onChange={() => setMode(key)}
+                    disabled={busy}
+                  />
+                  <Icon name={MODES[key].icon} size={16} />
+                  {MODES[key].label}
+                </label>
+              ))}
+            </div>
+            <span className="text-13 text-slate-500">{MODES[mode].hint}</span>
+          </fieldset>
 
-      <section className={panel}>
-        <div className={panelHeading}>
-          <div className={panelTitleGroup}>
-            <h2 className={panelTitle}>New Ingestion Job</h2>
-            <span className={subtle}>
-              {searchEnabled
-                ? "Extract Markdown and index it for questions"
-                : "Extract a page or website as clean Markdown"}
-            </span>
+          <label htmlFor="url" className="sr-only">
+            Website or page URL
+          </label>
+          <div className="mt-4 flex gap-3 max-md:flex-col">
+            <div className="relative flex flex-1 items-center">
+              <Icon
+                name="link"
+                size={20}
+                className="pointer-events-none absolute left-4.5 text-sage-450"
+              />
+              <input
+                id="url"
+                type="url"
+                className="h-14 rounded-12 pl-13 text-15 shadow-sm"
+                placeholder="https://example.com/docs"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                required
+                disabled={busy}
+              />
+            </div>
+            <button
+              className={`${button("dark", "none")} h-14 shrink-0 gap-2 rounded-12 px-6 text-15 max-md:w-full`}
+              disabled={busy || !url.trim()}
+            >
+              {busy ? (
+                <>
+                  <span className={spinner} /> Starting…
+                </>
+              ) : (
+                <>
+                  {mode === "crawl" ? "Crawl website" : "Scrape page"}{" "}
+                  <Icon name="arrow" size={18} />
+                </>
+              )}
+            </button>
           </div>
-        </div>
 
-        <form onSubmit={submit} className="px-6.25 py-6 max-md:px-5 max-md:py-5.5">
-          <label htmlFor="url">Target Website or Page URL</label>
-          <div className="relative mt-2.25 flex items-center">
-            <Icon name="link" size={18} className="absolute left-3.75 text-sage-450" />
-            <input
-              id="url"
-              type="url"
-              className="pl-11.25"
-              placeholder="https://example.com/docs"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              required
-              disabled={busy}
-            />
-          </div>
-
-          <div className={`${suggestions} mt-2.5 mb-4.5`}>
-            <span className={suggestionsLabel}>Try sample:</span>
+          <div className={`${suggestions} mt-3.5`}>
+            <span className={suggestionsLabel}>Try one:</span>
             {SAMPLE_URLS.map((sample, idx) => (
               <button
                 key={idx}
@@ -174,66 +219,41 @@ export function Dashboard() {
             ))}
           </div>
 
-          <fieldset className="mt-6 mb-5.75 grid grid-cols-2 gap-3.75 max-md:grid-cols-1 max-md:gap-2.5">
-            <legend className="mb-2.5 text-12 font-semibold">Extraction Scope</legend>
-            <label className={modeCard(mode === "scrape")}>
-              <input
-                type="radio"
-                name="mode"
-                value="scrape"
-                checked={mode === "scrape"}
-                onChange={() => setMode("scrape")}
-                disabled={busy}
-              />
-              <span className="flex-1">
-                <strong className="block text-12">Single page</strong>
-                <small className={modeHint}>Ingest exact target URL (fastest)</small>
-              </span>
-              <Icon name="files" size={20} className="text-moss-400" />
-            </label>
-            <label className={modeCard(mode === "crawl")}>
-              <input
-                type="radio"
-                name="mode"
-                value="crawl"
-                checked={mode === "crawl"}
-                onChange={() => setMode("crawl")}
-                disabled={busy}
-              />
-              <span className="flex-1">
-                <strong className="block text-12">Website crawl</strong>
-                <small className={modeHint}>Traverse up to 25 linked sub-pages</small>
-              </span>
-              <Icon name="globe" size={20} className="text-moss-400" />
-            </label>
-          </fieldset>
-
           {error && (
             <p className={notice("error")} role="alert">
               <Icon name="retry" size={16} /> {error}
             </p>
           )}
-
-          <div className="flex items-center justify-between pt-2 max-md:gap-3">
-            <span className="flex items-center gap-1.5 text-11 text-sage-500 max-md:text-9">
-              <Icon name="check" size={16} /> Saved to your library
-            </span>
-            <button
-              className={`${button("dark", "none")} gap-2 rounded-9 px-4.5 py-2.75 text-[13.5px] max-md:px-4 max-md:text-12`}
-              disabled={busy || !url.trim()}
-            >
-              {busy ? (
-                <>
-                  <span className={spinner} /> Ingesting…
-                </>
-              ) : (
-                <>
-                  Start extraction <Icon name="arrow" size={16} />
-                </>
-              )}
-            </button>
-          </div>
         </form>
+      </section>
+
+      <section aria-labelledby="how-it-works" className="mb-8">
+        <h2 id="how-it-works" className="sr-only">
+          How it works
+        </h2>
+        <ol
+          className={`grid gap-3 max-md:grid-cols-2 max-md:gap-2.5 ${
+            steps.length === 4 ? "grid-cols-4 max-lg:grid-cols-2" : "grid-cols-3"
+          }`}
+        >
+          {steps.map((step, index) => (
+            <li
+              key={step.title}
+              className="rounded-14 border border-sage-250 bg-white/60 p-4.5 max-md:p-3.5"
+            >
+              <div className="flex items-center justify-between">
+                <span className="grid size-9 place-items-center rounded-9 bg-sage-150 text-sage-700">
+                  <Icon name={step.icon} size={18} />
+                </span>
+                <span className="font-display text-12 font-bold text-sage-400">
+                  0{index + 1}
+                </span>
+              </div>
+              <h3 className="mt-3.5 text-15 tracking-[-0.02em] max-md:mt-2.5 max-md:text-14">{step.title}</h3>
+              <p className="mt-1.5 text-13 leading-[1.55] max-md:text-12">{step.text}</p>
+            </li>
+          ))}
+        </ol>
       </section>
 
       {searchEnabled ? <Search /> : <SearchSetup />}
@@ -241,8 +261,8 @@ export function Dashboard() {
       <section className={panel}>
         <div className={panelHeading}>
           <div className={panelTitleGroup}>
-            <h2 className={panelTitle}>Recent Scrapes</h2>
-            <span className={subtle}>Latest extraction jobs and indexing statuses</span>
+            <h2 className={panelTitle}>Recent scrapes</h2>
+            <span className={subtle}>Your latest pages and crawls</span>
           </div>
           <Link className={textLink} href="/scrapes">
             View all <Icon name="arrow" size={16} />
@@ -254,11 +274,6 @@ export function Dashboard() {
   );
 }
 
-const pipelinePill =
-  "inline-flex items-center gap-1.5 text-12 font-semibold text-slate-700";
-const pipelineArrow = "text-12 text-slate-400";
-const modeHint = "mt-0.75 block text-10 font-normal text-sage-500";
-
 function SearchSetup() {
   return (
     <section className={`${panel} flex items-start gap-4 px-6 py-5.5`} id="search">
@@ -268,8 +283,7 @@ function SearchSetup() {
       <div>
         <h2 className="mb-1.5 text-16">Ask questions about your scrapes</h2>
         <p className="max-w-[640px] text-13 leading-[1.6] text-slate-500">
-          AI search isn’t set up yet. Add your AI search credentials to
-          the{" "}
+          AI search isn’t set up yet. Add your AI search credentials to the{" "}
           <code className="rounded-4 bg-slate-100 px-1.25 py-px text-12">
             ai-search-credentials
           </code>{" "}
