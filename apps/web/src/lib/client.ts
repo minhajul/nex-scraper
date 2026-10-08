@@ -47,3 +47,11 @@ export const date = (value: string) =>
   });
 export const active = (job: Job) =>
   job.status === "queued" || job.status === "running";
+
+export type Capabilities = {
+  search: { enabled: boolean; model: string | null };
+};
+
+export const NO_CAPABILITIES: Capabilities = {
+  search: { enabled: false, model: null },
+};

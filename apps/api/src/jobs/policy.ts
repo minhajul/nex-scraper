@@ -13,6 +13,8 @@ export const WORKER_SHUTDOWN_TIMEOUT_MS = 150_000;
 export const SCRAPE_QUEUE_OPTIONS = { retryLimit: 0, expireInSeconds: 180 };
 export const STALE_JOB_SECONDS = 210;
 export const REAP_INTERVAL_MS = 60_000;
+export const HEARTBEAT_FILE = '/tmp/worker-heartbeat';
+export const HEARTBEAT_INTERVAL_MS = 15_000;
 
 export async function ensureScrapeQueue(boss: PgBoss): Promise<void> {
   await boss.createQueue(SCRAPE_QUEUE, SCRAPE_QUEUE_OPTIONS);

@@ -8,7 +8,6 @@ metadata:
 data:
   NODE_ENV: "production"
   FIRECRAWL_API_URL: "http://firecrawl-api.nex-scraper.svc.cluster.local:3002"
-  FIRECRAWL_API_KEY: "fc-nex-local"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -32,6 +31,13 @@ spec:
         app.kubernetes.io/part-of: nex-scraper
     spec:
       terminationGracePeriodSeconds: 180
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: worker
           image: ghcr.io/your-org/nex-scraper-api:0.1.0
@@ -40,6 +46,8 @@ spec:
           envFrom:
             - configMapRef:
                 name: worker-config
+            - secretRef:
+                name: firecrawl-auth
             - secretRef:
                 name: r2-credentials
           env:
@@ -60,6 +68,17 @@ spec:
                   key: POSTGRES_DB
             - name: DATABASE_URL
               value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.nex-scraper.svc.cluster.local:5432/$(POSTGRES_DB)"
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "find /tmp/worker-heartbeat -mmin -1 | grep -q ."]
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "find /tmp/worker-heartbeat -mmin -1 | grep -q ."]
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
           resources:
             requests:
               cpu: 100m
@@ -67,3 +86,14 @@ spec:
             limits:
               cpu: 500m
               memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
