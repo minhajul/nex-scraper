@@ -68,6 +68,17 @@ spec:
                   key: POSTGRES_DB
             - name: DATABASE_URL
               value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.nex-scraper.svc.cluster.local:5432/$(POSTGRES_DB)"
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "find /tmp/worker-heartbeat -mmin -1 | grep -q ."]
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "find /tmp/worker-heartbeat -mmin -1 | grep -q ."]
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
           resources:
             requests:
               cpu: 100m
