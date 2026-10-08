@@ -270,7 +270,7 @@ Submit a job with `make scrape URL=https://example.com API_KEY=<your-key>`, then
 |---|---|---|
 | `DATABASE_URL` | Same Postgres DSN as the API | from the `postgres-credentials` Secret |
 | `FIRECRAWL_API_URL` | Firecrawl base URL | `http://firecrawl-api.nex-scraper.svc.cluster.local:3002` |
-| `FIRECRAWL_API_KEY` | Bearer key (any value when self-hosted) | `fc-nex-local` |
+| `FIRECRAWL_API_KEY` | Bearer key shared with Firecrawl's `TEST_API_KEY` | random, from the `firecrawl-auth` Secret |
 | `S3_ENDPOINT` | S3-compatible endpoint | `http://local-s3:8333` by default |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | R2 credentials | from the `r2-credentials` Secret |
 | `S3_BUCKET_NAME` | Bucket for raw markdown | `nex-scraper-raw` |

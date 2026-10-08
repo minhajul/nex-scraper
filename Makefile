@@ -105,7 +105,8 @@ deploy:
 	./deploy.sh
 
 upgrade-firecrawl:
-	helm upgrade --install firecrawl .firecrawl-chart/examples/kubernetes/firecrawl-helm -n $(NAMESPACE) -f k8s/firecrawl-values.yaml --wait --timeout 20m
+	@kubectl -n $(NAMESPACE) get secret firecrawl-auth -o go-template='secret:{{"\n"}}  TEST_API_KEY: "{{index .data "FIRECRAWL_API_KEY" | base64decode}}"{{"\n"}}' | \
+	  helm upgrade --install firecrawl .firecrawl-chart/examples/kubernetes/firecrawl-helm -n $(NAMESPACE) -f k8s/firecrawl-values.yaml -f - --wait --timeout 20m
 
 status:
 	kubectl config current-context
