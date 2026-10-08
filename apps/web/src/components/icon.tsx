@@ -56,12 +56,42 @@ export function Icon({
   );
 }
 
-export function Brand() {
+const brandSizes = {
+  nav: {
+    text: "text-22 max-md:text-20",
+    mark: "size-7.75 text-25",
+  },
+  sidebar: {
+    text: "text-21 max-md:text-18",
+    mark: "size-7.75 text-25 max-md:size-6.5 max-md:text-21",
+  },
+  footer: {
+    text: "text-16",
+    mark: "size-6.25 text-20",
+  },
+};
+
+export function Brand({
+  size = "nav",
+  className = "",
+}: {
+  size?: keyof typeof brandSizes;
+  className?: string;
+}) {
   return (
-    <span className="brand">
-      <span className="brand-mark">n</span>nex
-      <span className="brand-light">scraper</span>
-      <span className="beta">AI</span>
+    <span
+      className={`inline-flex items-center font-display leading-none font-[750] tracking-[-1px] whitespace-nowrap ${brandSizes[size].text} ${className}`}
+    >
+      <span
+        className={`mr-2.25 inline-flex items-center justify-center rounded-9 bg-slate-900 pr-0.75 italic tracking-[-3px] text-mint-100 ${brandSizes[size].mark}`}
+      >
+        n
+      </span>
+      nex
+      <span className="font-medium">scraper</span>
+      <span className="ml-1.75 rounded-4 border border-sage-300 px-1 py-0.75 font-sans text-8 font-medium tracking-normal text-sage-600">
+        AI
+      </span>
     </span>
   );
 }

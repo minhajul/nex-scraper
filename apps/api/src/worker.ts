@@ -5,7 +5,8 @@ import { FirecrawlClient } from './firecrawl/firecrawl.client';
 import { R2Storage } from './storage/r2.storage';
 import { ScrapeProcessor } from './processor';
 import { logger } from './logger';
-import { REAP_INTERVAL_MS, SCRAPE_QUEUE } from './jobs/policy';
+import { writeFile } from 'node:fs/promises';
+import { HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS, REAP_INTERVAL_MS, SCRAPE_QUEUE } from './jobs/policy';
 
 async function main(): Promise<void> {
   const env = loadWorkerEnv(process.env);
@@ -47,12 +48,23 @@ async function main(): Promise<void> {
         );
     }, REAP_INTERVAL_MS);
 
+    const beat = (): Promise<void> =>
+      runtime.pool
+        .query('SELECT 1')
+        .then(() => writeFile(HEARTBEAT_FILE, String(Date.now())))
+        .catch((error: unknown) =>
+          logger.warn(`Heartbeat skipped: ${error instanceof Error ? error.message : String(error)}`),
+        );
+    await beat();
+    const heartbeatTimer = setInterval(() => void beat(), HEARTBEAT_INTERVAL_MS);
+
     let shuttingDown = false;
     const shutdown = async (signal: string): Promise<void> => {
       if (shuttingDown) return;
       shuttingDown = true;
       logger.info(`${signal} received — draining`);
       clearInterval(reapTimer);
+      clearInterval(heartbeatTimer);
       try {
         await runtime.close();
       } catch (error) {

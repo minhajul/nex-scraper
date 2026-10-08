@@ -4,6 +4,19 @@ import { useEffect, useState } from "react";
 import { api, Job, active } from "@/lib/client";
 import { JobList } from "./job-list";
 import { Icon } from "./icon";
+import {
+  button,
+  eyebrow,
+  notice,
+  pageHeading,
+  pageTitle,
+  panel,
+  panelHeading,
+  panelTitle,
+  panelTitleGroup,
+  subtle,
+  textLink,
+} from "./ui";
 
 const PAGE_SIZE = 25;
 export function History() {
@@ -44,24 +57,29 @@ export function History() {
   }, [page, version]);
   return (
     <>
-      <div className="page-heading">
+      <div className={pageHeading}>
         <div>
-          <span className="eyebrow">YOUR COLLECTION</span>
-          <h1>All scrapes</h1>
-          <p>Every URL, every result. All in one place.</p>
+          <span className={eyebrow}>YOUR COLLECTION</span>
+          <h1 className={pageTitle}>All scrapes</h1>
+          <p className="text-13">Every URL, every result. All in one place.</p>
         </div>
-        <Link className="button dark" href="/dashboard">
+        <Link
+          className={`${button("dark", "none")} gap-2 rounded-9 px-4.5 py-2.75 text-[13.5px] max-md:px-3.5 max-md:py-2.5 max-md:text-11`}
+          href="/dashboard"
+        >
           New scrape <Icon name="arrow" size={18} />
         </Link>
       </div>
-      <section className="panel">
-        <div className="panel-heading">
-          <div className="panel-title-group">
-            <h2>Scrape History</h2>
-            <span className="subtle">Chronological log of raw pages and website crawls</span>
+      <section className={panel}>
+        <div className={panelHeading}>
+          <div className={panelTitleGroup}>
+            <h2 className={panelTitle}>Scrape History</h2>
+            <span className={subtle}>
+              Chronological log of raw pages and website crawls
+            </span>
           </div>
           <button
-            className="text-link"
+            className={textLink}
             onClick={() => setVersion((v) => v + 1)}
             disabled={loading}
           >
@@ -69,24 +87,24 @@ export function History() {
           </button>
         </div>
         {error ? (
-          <div className="notice error" role="alert">
+          <div className={`${notice("error")} mx-6.25`} role="alert">
             <Icon name="retry" size={16} /> {error}
           </div>
         ) : (
           <JobList jobs={jobs} loading={loading} />
         )}
-        <div className="pagination">
+        <div className="flex items-center justify-between border-t border-sage-150 px-6.25 py-4.25 text-11 text-sage-450 max-md:px-5">
           <span>Page {page + 1}</span>
-          <div>
+          <div className="flex gap-2">
             <button
-              className="button secondary small"
+              className={button("secondary", "sm")}
               disabled={page === 0 || loading}
               onClick={() => setPage((p) => p - 1)}
             >
               Previous
             </button>
             <button
-              className="button secondary small"
+              className={button("secondary", "sm")}
               disabled={!more || loading}
               onClick={() => setPage((p) => p + 1)}
             >
