@@ -1,8 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { api, modelLabel } from "@/lib/client";
-import { useCapabilities } from "./capabilities";
+import { api } from "@/lib/client";
 import {
   button,
   notice,
@@ -56,7 +55,6 @@ const SUGGESTIONS = [
 ];
 
 export function Search() {
-  const model = modelLabel(useCapabilities());
   const [tab, setTab] = useState<TabMode>("ask");
   const [query, setQuery] = useState("");
   const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
@@ -121,7 +119,6 @@ export function Search() {
           <h2 className={panelTitle}>Intelligence & Search</h2>
           <span className={subtle}>
             Answers with sources from your scrapes
-            {model && ` · ${model}`}
           </span>
         </div>
 
@@ -306,7 +303,7 @@ export function Search() {
               <span className="text-12 text-slate-500">
                 {searchResponse.results.length
                   ? `Found ${searchResponse.results.length} relevant passages`
-                  : "No matching indexed passages found. Wait for Cloudflare AI Search to sync, or try a different query."}
+                  : "No matching passages yet. New scrapes can take a few minutes to be indexed, or try a different query."}
               </span>
             </div>
 

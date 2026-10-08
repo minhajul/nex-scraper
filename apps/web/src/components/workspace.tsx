@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { api, Capabilities, modelLabel } from "@/lib/client";
+import { api, Capabilities } from "@/lib/client";
 import { CapabilitiesProvider } from "./capabilities";
 import { notice, statusDot } from "./ui";
 import { Brand, Icon } from "./icon";
@@ -71,8 +71,8 @@ export function Workspace({
                 Ask your scrapes
               </strong>
               <p className="mt-1.25 text-11 leading-[1.8] text-sage-500">
-                Finished scrapes are indexed by Cloudflare AI Search, so you
-                can ask questions and get answers with sources.
+                Finished scrapes are indexed automatically, so you can ask
+                questions and get answers with sources.
               </p>
             </>
           ) : (
@@ -81,7 +81,7 @@ export function Workspace({
                 AI search is off
               </strong>
               <p className="mt-1.25 text-11 leading-[1.8] text-sage-500">
-                Connect Cloudflare AI Search to ask questions about your
+                Connect an AI search provider to ask questions about your
                 scrapes.
               </p>
             </>
@@ -135,12 +135,12 @@ export function Workspace({
             className="flex items-center gap-1.75 text-10 max-md:hidden"
             title={
               searchEnabled
-                ? `AI answers by ${modelLabel(capabilities)}`
-                : "AI search is not configured"
+                ? "Storage connected and AI search is on"
+                : "Storage connected; AI search is not configured"
             }
           >
             <span className={`${statusDot} text-emerald-600`} />
-            Cloudflare R2
+            Storage connected
             {searchEnabled && " · AI search on"}
           </span>
         </header>

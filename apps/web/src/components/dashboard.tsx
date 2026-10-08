@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, Job, active, modelLabel } from "@/lib/client";
+import { api, Job, active } from "@/lib/client";
 import { useCapabilities } from "./capabilities";
 import {
   button,
@@ -97,7 +97,7 @@ export function Dashboard() {
           <span className={eyebrow}>WORKSPACE DASHBOARD</span>
           <h1 className={pageTitle}>Web Intelligence & Extraction</h1>
           <p className="text-13">
-            Turn pages into clean Markdown, saved to Cloudflare R2
+            Turn pages into clean Markdown, saved to your library
             {searchEnabled && " and ready to ask questions about"}.
           </p>
         </div>
@@ -111,21 +111,21 @@ export function Dashboard() {
         title="How your scrapes are processed"
       >
         <span className={pipelinePill}>
-          <Icon name="globe" size={14} /> Firecrawl
+          <Icon name="globe" size={14} /> Fetch the page
         </span>
         <span className={pipelineArrow}>→</span>
         <span className={pipelinePill}>
-          <Icon name="database" size={14} /> Cloudflare R2
+          <Icon name="files" size={14} /> Clean Markdown
+        </span>
+        <span className={pipelineArrow}>→</span>
+        <span className={pipelinePill}>
+          <Icon name="database" size={14} /> Saved to your library
         </span>
         {searchEnabled && (
           <>
             <span className={pipelineArrow}>→</span>
             <span className={pipelinePill}>
-              <Icon name="search" size={14} /> Cloudflare AI Search
-            </span>
-            <span className={pipelineArrow}>→</span>
-            <span className={pipelinePill}>
-              <Icon name="cpu" size={14} /> {modelLabel(capabilities)}
+              <Icon name="sparkles" size={14} /> Ask questions
             </span>
           </>
         )}
@@ -216,7 +216,7 @@ export function Dashboard() {
 
           <div className="flex items-center justify-between pt-2 max-md:gap-3">
             <span className="flex items-center gap-1.5 text-11 text-sage-500 max-md:text-9">
-              <Icon name="check" size={16} /> Saved to Cloudflare R2
+              <Icon name="check" size={16} /> Saved to your library
             </span>
             <button
               className={`${button("dark", "none")} gap-2 rounded-9 px-4.5 py-2.75 text-[13.5px] max-md:px-4 max-md:text-12`}
@@ -268,7 +268,7 @@ function SearchSetup() {
       <div>
         <h2 className="mb-1.5 text-16">Ask questions about your scrapes</h2>
         <p className="max-w-[640px] text-13 leading-[1.6] text-slate-500">
-          AI search isn’t set up yet. Add your Cloudflare AI Search details to
+          AI search isn’t set up yet. Add your AI search credentials to
           the{" "}
           <code className="rounded-4 bg-slate-100 px-1.25 py-px text-12">
             ai-search-credentials
