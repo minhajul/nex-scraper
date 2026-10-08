@@ -40,6 +40,10 @@ esac
 
 kubectl --context "$CONTEXT" get namespace "$NAMESPACE" >/dev/null 2>&1 || \
   kubectl --context "$CONTEXT" create namespace "$NAMESPACE"
+kubectl --context "$CONTEXT" label namespace "$NAMESPACE" --overwrite \
+  pod-security.kubernetes.io/enforce=baseline \
+  pod-security.kubernetes.io/warn=restricted \
+  pod-security.kubernetes.io/audit=restricted >/dev/null
 
 log "Preparing credentials (existing secrets are reused)"
 if [ -f "k8s/secrets.local.yaml" ]; then
@@ -64,6 +68,9 @@ if ! kube get secret r2-credentials >/dev/null 2>&1; then
   printf 'S3_ENDPOINT=http://local-s3:8333\nS3_BUCKET_NAME=nex-scraper-raw\nS3_ACCESS_KEY_ID=%s\nS3_SECRET_ACCESS_KEY=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > "$TEMP_DIR/s3.env"
   kube create secret generic r2-credentials --from-env-file="$TEMP_DIR/s3.env"
 fi
+
+log "Applying network policies"
+kube apply -f k8s/network-policies.yaml
 
 log "Starting database and persistent local S3 storage"
 without_secret k8s/postgres.yaml | kube apply -f -

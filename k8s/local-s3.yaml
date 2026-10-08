@@ -26,6 +26,14 @@ spec:
       labels:
         app: local-s3
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: storage
           image: chrislusf/seaweedfs:4.48
@@ -58,9 +66,16 @@ spec:
               port: s3
             failureThreshold: 60
             periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: tmp
+              mountPath: /tmp
           resources:
             requests:
               cpu: 100m
@@ -71,6 +86,8 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: local-s3-data
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
