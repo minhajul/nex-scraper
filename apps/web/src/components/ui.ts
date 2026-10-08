@@ -56,3 +56,17 @@ export const dot = "inline-block size-1.5 shrink-0 rounded-full bg-moss-600";
 
 export const statusDot =
   "size-1.5 rounded-full bg-current shadow-[0_0_0_1.5px_currentColor]";
+
+const badgeVariants = {
+  completed: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  running: "border-blue-200 bg-blue-50 text-blue-700",
+  queued: "border-amber-200 bg-amber-50 text-amber-700",
+  failed: "border-red-200 bg-red-50 text-red-700",
+};
+
+export function badge(status: keyof typeof badgeVariants) {
+  return `inline-flex items-center gap-1.5 rounded-20 border px-2.25 py-0.75 text-11 font-semibold tracking-[0.02em] whitespace-nowrap ${badgeVariants[status]}`;
+}
+
+export const featureIcon =
+  "grid size-10.25 place-items-center rounded-9 bg-sage-150 text-sage-700";
