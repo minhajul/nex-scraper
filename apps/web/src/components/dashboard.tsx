@@ -243,7 +243,7 @@ export function Dashboard() {
         </h2>
         <ol
           className={`grid gap-4 max-md:grid-cols-2 max-md:gap-3 ${
-            steps.length === 4 ? "grid-cols-4 max-lg:grid-cols-2" : "grid-cols-3"
+            steps.length === 4 ? "grid-cols-4 max-xl:grid-cols-2" : "grid-cols-3"
           }`}
         >
           {steps.map((step, index) => (
