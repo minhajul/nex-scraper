@@ -166,7 +166,7 @@ export default function Home() {
         </section>
       </main>
       <footer className="mx-auto flex max-w-[1200px] items-center justify-between border-t border-sage-250 px-8 py-7.5 text-11 text-sage-500 max-md:flex-wrap max-md:gap-5 max-md:p-6">
-        <Brand size="footer" className="max-md:hidden" />
+        <Brand size="sm" className="max-md:hidden" />
         <span className="max-md:hidden">Built for a simpler scraping workflow.</span>
         <Link href="/login">Open your workspace ↗</Link>
       </footer>
