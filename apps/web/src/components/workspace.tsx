@@ -41,7 +41,7 @@ export function Workspace({
     <div className="flex min-h-screen max-md:block">
       <aside className="fixed inset-y-0 left-0 z-5 flex w-61 shrink-0 flex-col border-r border-slate-200 bg-white px-5.25 pt-7.75 pb-5 max-lg:w-53.75 max-md:static max-md:w-auto max-md:flex-row max-md:flex-wrap max-md:items-center max-md:gap-5 max-md:border-r-0 max-md:border-b max-md:px-5 max-md:py-4">
         <Link href="/">
-          <Brand size="sidebar" />
+          <Brand size="sm" />
         </Link>
         <span className="mx-3 mt-11.75 mb-3 text-10 tracking-[0.13em] text-sage-450 max-md:hidden">
           WORKSPACE
