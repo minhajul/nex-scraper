@@ -1,22 +1,10 @@
 "use client";
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, Job, active } from "@/lib/client";
 import { JobList } from "./job-list";
 import { Icon } from "./icon";
-import {
-  button,
-  eyebrow,
-  notice,
-  pageHeading,
-  pageTitle,
-  panel,
-  panelHeading,
-  panelTitle,
-  panelTitleGroup,
-  subtle,
-  textLink,
-} from "./ui";
+import { Alert } from "./feedback";
+import { btn, card, pageDescription, pageTitle } from "./ui";
 
 const PAGE_SIZE = 25;
 export function History() {
@@ -57,54 +45,46 @@ export function History() {
   }, [page, version]);
   return (
     <>
-      <div className={pageHeading}>
+      <div className="mb-8 flex items-end justify-between gap-4">
         <div>
-          <span className={eyebrow}>YOUR COLLECTION</span>
           <h1 className={pageTitle}>All scrapes</h1>
-          <p className="text-13">Every URL, every result. All in one place.</p>
+          <p className={pageDescription}>
+            Every URL, every result. All in one place.
+          </p>
         </div>
-        <Link
-          className={`${button("dark", "none")} gap-2 rounded-9 px-4.5 py-2.75 text-[13.5px] max-md:px-3.5 max-md:py-2.5 max-md:text-11`}
-          href="/dashboard"
+        <button
+          className={btn("secondary", "sm")}
+          onClick={() => setVersion((v) => v + 1)}
+          disabled={loading}
         >
-          New scrape <Icon name="arrow" size={18} />
-        </Link>
+          <Icon
+            name="refresh"
+            size={15}
+            className={loading ? "animate-spin motion-reduce:animate-none" : ""}
+          />
+          Refresh
+        </button>
       </div>
-      <section className={panel}>
-        <div className={panelHeading}>
-          <div className={panelTitleGroup}>
-            <h2 className={panelTitle}>Scrape History</h2>
-            <span className={subtle}>
-              Chronological log of raw pages and website crawls
-            </span>
-          </div>
-          <button
-            className={textLink}
-            onClick={() => setVersion((v) => v + 1)}
-            disabled={loading}
-          >
-            <Icon name="refresh" size={15} /> Refresh
-          </button>
-        </div>
+      <section className={`${card} overflow-hidden`}>
         {error ? (
-          <div className={`${notice("error")} mx-6.25`} role="alert">
-            <Icon name="retry" size={16} /> {error}
+          <div className="p-6">
+            <Alert>{error}</Alert>
           </div>
         ) : (
           <JobList jobs={jobs} loading={loading} />
         )}
-        <div className="flex items-center justify-between border-t border-sage-150 px-6.25 py-4.25 text-11 text-sage-450 max-md:px-5">
+        <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3.5 text-[13px] text-slate-500 max-md:px-4">
           <span>Page {page + 1}</span>
           <div className="flex gap-2">
             <button
-              className={button("secondary", "sm")}
+              className={btn("secondary", "sm")}
               disabled={page === 0 || loading}
               onClick={() => setPage((p) => p - 1)}
             >
-              Previous
+              <Icon name="back" size={14} /> Previous
             </button>
             <button
-              className={button("secondary", "sm")}
+              className={btn("secondary", "sm")}
               disabled={!more || loading}
               onClick={() => setPage((p) => p + 1)}
             >

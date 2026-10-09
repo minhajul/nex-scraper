@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { Job, date } from "@/lib/client";
 import { Icon } from "./icon";
-import { badge, empty, emptyText, spinner, statusDot, textLink } from "./ui";
+import { EmptyState, Loading } from "./feedback";
+import { link, statusDot, statusPill } from "./ui";
 
 function safeHostname(rawUrl: string) {
   try {
@@ -14,108 +15,91 @@ function safeHostname(rawUrl: string) {
 
 export function Status({
   status,
+  label,
   className = "",
 }: {
   status: Job["status"];
+  label?: string;
   className?: string;
 }) {
   return (
-    <span className={`${badge(status)} ${className}`}>
-      <span
-        className={`${statusDot} ${status === "running" ? "animate-pulse-dot" : ""}`}
-      />
-      {status.charAt(0).toUpperCase() + status.slice(1)}
+    <span className={`${statusPill(status)} ${className}`}>
+      <span className={statusDot(status)} />
+      {label ?? status.charAt(0).toUpperCase() + status.slice(1)}
     </span>
   );
 }
 
-const cell = "px-5 max-lg:px-3.5";
-const firstCell = "pl-6.25 pr-5 max-lg:pr-3.5 max-md:pl-5";
 const headCell =
-  "bg-sage-50 py-3 text-11 font-medium tracking-[0.04em] text-sage-500";
-const bodyCell = "border-t border-sage-150 py-4 text-12";
+  "px-4 py-3 text-xs font-medium text-slate-500 first:pl-6 last:pr-6 max-md:first:pl-4 max-md:last:pr-4";
+const bodyCell =
+  "px-4 py-3.5 text-[13px] first:pl-6 last:pr-6 max-md:first:pl-4 max-md:last:pr-4";
 const hideOnMobile = "max-md:hidden";
 
 export function JobList({ jobs, loading }: { jobs: Job[]; loading: boolean }) {
-  if (loading && jobs.length === 0)
-    return (
-      <div className={empty} role="status">
-        <span className={spinner} />
-        <p className="mt-3 mb-4 text-12">Loading your scrapes…</p>
-      </div>
-    );
+  if (loading && jobs.length === 0) return <Loading label="Loading your scrapes…" />;
   if (!jobs.length)
     return (
-      <div className={empty}>
-        <span className="mx-auto grid size-14.5 place-items-center rounded-15 bg-sage-100 text-moss-400">
-          <Icon name="files" size={28} />
-        </span>
-        <h3 className="mt-3 mb-1.5 text-16 text-sage-800">
-          Your collection starts here
-        </h3>
-        <p className={emptyText}>
-          Submit a URL and your scrapes will appear here.
-        </p>
-        <Link className={textLink} href="/dashboard">
+      <EmptyState title="Your collection starts here">
+        <p className="mb-4">Submit a URL and your scrapes will appear here.</p>
+        <Link className={link} href="/dashboard">
           Create a scrape <Icon name="arrow" size={16} />
         </Link>
-      </div>
+      </EmptyState>
     );
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-left whitespace-nowrap">
-        <thead>
+        <thead className="bg-slate-50/70">
           <tr>
-            <th className={`${headCell} ${firstCell}`}>Source</th>
-            <th className={`${headCell} ${cell}`}>Status</th>
-            <th className={`${headCell} ${cell} ${hideOnMobile}`}>Type</th>
-            <th className={`${headCell} ${cell} ${hideOnMobile}`}>Created</th>
-            <th className={`${headCell} ${cell}`}>
+            <th className={headCell}>Source</th>
+            <th className={headCell}>Status</th>
+            <th className={`${headCell} ${hideOnMobile}`}>Type</th>
+            <th className={`${headCell} ${hideOnMobile}`}>Created</th>
+            <th className={headCell}>
               <span className="sr-only">Details</span>
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-slate-100">
           {jobs.map((job) => (
-            <tr key={job.id} className="hover:bg-sage-50">
-              <td className={`${bodyCell} ${firstCell} max-md:pr-2.5`}>
+            <tr
+              key={job.id}
+              className="group relative transition-colors hover:bg-brand-50/40"
+            >
+              <td className={bodyCell}>
                 <Link
-                  className="flex items-center gap-3"
+                  className="flex items-center gap-3 after:absolute after:inset-0 focus-visible:outline-none"
                   href={`/scrapes/${job.id}`}
                 >
-                  <span className="grid size-8.5 shrink-0 place-items-center rounded-8 bg-sage-100 text-moss-400 max-md:hidden">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-500 transition-colors group-hover:bg-white group-hover:text-brand-600 group-hover:ring-1 group-hover:ring-brand-100 max-md:hidden">
                     <Icon name={job.kind === "crawl" ? "globe" : "files"} size={17} />
                   </span>
-                  <span>
-                    <strong className="block max-w-[250px] overflow-hidden text-12 font-semibold text-ellipsis max-md:max-w-[145px]">
+                  <span className="min-w-0">
+                    <strong className="block max-w-[280px] truncate text-[13px] font-medium text-slate-900 max-md:max-w-[150px]">
                       {job.title || safeHostname(job.url)}
                     </strong>
-                    <small className="block max-w-[250px] overflow-hidden text-11 text-ellipsis text-sage-450 max-md:max-w-[145px]">
+                    <small className="block max-w-[280px] truncate text-xs text-slate-400 max-md:max-w-[150px]">
                       {job.url}
                     </small>
                   </span>
                 </Link>
               </td>
-              <td className={`${bodyCell} ${cell} max-md:px-2.5`}>
-                <Status
-                  status={job.status}
-                  className="max-md:px-1.75 max-md:py-1 max-md:text-10"
-                />
+              <td className={bodyCell}>
+                <Status status={job.status} />
               </td>
-              <td className={`${bodyCell} ${cell} ${hideOnMobile} text-sage-450`}>
+              <td className={`${bodyCell} ${hideOnMobile} text-slate-500`}>
                 {job.kind === "crawl" ? "Website crawl" : "Single page"}
               </td>
-              <td className={`${bodyCell} ${cell} ${hideOnMobile} text-sage-450`}>
+              <td className={`${bodyCell} ${hideOnMobile} text-slate-500`}>
                 {date(job.createdAt)}
               </td>
-              <td className={`${bodyCell} ${cell} max-md:px-2.5`}>
-                <Link
-                  className="text-moss-400"
-                  href={`/scrapes/${job.id}`}
-                  aria-label={`View scrape ${job.url}`}
-                >
-                  <Icon name="arrow" size={16} />
-                </Link>
+              <td className={`${bodyCell} text-right`}>
+                <Icon
+                  name="chevron"
+                  size={16}
+                  className="text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-500"
+                />
               </td>
             </tr>
           ))}

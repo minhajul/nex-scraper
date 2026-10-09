@@ -24,6 +24,10 @@ const paths = {
   database:
     "M21 6c0 1.66-4 3-9 3s-9-1.34-9-3 4-3 9-3 9 1.34 9 3zM3 6v6c0 1.66 4 3 9 3s9-1.34 9-3V6M3 12v6c0 1.66 4 3 9 3s9-1.34 9-3v-6",
   cpu: "M4 4h16v16H4zM9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 15h3M1 9h3M1 15h3",
+  chevron: "m9 6 6 6-6 6",
+  back: "M19 12H5m6-6-6 6 6 6",
+  plus: "M12 5v14M5 12h14",
+  alert: "M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0",
 };
 
 export function Icon({
@@ -57,22 +61,12 @@ export function Icon({
 }
 
 const brandSizes = {
-  nav: {
-    text: "text-22 max-md:text-20",
-    mark: "size-7.75 text-25",
-  },
-  sidebar: {
-    text: "text-21 max-md:text-18",
-    mark: "size-7.75 text-25 max-md:size-6.5 max-md:text-21",
-  },
-  footer: {
-    text: "text-16",
-    mark: "size-6.25 text-20",
-  },
+  md: { text: "text-lg", mark: "size-8 rounded-[10px]", glyph: 16 },
+  sm: { text: "text-[15px]", mark: "size-6.5 rounded-lg", glyph: 13 },
 };
 
 export function Brand({
-  size = "nav",
+  size = "md",
   className = "",
 }: {
   size?: keyof typeof brandSizes;
@@ -80,17 +74,27 @@ export function Brand({
 }) {
   return (
     <span
-      className={`inline-flex items-center font-display leading-none font-[750] tracking-[-1px] whitespace-nowrap ${brandSizes[size].text} ${className}`}
+      className={`inline-flex items-center gap-2.5 font-display font-bold tracking-tight whitespace-nowrap text-slate-900 ${brandSizes[size].text} ${className}`}
     >
       <span
-        className={`mr-2.25 inline-flex items-center justify-center rounded-9 bg-slate-900 pr-0.75 italic tracking-[-3px] text-mint-100 ${brandSizes[size].mark}`}
+        className={`grid place-items-center bg-linear-to-br from-brand-400 to-brand-700 text-white shadow-glow ${brandSizes[size].mark}`}
       >
-        n
+        <svg
+          width={brandSizes[size].glyph}
+          height={brandSizes[size].glyph}
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3.5 12.5v-9l9 9v-9" />
+        </svg>
       </span>
-      nex
-      <span className="font-medium">scraper</span>
-      <span className="ml-1.75 rounded-4 border border-sage-300 px-1 py-0.75 font-sans text-8 font-medium tracking-normal text-sage-600">
-        AI
+      <span>
+        Nex<span className="text-brand-600">Scraper</span>
       </span>
     </span>
   );
