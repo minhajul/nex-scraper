@@ -39,14 +39,16 @@ export function Workspace({
     { href: "/dashboard", icon: "grid", label: "Dashboard", selected: onDashboard },
     { href: "/scrapes", icon: "files", label: "Scrapes", selected: pathname.startsWith("/scrapes") },
     ...(searchEnabled
-      ? ([{ href: "/dashboard#search", icon: "sparkles", label: "Ask AI", selected: false }] as const)
+      ? ([{ href: "/ask", icon: "sparkles", label: "Ask AI", selected: pathname === "/ask" }] as const)
       : []),
   ] as const;
   const section = onDashboard
     ? "Dashboard"
-    : pathname === "/scrapes"
-      ? "All scrapes"
-      : "Scrape details";
+    : pathname === "/ask"
+      ? "Ask AI"
+      : pathname === "/scrapes"
+        ? "All scrapes"
+        : "Scrape details";
   return (
     <div className="min-h-screen md:flex">
       <aside className="z-20 flex shrink-0 flex-col border-slate-200/70 max-md:sticky max-md:bg-white/90 max-md:backdrop-blur-sm md:bg-white max-md:top-0 max-md:flex-row max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:border-b max-md:px-4 max-md:py-3 md:fixed md:inset-y-0 md:left-0 md:w-64 md:border-r md:px-4 md:py-5">

@@ -3,18 +3,21 @@ import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/client";
 import { Alert } from "./feedback";
+import { useCapabilities } from "./capabilities";
 import {
   btn,
   card,
-  cardDescription,
-  cardHeader,
   cardTitle,
   chip,
   chipRow,
   chipRowLabel,
   field,
+  iconTile,
+  inlineCode,
   link,
   loader,
+  pageDescription,
+  pageTitle,
   segment,
   resultCard,
   segmented,
@@ -63,7 +66,40 @@ const SUGGESTIONS = [
   "What are the pricing tiers or options?",
 ];
 
-export function Search() {
+export function Ask() {
+  const searchEnabled = useCapabilities().search.enabled;
+  return (
+    <>
+      <div className="mb-8">
+        <h1 className={pageTitle}>Ask AI</h1>
+        <p className={pageDescription}>
+          Get answers with sources from everything you’ve scraped.
+        </p>
+      </div>
+      {searchEnabled ? <Search /> : <SearchSetup />}
+    </>
+  );
+}
+
+function SearchSetup() {
+  return (
+    <section className={`${card} flex items-start gap-4 p-6 max-md:p-4`}>
+      <span className={iconTile()}>
+        <Icon name="sparkles" size={18} />
+      </span>
+      <div>
+        <h2 className={cardTitle}>AI search isn’t set up yet</h2>
+        <p className="mt-1 max-w-[640px] text-[13px] leading-relaxed text-slate-500">
+          Add your AI search credentials to the{" "}
+          <code className={inlineCode}>ai-search-credentials</code> secret and
+          redeploy to get answers with sources from everything you’ve scraped.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function Search() {
   const [tab, setTab] = useState<TabMode>("ask");
   const [query, setQuery] = useState("");
   const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
@@ -116,16 +152,9 @@ export function Search() {
   }
 
   return (
-    <section className={`${card} mb-8 scroll-mt-24`} id="search">
-      <div className={cardHeader}>
-        <div>
-          <h2 className={cardTitle}>Ask your library</h2>
-          <p className={cardDescription}>
-            Get answers with sources from everything you’ve scraped
-          </p>
-        </div>
-
-        <div className={`${segmented} max-sm:w-full`} role="tablist">
+    <section className={card}>
+      <form onSubmit={submit} className="px-6 pt-5 pb-5 max-sm:px-4">
+        <div className={`${segmented} mb-4 max-sm:flex max-sm:w-full`} role="tablist">
           {TABS.map(([key, icon, label]) => (
             <button
               key={key}
@@ -142,9 +171,7 @@ export function Search() {
             </button>
           ))}
         </div>
-      </div>
 
-      <form onSubmit={submit} className="px-6 pt-5 pb-5 max-sm:px-4">
         <div className="flex items-stretch gap-2 max-sm:flex-col">
           <div className="relative flex flex-1 items-center">
             <Icon
