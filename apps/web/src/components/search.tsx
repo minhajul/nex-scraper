@@ -2,19 +2,26 @@
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/client";
+import { Alert } from "./feedback";
+import { useCapabilities } from "./capabilities";
 import {
-  button,
-  notice,
-  panel,
-  panelHeading,
-  panelTitle,
-  panelTitleGroup,
-  spinner,
-  subtle,
-  suggestionChip,
-  suggestions,
-  suggestionsLabel,
-  textLink,
+  btn,
+  card,
+  cardTitle,
+  chip,
+  chipRow,
+  chipRowLabel,
+  field,
+  iconTile,
+  inlineCode,
+  link,
+  loader,
+  pageDescription,
+  pageTitle,
+  segment,
+  resultCard,
+  segmented,
+  statusPill,
 } from "./ui";
 import { Icon } from "./icon";
 
@@ -48,13 +55,51 @@ type AskResponse = {
   citations: AskCitation[];
 };
 
+const TABS = [
+  ["ask", "sparkles", "Ask AI"],
+  ["search", "search", "Passages"],
+] as const;
+
 const SUGGESTIONS = [
   "What is this website or product about?",
   "List the key features and capabilities",
   "What are the pricing tiers or options?",
 ];
 
-export function Search() {
+export function Ask() {
+  const searchEnabled = useCapabilities().search.enabled;
+  return (
+    <>
+      <div className="mb-8">
+        <h1 className={pageTitle}>Ask AI</h1>
+        <p className={pageDescription}>
+          Get answers with sources from everything you’ve scraped.
+        </p>
+      </div>
+      {searchEnabled ? <Search /> : <SearchSetup />}
+    </>
+  );
+}
+
+function SearchSetup() {
+  return (
+    <section className={`${card} flex items-start gap-4 p-6 max-md:p-4`}>
+      <span className={iconTile()}>
+        <Icon name="sparkles" size={18} />
+      </span>
+      <div>
+        <h2 className={cardTitle}>AI search isn’t set up yet</h2>
+        <p className="mt-1 max-w-[640px] text-[13px] leading-relaxed text-slate-500">
+          Add your AI search credentials to the{" "}
+          <code className={inlineCode}>ai-search-credentials</code> secret and
+          redeploy to get answers with sources from everything you’ve scraped.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function Search() {
   const [tab, setTab] = useState<TabMode>("ask");
   const [query, setQuery] = useState("");
   const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
@@ -106,65 +151,38 @@ export function Search() {
     setTimeout(() => setCopied(false), 2000);
   }
 
-  const tabClass = (active: boolean) =>
-    `inline-flex cursor-pointer items-center gap-1.75 rounded-7 px-3.5 py-1.75 text-13 font-semibold transition-all duration-150 hover:text-slate-900 max-sm:flex-1 max-sm:justify-center ${
-      active
-        ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(0,0,0,0.08)]"
-        : "bg-transparent text-slate-500"
-    }`;
   return (
-    <section className={panel} id="search">
-      <div className={panelHeading}>
-        <div className={panelTitleGroup}>
-          <h2 className={panelTitle}>Ask your library</h2>
-          <span className={subtle}>
-            Get answers with sources from everything you’ve scraped
-          </span>
+    <section className={card}>
+      <form onSubmit={submit} className="px-6 pt-5 pb-5 max-sm:px-4">
+        <div className={`${segmented} mb-4 max-sm:flex max-sm:w-full`} role="tablist">
+          {TABS.map(([key, icon, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              className={`${segment(tab === key)} max-sm:flex-1`}
+              onClick={() => {
+                setTab(key);
+                setError("");
+              }}
+            >
+              <Icon name={icon} size={15} /> {label}
+            </button>
+          ))}
         </div>
 
-        <div
-          className="inline-flex items-center gap-0.75 rounded-9 border border-slate-200 bg-slate-100 p-0.75 max-sm:w-full max-sm:justify-stretch"
-          role="tablist"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "ask"}
-            className={tabClass(tab === "ask")}
-            onClick={() => {
-              setTab("ask");
-              setError("");
-            }}
-          >
-            <Icon name="sparkles" size={15} /> Ask AI
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "search"}
-            className={tabClass(tab === "search")}
-            onClick={() => {
-              setTab("search");
-              setError("");
-            }}
-          >
-            <Icon name="search" size={15} /> Passages
-          </button>
-        </div>
-      </div>
-
-      <form onSubmit={submit} className="px-6.25 pt-6 pb-5">
-        <div className="flex items-stretch gap-3 max-sm:flex-col">
+        <div className="flex items-stretch gap-2 max-sm:flex-col">
           <div className="relative flex flex-1 items-center">
             <Icon
               name={tab === "ask" ? "sparkles" : "search"}
-              size={18}
-              className="pointer-events-none absolute left-3.75 text-slate-500"
+              size={17}
+              className="pointer-events-none absolute left-3.5 text-brand-400"
             />
             <input
               id="search-query"
               type="search"
-              className="h-12 rounded-10 pl-11 text-[14.5px]"
+              className={`${field} h-10 pl-10`}
               placeholder={
                 tab === "ask"
                   ? "Ask any question grounded in your scraped content…"
@@ -178,12 +196,12 @@ export function Search() {
             />
           </div>
           <button
-            className={`${button("dark", "none")} h-12 shrink-0 gap-2 rounded-10 px-5.5 text-14 max-sm:w-full`}
+            className={`${btn("primary")} max-sm:w-full`}
             disabled={busy || !query.trim()}
           >
             {busy ? (
               <>
-                <span className={spinner} /> {tab === "ask" ? "Synthesizing…" : "Searching…"}
+                <span className={loader} /> {tab === "ask" ? "Thinking…" : "Searching…"}
               </>
             ) : (
               <>
@@ -194,13 +212,13 @@ export function Search() {
         </div>
 
         {tab === "ask" && (
-          <div className={`${suggestions} mt-3.5`}>
-            <span className={suggestionsLabel}>Try asking:</span>
+          <div className={`${chipRow} mt-3.5`}>
+            <span className={chipRowLabel}>Try asking:</span>
             {SUGGESTIONS.map((item, idx) => (
               <button
                 key={idx}
                 type="button"
-                className={suggestionChip}
+                className={chip}
                 disabled={busy}
                 onClick={() => void handleQuery(item)}
               >
@@ -211,82 +229,87 @@ export function Search() {
         )}
       </form>
 
-      <div aria-live="polite" aria-busy={busy} className="px-6.25 pb-6.25 empty:p-0">
+      <div aria-live="polite" aria-busy={busy} className="px-6 pb-6 empty:p-0 max-sm:px-4">
         {error && (
-          <div className={`${notice("error")} flex items-center gap-2.5`} role="alert">
-            <Icon name="retry" size={16} />
-            <span>{error}</span>
-          </div>
+          <Alert>{error}</Alert>
         )}
 
         {tab === "ask" && askResponse && (
-          <div>
-            <div className="mb-6 rounded-12 border border-emerald-100 bg-white px-6 py-5.5 shadow-[0_2px_5px_color-mix(in_srgb,var(--color-emerald-600)_5%,transparent)]">
-              <div className="mb-4 flex items-center justify-between border-b border-emerald-50 pb-3">
-                <div className="inline-flex items-center gap-1.75 text-12 font-bold tracking-[0.05em] text-emerald-600 uppercase">
-                  <Icon name="sparkles" size={14} /> Answer
+          <div className="animate-fade-up">
+            <div className="rounded-2xl bg-linear-to-br from-brand-50 to-sky-50/60 p-px">
+              <div className="rounded-[15px] bg-white/85 px-6 py-5 max-sm:px-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-brand-700">
+                    <span className="grid size-6 place-items-center rounded-md bg-brand-100 text-brand-600">
+                      <Icon name="sparkles" size={13} />
+                    </span>
+                    Answer
+                  </div>
+                  <button
+                    type="button"
+                    className={btn("ghost", "sm")}
+                    onClick={copyAnswer}
+                    title="Copy answer to clipboard"
+                  >
+                    <Icon name={copied ? "check" : "copy"} size={14} />
+                    {copied ? "Copied" : "Copy"}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className={`${button("secondary", "none")} gap-1.5 rounded-7 px-3.25 py-1.75 text-[12.5px]`}
-                  onClick={copyAnswer}
-                  title="Copy answer to clipboard"
-                >
-                  <Icon name={copied ? "check" : "copy"} size={14} />
-                  {copied ? "Copied" : "Copy"}
-                </button>
-              </div>
 
-              <div className="flex flex-col gap-3">
-                {askResponse.answer.split("\n\n").map((para, i) => (
-                  <p key={i} className="m-0 text-[14.5px] leading-[1.75] text-slate-800">
-                    {para}
-                  </p>
-                ))}
+                <div className="flex flex-col gap-3">
+                  {askResponse.answer.split("\n\n").map((para, i) => (
+                    <p key={i} className="text-[14.5px] leading-7 text-slate-700">
+                      {para}
+                    </p>
+                  ))}
+                </div>
               </div>
             </div>
 
             {askResponse.citations.length > 0 && (
               <div className="mt-6">
-                <div className="mb-3.5">
-                  <h3 className="m-0 flex items-center gap-2 text-14 font-bold text-slate-900">
-                    <Icon name="files" size={16} /> Referenced Sources ({askResponse.citations.length})
-                  </h3>
-                </div>
+                <h3 className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-slate-700">
+                  <Icon name="files" size={15} className="text-slate-400" />
+                  Sources
+                  <span className="rounded-full bg-slate-100 px-2 text-xs font-medium text-slate-500">
+                    {askResponse.citations.length}
+                  </span>
+                </h3>
 
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3.5">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
                   {askResponse.citations.map((c, i) => (
                     <article
-                      className="flex flex-col gap-2 rounded-10 border border-slate-200 bg-white px-4 py-3.75 transition-all duration-150 hover:-translate-y-px hover:border-slate-400 hover:shadow-sm"
+                      className={`${resultCard} flex flex-col gap-1.5 px-4 py-3.5`}
                       key={`${c.id}-${i}`}
                     >
                       <div className="flex items-center gap-2">
-                        <span className="shrink-0 rounded-6 border border-emerald-200 bg-emerald-50 px-1.75 py-0.5 text-11 font-bold text-emerald-600">
-                          [{i + 1}]
+                        <span className="grid size-5 shrink-0 place-items-center rounded-md bg-brand-50 text-[11px] font-semibold text-brand-700 ring-1 ring-brand-100">
+                          {i + 1}
                         </span>
                         <h4
-                          className="m-0 flex-1 overflow-hidden text-13 font-semibold text-ellipsis whitespace-nowrap text-slate-900"
+                          className="flex-1 truncate text-[13px] font-semibold"
                           title={c.title}
                         >
                           {c.title}
                         </h4>
                         <Link
                           href={`/scrapes/${c.jobId}`}
-                          className="flex items-center text-slate-500 transition-colors hover:text-emerald-600"
-                          title="View scrape job"
+                          className="text-slate-400 transition-colors hover:text-brand-600"
+                          title="View scrape"
+                          aria-label={`View scrape ${c.title}`}
                         >
                           <Icon name="external" size={14} />
                         </Link>
                       </div>
                       <a
-                        className="block overflow-hidden text-11 text-ellipsis whitespace-nowrap text-slate-500 hover:text-emerald-600 hover:underline"
+                        className="truncate text-xs text-slate-400 hover:text-brand-600"
                         href={c.url}
                         target="_blank"
                         rel="noopener noreferrer"
                       >
                         {c.url}
                       </a>
-                      <p className="m-0 line-clamp-3 text-12 leading-[1.6] text-slate-600">
+                      <p className="line-clamp-3 text-[13px] leading-relaxed text-slate-600">
                         {c.text}
                       </p>
                     </article>
@@ -298,48 +321,46 @@ export function Search() {
         )}
 
         {tab === "search" && searchResponse && (
-          <div>
-            <div className="mb-4 border-b border-slate-200 pb-3">
-              <span className="text-12 text-slate-500">
-                {searchResponse.results.length
-                  ? `Found ${searchResponse.results.length} relevant passages`
-                  : "No matching passages yet. New scrapes can take a few minutes to be indexed, or try a different query."}
-              </span>
-            </div>
+          <div className="animate-fade-up">
+            <p className="mb-3 text-[13px] text-slate-500">
+              {searchResponse.results.length
+                ? `Found ${searchResponse.results.length} relevant passages`
+                : "No matching passages yet. New scrapes can take a few minutes to be indexed, or try a different query."}
+            </p>
 
-            <div className="flex flex-col gap-3.5">
+            <div className="flex flex-col gap-3">
               {searchResponse.results.map((result, index) => (
                 <article
-                  className="rounded-10 border border-slate-200 bg-white px-5 py-4.5 transition-all duration-150 hover:border-slate-300 hover:shadow-sm"
+                  className={`${resultCard} px-5 py-4 max-sm:px-4`}
                   key={`${result.id}-${index}`}
                 >
-                  <div className="mb-2 flex items-center justify-between gap-3">
+                  <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
-                        className="shrink-0 rounded-6 border border-emerald-200 bg-emerald-50 px-2 py-0.75 text-11 font-bold whitespace-nowrap text-emerald-600"
+                        className={`${statusPill("completed")} shrink-0`}
                         title={`Relevance score: ${(result.score * 100).toFixed(1)}%`}
                       >
                         {Math.round(result.score * 100)}% match
                       </span>
-                      <h3 className="m-0 overflow-hidden text-15 font-semibold text-ellipsis whitespace-nowrap">
-                        <Link className="hover:text-emerald-600" href={`/scrapes/${result.jobId}`}>
+                      <h3 className="truncate text-sm font-semibold">
+                        <Link className="hover:text-brand-700" href={`/scrapes/${result.jobId}`}>
                           {result.title}
                         </Link>
                       </h3>
                     </div>
-                    <Link className={textLink} href={`/scrapes/${result.jobId}`}>
+                    <Link className={`${link} text-[13px] max-sm:hidden`} href={`/scrapes/${result.jobId}`}>
                       View scrape <Icon name="arrow" size={14} />
                     </Link>
                   </div>
                   <a
-                    className="mt-1.25 block text-12 wrap-anywhere text-slate-500 hover:text-emerald-600 hover:underline"
+                    className="mt-1 block text-xs wrap-anywhere text-slate-400 hover:text-brand-600"
                     href={result.url}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
                     {result.url}
                   </a>
-                  <p className="mt-2.5 mb-0 text-[13.5px] leading-[1.7] whitespace-pre-wrap wrap-anywhere text-slate-700">
+                  <p className="mt-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap wrap-anywhere text-slate-600">
                     {result.text}
                   </p>
                 </article>

@@ -1,4 +1,4 @@
-# nex-scraper
+# NexScraper
 
 Self-hosted data-scraping platform with a **Next.js frontend** for email/password accounts, URL submission and private scrape history: a **NestJS API gateway** that accepts scrape requests and queues them, a **worker** that drives **Firecrawl** and stores the raw **Markdown** in **Cloudflare R2**, backed by **PostgreSQL** for job state and queue delivery.
 
@@ -40,26 +40,6 @@ Self-hosted data-scraping platform with a **Next.js frontend** for email/passwor
 The existing Kubernetes manifests retain the pgvector-capable PostgreSQL image, but the application does not enable or require the vector extension. Schema startup uses an advisory lock; versioned migrations can be added when changes require data backfills or rollbacks.
 
 Everything runs in the `nex-scraper` namespace. Scraped Markdown is stored in Cloudflare R2 only; `deploy.sh` stops before building anything if R2 credentials are missing or still placeholders.
-
-## Repository layout
-
-```
-├── apps/web/           Next.js App Router frontend, its own image
-├── apps/api/           JSON APIs: API gateway entrypoint (main.ts)
-│                       + scraper worker entrypoint (worker.ts), one shared image
-│                       src/jobs/runtime.ts owns shared database/queue setup and cleanup
-├── k8s/                Kubernetes manifests
-│   ├── postgres.yaml         pgvector Postgres: Deployment + Service + PVC + credentials Secret
-│   ├── secrets.local.yaml.example  R2 + AI Search credentials template (copy to secrets.local.yaml)
-│   ├── network-policies.yaml Ingress rules between the app and Firecrawl pods
-│   ├── nestjs.yaml           API Deployment + Service + ConfigMap + PodDisruptionBudget
-│   ├── web.yaml              Next.js Deployment + Service
-│   ├── worker.yaml           Worker Deployment + ConfigMap
-│   └── firecrawl-values.yaml Helm values overrides for the official Firecrawl chart
-├── deploy.sh           One-shot bootstrap of the whole stack
-├── Makefile            Everyday operator commands (make help)
-└── .firecrawl-chart/   Local clone of the Firecrawl chart repo (created by deploy.sh, gitignored)
-```
 
 ## Quick start
 
@@ -289,28 +269,6 @@ API and worker fail fast at boot when a required variable is missing or malforme
 |---|---|
 | `API_URL` | Server-only NestJS URL; default `http://localhost:3001`, Kubernetes `http://nestjs-api:3000` |
 | `COOKIE_SECURE` | `false` for local HTTP; set `true` for HTTPS hosting |
-
-## Security
-
-- **User authentication** — revocable bearer sessions scope every job read, content read, listing and retry to the account. Authentication attempts are rate-limited. Scraped Markdown is displayed as text, never executed as HTML.
-- **Operator API key** — trusted API clients can use `Authorization: Bearer <API_KEY>` (or `X-API-Key`), compared timing-safely against the `api-auth` Secret. Health endpoints stay unauthenticated for k8s probes.
-- **SSRF guard** — scrape URLs are validated beyond syntax: loopback/private/link-local/reserved IP literals (IPv4 + IPv6) and internal hostnames (`.local`, `.internal`, `.home.arpa`, `localhost`) are rejected, and the hostname is DNS-resolved at enqueue time so every resolved address must be public. DNS rebinding and redirects remain limitations: before exposing scraping to untrusted users, enforce private-network blocking at the fetch/egress boundary.
-- **Dependencies** — installation uses the committed lockfile. Fake S3 is a development dependency and is pruned from the runtime image; Fastify serves the JSON API without upload middleware.
-- **Containers** — Next.js, API and worker run as the non-root `node` user from a minimal alpine image; no secrets are baked into images (`.env` is dockerignored).
-- Remaining gaps, accepted for this stage: no scrape quotas or per-user submission rate limiting, no NetworkPolicies, and no public ingress. Generated credentials are reused; rotate them deliberately when needed.
-
-## POC boundaries
-
-Failed jobs can be retried manually; retries preserve the original failure. Interrupted running jobs become failed when a worker's reaper runs; they are not resumed. An R2 upload can succeed before a database update fails, leaving an orphaned object. Lost responses after commit can lead to duplicate submissions. This POC has no request deduplication, object cleanup, or automatic retry orchestration.
-
-## Tear down
-
-```bash
-helm uninstall firecrawl -n nex-scraper
-kubectl delete namespace nex-scraper
-```
-
-⚠️ Deleting the namespace also deletes the database PVC, so job history is lost. Markdown files stay in your R2 bucket.
 
 ## Roadmap
 
