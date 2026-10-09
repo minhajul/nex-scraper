@@ -148,7 +148,7 @@ export function Workspace({
             {children}
           </CapabilitiesProvider>
         </main>
-        <footer className="mx-auto flex w-full max-w-6xl justify-between px-8 py-6 text-xs text-slate-400 max-lg:px-6 max-md:px-4">
+        <footer className="mx-auto flex w-full justify-between px-8 py-6 text-xs text-slate-400 max-lg:px-6 max-md:px-4">
           <span>Nex Scraper</span>
           <span>Keep the collection simple.</span>
         </footer>
