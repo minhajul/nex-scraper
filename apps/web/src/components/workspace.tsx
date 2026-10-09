@@ -92,7 +92,7 @@ export function Workspace({
             {email.slice(0, 1).toUpperCase()}
           </span>
           <div className="min-w-0 flex-1 max-md:hidden">
-            <strong className="block text-[13px] font-medium text-slate-900">
+            <strong className="block truncate text-[13px] font-medium text-slate-900">
               Personal workspace
             </strong>
             <span
