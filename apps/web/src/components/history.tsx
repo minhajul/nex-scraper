@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { api, Job, active } from "@/lib/client";
 import { JobList } from "./job-list";
 import { Icon } from "./icon";
-import { alert, btn, card, pageDescription, pageTitle } from "./ui";
+import { Alert } from "./feedback";
+import { btn, card, pageDescription, pageTitle } from "./ui";
 
 const PAGE_SIZE = 25;
 export function History() {
@@ -67,9 +68,7 @@ export function History() {
       <section className={`${card} overflow-hidden`}>
         {error ? (
           <div className="p-6">
-            <div className={alert("error")} role="alert">
-              <Icon name="alert" size={16} className="mt-0.5" /> {error}
-            </div>
+            <Alert>{error}</Alert>
           </div>
         ) : (
           <JobList jobs={jobs} loading={loading} />

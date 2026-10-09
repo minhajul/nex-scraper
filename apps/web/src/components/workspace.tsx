@@ -4,7 +4,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, Capabilities } from "@/lib/client";
 import { CapabilitiesProvider } from "./capabilities";
-import { alert, btn } from "./ui";
+import { Alert } from "./feedback";
+import { btn, iconTile } from "./ui";
 import { Brand, Icon } from "./icon";
 
 export function Workspace({
@@ -33,25 +34,22 @@ export function Workspace({
       setBusy(false);
     }
   }
-  const section =
-    pathname === "/dashboard"
-      ? "Dashboard"
-      : pathname === "/scrapes"
-        ? "All scrapes"
-        : "Scrape details";
-  const navLink = (selected: boolean) =>
-    `group flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors max-md:gap-1.5 max-md:px-2.5 max-md:py-1.5 max-md:text-[13px] ${
-      selected
-        ? "bg-brand-50 text-brand-700 ring-1 ring-brand-100"
-        : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"
-    }`;
-  const navIcon = (selected: boolean) =>
-    selected ? "text-brand-600" : "text-slate-400 group-hover:text-slate-600";
   const onDashboard = pathname === "/dashboard";
-  const onScrapes = pathname.startsWith("/scrapes");
+  const nav = [
+    { href: "/dashboard", icon: "grid", label: "Dashboard", selected: onDashboard },
+    { href: "/scrapes", icon: "files", label: "Scrapes", selected: pathname.startsWith("/scrapes") },
+    ...(searchEnabled
+      ? ([{ href: "/dashboard#search", icon: "sparkles", label: "Ask AI", selected: false }] as const)
+      : []),
+  ] as const;
+  const section = onDashboard
+    ? "Dashboard"
+    : pathname === "/scrapes"
+      ? "All scrapes"
+      : "Scrape details";
   return (
     <div className="min-h-screen md:flex">
-      <aside className="z-20 flex shrink-0 flex-col border-slate-200/70 bg-white/70 backdrop-blur-xl max-md:sticky max-md:top-0 max-md:flex-row max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:border-b max-md:px-4 max-md:py-3 md:fixed md:inset-y-0 md:left-0 md:w-64 md:border-r md:px-4 md:py-5">
+      <aside className="z-20 flex shrink-0 flex-col border-slate-200/70 max-md:sticky max-md:bg-white/90 max-md:backdrop-blur-sm md:bg-white max-md:top-0 max-md:flex-row max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:border-b max-md:px-4 max-md:py-3 md:fixed md:inset-y-0 md:left-0 md:w-64 md:border-r md:px-4 md:py-5">
         <Link href="/" className="rounded-lg md:px-2">
           <Brand />
         </Link>
@@ -59,23 +57,23 @@ export function Workspace({
           Workspace
         </p>
         <nav className="flex flex-col gap-1 max-md:order-last max-md:basis-full max-md:flex-row">
-          <Link className={navLink(onDashboard)} href="/dashboard">
-            <Icon name="grid" size={18} className={navIcon(onDashboard)} />
-            Dashboard
-          </Link>
-          <Link className={navLink(onScrapes)} href="/scrapes">
-            <Icon name="files" size={18} className={navIcon(onScrapes)} />
-            Scrapes
-          </Link>
-          {searchEnabled && (
-            <Link className={navLink(false)} href="/dashboard#search">
-              <Icon name="sparkles" size={18} className={navIcon(false)} />
-              Ask AI
+          {nav.map((item) => (
+            <Link
+              key={item.label}
+              href={item.href}
+              className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors max-md:gap-1.5 max-md:px-2.5 max-md:py-1.5 max-md:text-[13px] ${
+                item.selected
+                  ? "bg-brand-50 text-brand-700 ring-1 ring-brand-100 [&>svg]:text-brand-600"
+                  : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 [&>svg]:text-slate-400 hover:[&>svg]:text-slate-600"
+              }`}
+            >
+              <Icon name={item.icon} size={18} />
+              {item.label}
             </Link>
-          )}
+          ))}
         </nav>
         <div className="mt-auto mb-4 rounded-2xl bg-linear-to-br from-brand-50 via-white to-sky-50 p-4 ring-1 ring-brand-100 max-md:hidden">
-          <span className="grid size-8 place-items-center rounded-lg bg-white text-brand-600 shadow-soft ring-1 ring-brand-100">
+          <span className={iconTile("sm", "white")}>
             <Icon name="sparkles" size={16} />
           </span>
           <strong className="mt-3 block text-[13px] font-semibold text-slate-900">
@@ -103,7 +101,7 @@ export function Workspace({
             </span>
           </div>
           <button
-            className={`${btn("ghost", "sm")} size-8 px-0`}
+            className={btn("ghost", "icon")}
             aria-label="Sign out"
             title="Sign out"
             onClick={logout}
@@ -113,13 +111,11 @@ export function Workspace({
           </button>
         </div>
         {error && (
-          <p className={`${alert("error")} mt-3 max-md:basis-full`} role="alert">
-            {error}
-          </p>
+          <Alert className="mt-3 max-md:basis-full">{error}</Alert>
         )}
       </aside>
       <div className="flex min-w-0 flex-1 flex-col md:ml-64">
-        <header className="sticky top-0 z-10 flex h-16 items-center justify-between gap-4 border-b border-slate-200/70 bg-canvas/80 px-8 backdrop-blur-xl max-lg:px-6 max-md:hidden">
+        <header className="sticky top-0 z-10 flex h-16 items-center justify-between gap-4 border-b border-slate-200/70 bg-canvas/90 px-8 backdrop-blur-sm max-lg:px-6 max-md:hidden">
           <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm">
             <span className="text-slate-400">Workspace</span>
             <Icon name="chevron" size={14} className="text-slate-300" />
@@ -134,10 +130,7 @@ export function Workspace({
                   : "Storage connected; AI search is not configured"
               }
             >
-              <span className="relative flex size-2">
-                <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400 opacity-60 motion-reduce:hidden" />
-                <span className="relative size-2 rounded-full bg-emerald-500" />
-              </span>
+              <span className="size-2 rounded-full bg-emerald-500 ring-3 ring-emerald-100" />
               Storage connected
               {searchEnabled && (
                 <span className="text-slate-400">· AI search on</span>

@@ -6,7 +6,7 @@ import { btn, iconTile } from "@/components/ui";
 export default function ErrorPage({ reset }: { reset: () => void }) {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center p-6 text-center">
-      <span className={`${iconTile} size-14 bg-rose-50 text-rose-500 ring-rose-100`}>
+      <span className={iconTile("lg", "danger")}>
         <Icon name="alert" size={24} />
       </span>
       <h1 className="mt-6 text-2xl font-bold tracking-tight">

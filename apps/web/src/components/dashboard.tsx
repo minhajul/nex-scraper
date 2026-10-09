@@ -4,15 +4,18 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, Job, active } from "@/lib/client";
 import { useCapabilities } from "./capabilities";
+import { Alert, Glow } from "./feedback";
 import {
-  alert,
   btn,
   card,
   cardDescription,
   cardHeader,
   cardTitle,
   chip,
+  chipRow,
+  chipRowLabel,
   iconTile,
+  inlineCode,
   link,
   loader,
   pill,
@@ -125,14 +128,8 @@ export function Dashboard() {
   return (
     <>
       <section className="relative mb-8 overflow-hidden rounded-3xl border border-brand-100 bg-linear-to-br from-brand-50 via-white to-sky-50/70 p-10 shadow-soft max-md:p-5">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-24 -right-16 size-72 rounded-full bg-brand-200/40 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-32 left-1/3 size-72 rounded-full bg-sky-100/60 blur-3xl"
-        />
+        <Glow color="brand-200" className="-top-40 -right-32 size-[28rem] opacity-60" />
+        <Glow color="sky-100" className="-bottom-48 left-1/4 size-[28rem] opacity-70" />
         <div className="relative">
           <span className={pill}>
             <Icon name="sparkles" size={13} /> Web pages in, clean Markdown out
@@ -213,8 +210,8 @@ export function Dashboard() {
               </button>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <span className="mr-1 text-xs text-slate-500">Try one:</span>
+            <div className={`${chipRow} mt-4`}>
+              <span className={chipRowLabel}>Try one:</span>
               {SAMPLE_URLS.map((sample, idx) => (
                 <button
                   key={idx}
@@ -229,9 +226,7 @@ export function Dashboard() {
             </div>
 
             {error && (
-              <p className={`${alert("error")} mt-4`} role="alert">
-                <Icon name="alert" size={16} className="mt-0.5" /> {error}
-              </p>
+              <Alert className="mt-4">{error}</Alert>
             )}
           </form>
         </div>
@@ -252,7 +247,7 @@ export function Dashboard() {
               className={`${card} p-5 transition-shadow hover:shadow-lifted max-md:p-4`}
             >
               <div className="flex items-center justify-between">
-                <span className={iconTile}>
+                <span className={iconTile()}>
                   <Icon name={step.icon} size={18} />
                 </span>
                 <span className="font-display text-xs font-semibold text-slate-300">
@@ -287,14 +282,14 @@ export function Dashboard() {
 function SearchSetup() {
   return (
     <section className={`${card} mb-8 flex items-start gap-4 p-6 max-md:p-4`} id="search">
-      <span className={iconTile}>
+      <span className={iconTile()}>
         <Icon name="sparkles" size={18} />
       </span>
       <div>
         <h2 className={cardTitle}>Ask questions about your scrapes</h2>
         <p className="mt-1 max-w-[640px] text-[13px] leading-relaxed text-slate-500">
           AI search isn’t set up yet. Add your AI search credentials to the{" "}
-          <code className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-700">
+          <code className={inlineCode}>
             ai-search-credentials
           </code>{" "}
           secret and redeploy to get answers with sources from everything

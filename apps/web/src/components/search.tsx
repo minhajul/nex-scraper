@@ -2,19 +2,23 @@
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/client";
+import { Alert } from "./feedback";
 import {
-  alert,
   btn,
   card,
   cardDescription,
   cardHeader,
   cardTitle,
   chip,
+  chipRow,
+  chipRowLabel,
   field,
   link,
   loader,
   segment,
+  resultCard,
   segmented,
+  statusPill,
 } from "./ui";
 import { Icon } from "./icon";
 
@@ -47,6 +51,11 @@ type AskResponse = {
   answer: string;
   citations: AskCitation[];
 };
+
+const TABS = [
+  ["ask", "sparkles", "Ask AI"],
+  ["search", "search", "Passages"],
+] as const;
 
 const SUGGESTIONS = [
   "What is this website or product about?",
@@ -117,30 +126,21 @@ export function Search() {
         </div>
 
         <div className={`${segmented} max-sm:w-full`} role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "ask"}
-            className={`${segment(tab === "ask")} max-sm:flex-1`}
-            onClick={() => {
-              setTab("ask");
-              setError("");
-            }}
-          >
-            <Icon name="sparkles" size={15} /> Ask AI
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "search"}
-            className={`${segment(tab === "search")} max-sm:flex-1`}
-            onClick={() => {
-              setTab("search");
-              setError("");
-            }}
-          >
-            <Icon name="search" size={15} /> Passages
-          </button>
+          {TABS.map(([key, icon, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              className={`${segment(tab === key)} max-sm:flex-1`}
+              onClick={() => {
+                setTab(key);
+                setError("");
+              }}
+            >
+              <Icon name={icon} size={15} /> {label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -155,7 +155,7 @@ export function Search() {
             <input
               id="search-query"
               type="search"
-              className={`${field} h-11 pl-10`}
+              className={`${field} h-10 pl-10`}
               placeholder={
                 tab === "ask"
                   ? "Ask any question grounded in your scraped content…"
@@ -169,7 +169,7 @@ export function Search() {
             />
           </div>
           <button
-            className={`${btn("primary")} h-11 max-sm:w-full`}
+            className={`${btn("primary")} max-sm:w-full`}
             disabled={busy || !query.trim()}
           >
             {busy ? (
@@ -185,8 +185,8 @@ export function Search() {
         </div>
 
         {tab === "ask" && (
-          <div className="mt-3.5 flex flex-wrap items-center gap-2">
-            <span className="mr-1 text-xs text-slate-500">Try asking:</span>
+          <div className={`${chipRow} mt-3.5`}>
+            <span className={chipRowLabel}>Try asking:</span>
             {SUGGESTIONS.map((item, idx) => (
               <button
                 key={idx}
@@ -204,10 +204,7 @@ export function Search() {
 
       <div aria-live="polite" aria-busy={busy} className="px-6 pb-6 empty:p-0 max-sm:px-4">
         {error && (
-          <div className={alert("error")} role="alert">
-            <Icon name="alert" size={16} className="mt-0.5" />
-            <span>{error}</span>
-          </div>
+          <Alert>{error}</Alert>
         )}
 
         {tab === "ask" && askResponse && (
@@ -255,7 +252,7 @@ export function Search() {
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
                   {askResponse.citations.map((c, i) => (
                     <article
-                      className="group flex flex-col gap-1.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3.5 transition-all hover:border-brand-200 hover:shadow-soft"
+                      className={`${resultCard} flex flex-col gap-1.5 px-4 py-3.5`}
                       key={`${c.id}-${i}`}
                     >
                       <div className="flex items-center gap-2">
@@ -307,13 +304,13 @@ export function Search() {
             <div className="flex flex-col gap-3">
               {searchResponse.results.map((result, index) => (
                 <article
-                  className="rounded-xl border border-slate-200/80 bg-white px-5 py-4 transition-all hover:border-brand-200 hover:shadow-soft max-sm:px-4"
+                  className={`${resultCard} px-5 py-4 max-sm:px-4`}
                   key={`${result.id}-${index}`}
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
-                        className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-emerald-700 ring-1 ring-emerald-600/15"
+                        className={`${statusPill("completed")} shrink-0`}
                         title={`Relevance score: ${(result.score * 100).toFixed(1)}%`}
                       >
                         {Math.round(result.score * 100)}% match
