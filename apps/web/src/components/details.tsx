@@ -229,7 +229,7 @@ export function Details({ id }: { id: string }) {
                 <div className="flex gap-2">
                   {searchEnabled && (
                     <Link
-                      href="/dashboard#search"
+                      href="/ask"
                       className={btn("secondary", "toolbar")}
                       title="Ask questions about your scrapes"
                     >

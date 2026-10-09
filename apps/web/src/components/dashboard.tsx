@@ -15,7 +15,6 @@ import {
   chipRow,
   chipRowLabel,
   iconTile,
-  inlineCode,
   link,
   loader,
   pill,
@@ -23,7 +22,6 @@ import {
   segmented,
 } from "./ui";
 import { Icon } from "./icon";
-import { Search } from "./search";
 import { JobList } from "./job-list";
 
 const MODES = {
@@ -261,8 +259,6 @@ export function Dashboard() {
         </ol>
       </section>
 
-      {searchEnabled ? <Search /> : <SearchSetup />}
-
       <section className={`${card} overflow-hidden`}>
         <div className={cardHeader}>
           <div>
@@ -276,26 +272,5 @@ export function Dashboard() {
         <JobList jobs={jobs} loading={loading} />
       </section>
     </>
-  );
-}
-
-function SearchSetup() {
-  return (
-    <section className={`${card} mb-8 flex items-start gap-4 p-6 max-md:p-4`} id="search">
-      <span className={iconTile()}>
-        <Icon name="sparkles" size={18} />
-      </span>
-      <div>
-        <h2 className={cardTitle}>Ask questions about your scrapes</h2>
-        <p className="mt-1 max-w-[640px] text-[13px] leading-relaxed text-slate-500">
-          AI search isn’t set up yet. Add your AI search credentials to the{" "}
-          <code className={inlineCode}>
-            ai-search-credentials
-          </code>{" "}
-          secret and redeploy to get answers with sources from everything
-          you’ve scraped.
-        </p>
-      </div>
-    </section>
   );
 }
