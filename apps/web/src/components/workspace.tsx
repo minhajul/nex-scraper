@@ -145,7 +145,7 @@ export function Workspace({
             )}
           </div>
         </header>
-        <main className="mx-auto w-full max-w-6xl flex-1 px-8 py-8 max-lg:px-6 max-md:px-4 max-md:py-6">
+        <main className="mx-auto w-full flex-1 px-8 py-8 max-lg:px-6 max-md:px-4 max-md:py-6">
           <CapabilitiesProvider value={capabilities}>
             {children}
           </CapabilitiesProvider>
