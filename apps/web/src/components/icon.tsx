@@ -94,7 +94,7 @@ export function Brand({
         </svg>
       </span>
       <span>
-        nex<span className="font-medium text-slate-500">scraper</span>
+        Nex<span className="text-brand-600">Scraper</span>
       </span>
     </span>
   );
