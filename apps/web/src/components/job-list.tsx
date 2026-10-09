@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { Job, date } from "@/lib/client";
 import { Icon } from "./icon";
-import { emptyState, iconTile, link, loader, status } from "./ui";
+import { EmptyState, Loading } from "./feedback";
+import { link, statusDot, statusPill } from "./ui";
 
 function safeHostname(rawUrl: string) {
   try {
@@ -12,24 +13,19 @@ function safeHostname(rawUrl: string) {
   }
 }
 
-const STATUS_DOT: Record<Job["status"], string> = {
-  completed: "bg-emerald-500",
-  running: "bg-sky-500 animate-pulse-dot",
-  queued: "bg-amber-500",
-  failed: "bg-rose-500",
-};
-
 export function Status({
-  status: value,
+  status,
+  label,
   className = "",
 }: {
   status: Job["status"];
+  label?: string;
   className?: string;
 }) {
   return (
-    <span className={`${status(value)} ${className}`}>
-      <span className={`size-1.5 rounded-full ${STATUS_DOT[value]}`} />
-      {value.charAt(0).toUpperCase() + value.slice(1)}
+    <span className={`${statusPill(status)} ${className}`}>
+      <span className={statusDot(status)} />
+      {label ?? status.charAt(0).toUpperCase() + status.slice(1)}
     </span>
   );
 }
@@ -41,29 +37,15 @@ const bodyCell =
 const hideOnMobile = "max-md:hidden";
 
 export function JobList({ jobs, loading }: { jobs: Job[]; loading: boolean }) {
-  if (loading && jobs.length === 0)
-    return (
-      <div className={emptyState} role="status">
-        <span className={`${loader} size-5 text-brand-500`} />
-        <p className="mt-3 text-[13px] text-slate-500">Loading your scrapes…</p>
-      </div>
-    );
+  if (loading && jobs.length === 0) return <Loading label="Loading your scrapes…" />;
   if (!jobs.length)
     return (
-      <div className={emptyState}>
-        <span className={`${iconTile} size-12`}>
-          <Icon name="files" size={22} />
-        </span>
-        <h3 className="mt-4 text-[15px] font-semibold">
-          Your collection starts here
-        </h3>
-        <p className="mt-1 mb-4 text-[13px] text-slate-500">
-          Submit a URL and your scrapes will appear here.
-        </p>
+      <EmptyState title="Your collection starts here">
+        <p className="mb-4">Submit a URL and your scrapes will appear here.</p>
         <Link className={link} href="/dashboard">
           Create a scrape <Icon name="arrow" size={16} />
         </Link>
-      </div>
+      </EmptyState>
     );
   return (
     <div className="overflow-x-auto">

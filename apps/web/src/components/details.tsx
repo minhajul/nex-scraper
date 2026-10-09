@@ -6,16 +6,18 @@ import { api, Job, active, date } from "@/lib/client";
 import { useCapabilities } from "./capabilities";
 import { Icon } from "./icon";
 import { Status } from "./job-list";
+import { Alert, EmptyState, Loading } from "./feedback";
 import {
   alert,
+  backLink,
   btn,
   card,
   cardDescription,
   cardHeader,
   cardTitle,
-  emptyState,
   iconTile,
-  loader,
+  inlineCode,
+  pageLoader,
   pageTitle,
 } from "./ui";
 
@@ -87,18 +89,19 @@ export function Details({ id }: { id: string }) {
   const lineCount = markdown ? markdown.split("\n").length : 0;
   const charCount = markdown ? markdown.length : 0;
 
-  const stat = `${card} px-5 py-4 max-md:px-4 max-md:py-3.5`;
-  const statLabel = "flex items-center gap-1.5 text-xs text-slate-500";
-  const statValue = "mt-1.5 block text-[15px] font-semibold text-slate-900 max-md:text-sm";
-  const toolbarButton = `${btn("secondary", "sm")} max-md:w-8 max-md:px-0`;
   const toolbarLabel = "max-md:sr-only";
+  const reload = (
+    <button
+      className={btn("secondary", "sm")}
+      onClick={() => setVersion((v) => v + 1)}
+    >
+      Try again
+    </button>
+  );
 
   return (
     <>
-      <Link
-        className="mb-6 inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-500 transition-colors hover:text-slate-900"
-        href="/scrapes"
-      >
+      <Link className={`${backLink} mb-6`} href="/scrapes">
         <Icon name="back" size={15} /> All scrapes
       </Link>
 
@@ -122,68 +125,49 @@ export function Details({ id }: { id: string }) {
       </div>
 
       {error && (
-        <div className={`${alert("error")} mb-6 items-center`} role="alert">
-          <Icon name="alert" size={16} />
-          <span className="flex-1">{error}</span>
-          <button
-            className={btn("secondary", "sm")}
-            onClick={() => setVersion((v) => v + 1)}
-          >
-            Try again
-          </button>
-        </div>
+        <Alert className="mb-6" action={reload}>
+          {error}
+        </Alert>
       )}
 
       {!job && !error && (
-        <div className={`${card} ${emptyState}`} role="status">
-          <span className={`${loader} size-5 text-brand-500`} />
-          <p className="mt-3 text-[13px] text-slate-500">Loading scrape details…</p>
+        <div className={card}>
+          <Loading label="Loading scrape details…" />
         </div>
       )}
 
       {job && (
         <>
-          <div className="mb-6 grid grid-cols-4 gap-4 max-lg:grid-cols-2 max-md:gap-3">
-            <div className={stat}>
-              <span className={statLabel}>
-                <Icon name={job.kind === "crawl" ? "globe" : "files"} size={14} /> Collection type
-              </span>
-              <strong className={statValue}>
-                {job.kind === "crawl" ? "Website crawl" : "Single page"}
-              </strong>
-            </div>
-            <div className={stat}>
-              <span className={statLabel}>
-                <Icon name="files" size={14} /> Pages collected
-              </span>
-              <strong className={statValue}>
-                {job.pageCount}
-                {job.pageTotal > 0 && (
-                  <span className="font-normal text-slate-400"> / {job.pageTotal}</span>
-                )}
-              </strong>
-            </div>
-            <div className={stat}>
-              <span className={statLabel}>
-                <Icon name="database" size={14} /> Stored size
-              </span>
-              <strong className={statValue}>
-                {job.sizeBytes === null
-                  ? "—"
-                  : `${(job.sizeBytes / 1024).toFixed(1)} KB`}
-              </strong>
-            </div>
-            <div className={stat}>
-              <span className={statLabel}>
-                <Icon name="clock" size={14} /> Created
-              </span>
-              <strong className={statValue}>{date(job.createdAt)}</strong>
-            </div>
-          </div>
+          <dl className="mb-6 grid grid-cols-4 gap-4 max-lg:grid-cols-2 max-md:gap-3">
+            {(
+              [
+                [job.kind === "crawl" ? "globe" : "files", "Collection type", job.kind === "crawl" ? "Website crawl" : "Single page"],
+                ["files", "Pages collected", (
+                  <>
+                    {job.pageCount}
+                    {job.pageTotal > 0 && (
+                      <span className="font-normal text-slate-400"> / {job.pageTotal}</span>
+                    )}
+                  </>
+                )],
+                ["database", "Stored size", job.sizeBytes === null ? "—" : `${(job.sizeBytes / 1024).toFixed(1)} KB`],
+                ["clock", "Created", date(job.createdAt)],
+              ] as const
+            ).map(([icon, label, value]) => (
+              <div key={label} className={`${card} px-5 py-4 max-md:px-4 max-md:py-3.5`}>
+                <dt className="flex items-center gap-1.5 text-xs text-slate-500">
+                  <Icon name={icon} size={14} /> {label}
+                </dt>
+                <dd className="mt-1.5 text-[15px] font-semibold text-slate-900 max-md:text-sm">
+                  {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
 
           {active(job) && (
-            <div className={`${alert("info")} mb-6 items-center`} role="status">
-              <span className={`${loader} size-5 text-brand-500`} />
+            <div className={`${alert("info", "center")} mb-6`} role="status">
+              <span className={pageLoader} />
               <div>
                 <strong className="font-semibold">
                   {job.status === "queued"
@@ -202,7 +186,7 @@ export function Details({ id }: { id: string }) {
           {job.status === "failed" && (
             <div className="mb-6 flex items-center justify-between gap-6 rounded-2xl bg-rose-50/70 p-6 ring-1 ring-rose-200/70 max-md:flex-col max-md:items-start max-md:p-5">
               <div className="flex gap-4">
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-rose-500 ring-1 ring-rose-200">
+                <span className={iconTile("md", "danger")}>
                   <Icon name="alert" size={18} />
                 </span>
                 <div>
@@ -226,9 +210,9 @@ export function Details({ id }: { id: string }) {
           )}
 
           {job.warning && (
-            <p className={`${alert("warning")} mb-6`}>
-              <Icon name="alert" size={16} className="mt-0.5" /> {job.warning}
-            </p>
+            <Alert variant="warning" className="mb-6">
+              {job.warning}
+            </Alert>
           )}
 
           <section className={`${card} mb-6 overflow-hidden`}>
@@ -246,19 +230,19 @@ export function Details({ id }: { id: string }) {
                   {searchEnabled && (
                     <Link
                       href="/dashboard#search"
-                      className={toolbarButton}
+                      className={btn("secondary", "toolbar")}
                       title="Ask questions about your scrapes"
                     >
                       <Icon name="sparkles" size={15} />
                       <span className={toolbarLabel}>Ask AI</span>
                     </Link>
                   )}
-                  <button className={toolbarButton} onClick={copy} title="Copy Markdown">
+                  <button className={btn("secondary", "toolbar")} onClick={copy} title="Copy Markdown">
                     <Icon name={copied ? "check" : "copy"} size={15} />
                     <span className={toolbarLabel}>{copied ? "Copied" : "Copy"}</span>
                   </button>
                   <a
-                    className={`${btn("primary", "sm")} max-md:w-8 max-md:px-0`}
+                    className={btn("primary", "toolbar")}
                     href={`/api/scrape/${id}/content?download=1`}
                     title="Download Markdown"
                   >
@@ -271,16 +255,7 @@ export function Details({ id }: { id: string }) {
 
             {contentError && (
               <div className="px-6 pt-5 max-sm:px-4">
-                <p className={`${alert("error")} items-center`} role="alert">
-                  <Icon name="alert" size={16} />
-                  <span className="flex-1">{contentError}</span>
-                  <button
-                    className={btn("secondary", "sm")}
-                    onClick={() => setVersion((v) => v + 1)}
-                  >
-                    Reload content
-                  </button>
-                </p>
+                <Alert action={reload}>{contentError}</Alert>
               </div>
             )}
 
@@ -289,23 +264,18 @@ export function Details({ id }: { id: string }) {
                 {markdown}
               </pre>
             ) : (
-              <div className={emptyState}>
-                <span className={`${iconTile} size-12`}>
-                  <Icon name="files" size={22} />
-                </span>
-                <p className="mt-4 text-[13px] text-slate-500">
-                  {job.status === "completed"
-                    ? "Loading content…"
-                    : "Extracted Markdown will appear here once scraping completes."}
-                </p>
-              </div>
+              <EmptyState>
+                {job.status === "completed"
+                  ? "Loading content…"
+                  : "Extracted Markdown will appear here once scraping completes."}
+              </EmptyState>
             )}
           </section>
 
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-400">
             <span>
               Job ID{" "}
-              <code className="ml-1 rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-slate-500">
+              <code className={`${inlineCode} ml-1`}>
                 {job.id}
               </code>
             </span>

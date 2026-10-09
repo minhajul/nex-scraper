@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Brand, Icon } from "@/components/icon";
-import { btn, card, iconTile, link, pill, status } from "@/components/ui";
+import { Glow } from "@/components/feedback";
+import { Status } from "@/components/job-list";
+import { btn, card, iconTile, link, pill } from "@/components/ui";
 
 const STEPS = [
   {
@@ -23,13 +25,13 @@ const STEPS = [
 export default function Home() {
   return (
     <div className="relative overflow-hidden">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[760px]">
-        <div className="absolute -top-40 left-1/2 size-[640px] -translate-x-1/2 rounded-full bg-brand-200/50 blur-3xl" />
-        <div className="absolute top-20 -right-24 size-96 rounded-full bg-sky-100/80 blur-3xl" />
-        <div className="absolute top-60 -left-24 size-80 rounded-full bg-pink-100/60 blur-3xl" />
+      <div className="absolute inset-x-0 top-0 -z-10 h-[760px]">
+        <Glow color="brand-200" className="-top-72 left-1/2 size-[56rem] -translate-x-1/2 opacity-70" />
+        <Glow color="sky-100" className="-top-8 -right-48 size-[36rem]" />
+        <Glow color="pink-100" className="top-40 -left-48 size-[32rem] opacity-80" />
       </div>
 
-      <header className="sticky top-0 z-20 border-b border-transparent backdrop-blur-xl">
+      <header className="sticky top-0 z-20 bg-canvas/40 backdrop-blur-sm">
         <div className="mx-auto flex h-18 max-w-6xl items-center justify-between px-6">
           <Link href="/" aria-label="Nex Scraper home" className="rounded-lg">
             <Brand />
@@ -86,8 +88,8 @@ export default function Home() {
           </div>
 
           <div className="relative max-md:mx-auto max-md:w-full max-md:max-w-[520px]">
-            <div aria-hidden="true" className="absolute -inset-4 -z-10 rounded-[32px] bg-linear-to-br from-brand-100/80 to-sky-100/60 blur-xl" />
-            <div className="overflow-hidden rounded-3xl border border-white/80 bg-white/90 shadow-lifted ring-1 ring-slate-200/60 backdrop-blur">
+            <Glow color="brand-100" className="-inset-16 -z-10" />
+            <div className="overflow-hidden rounded-3xl bg-white shadow-lifted ring-1 ring-slate-200/60">
               <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
                 <span className="flex gap-1.5" aria-hidden="true">
                   <span className="size-2.5 rounded-full bg-rose-200" />
@@ -95,9 +97,7 @@ export default function Home() {
                   <span className="size-2.5 rounded-full bg-emerald-200" />
                 </span>
                 <span className="text-xs text-slate-400">Your next scrape</span>
-                <span className={status("completed")}>
-                  <span className="size-1.5 rounded-full bg-emerald-500" /> Ready
-                </span>
+                <Status status="completed" label="Ready" />
               </div>
               <div className="p-6 max-sm:p-5">
                 <span className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
@@ -155,11 +155,11 @@ export default function Home() {
           <div className="grid grid-cols-3 gap-5 max-md:grid-cols-1">
             {STEPS.map((step, index) => (
               <article
-                className={`${card} p-7 transition-all hover:-translate-y-0.5 hover:shadow-lifted max-md:p-6`}
+                className={`${card} p-7 transition-[translate,box-shadow] hover:-translate-y-0.5 hover:shadow-lifted max-md:p-6`}
                 key={step.title}
               >
                 <div className="mb-6 flex items-center justify-between">
-                  <span className={`${iconTile} size-11`}>
+                  <span className={iconTile("lg")}>
                     <Icon name={step.icon} />
                   </span>
                   <span className="font-display text-sm font-semibold text-slate-300">
@@ -175,8 +175,8 @@ export default function Home() {
 
         <section className="mx-auto mb-20 max-w-6xl px-6 max-md:mb-12">
           <div className="relative flex items-center justify-between gap-6 overflow-hidden rounded-3xl bg-linear-to-br from-brand-600 to-brand-800 px-12 py-12 text-white shadow-lifted max-md:flex-col max-md:items-start max-md:px-7 max-md:py-9">
-            <div aria-hidden="true" className="pointer-events-none absolute -top-24 -right-10 size-72 rounded-full bg-white/10 blur-2xl" />
-            <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 left-1/4 size-72 rounded-full bg-sky-300/20 blur-3xl" />
+            <Glow color="white" className="-top-40 -right-24 size-[28rem] opacity-15" />
+            <Glow color="sky-300" className="-bottom-48 left-1/4 size-[28rem] opacity-25" />
             <div className="relative">
               <h2 className="text-3xl font-bold tracking-tight text-white max-md:text-2xl">
                 Your next project starts with a URL.
@@ -186,7 +186,7 @@ export default function Home() {
               </p>
             </div>
             <Link
-              className={`${btn("secondary", "lg")} relative text-brand-700 ring-0`}
+              className={`${btn("inverse", "lg")} relative`}
               href="/register"
             >
               Create your account <Icon name="arrow" size={17} />
