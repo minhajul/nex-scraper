@@ -22,7 +22,8 @@ COPY --from=build /out/bin/firecrawl-local /usr/local/bin/firecrawl-local
 # Nothing is sent to Firecrawl Cloud. The browser is used only when one is installed.
 ENV FIRECRAWL_CLOUD=off \
     FIRECRAWL_LOCAL_BROWSER=auto \
-    FIRECRAWL_LOCAL_HOME=/tmp/firecrawl-local
+    FIRECRAWL_LOCAL_HOME=/tmp/firecrawl-local \
+    HOME=/tmp/firecrawl-local
 USER 1000:1000
 EXPOSE 3002
 ENTRYPOINT ["firecrawl-local"]
