@@ -1,6 +1,6 @@
 # NexScraper
 
-Self-hosted data-scraping platform with a **Next.js frontend** for email/password accounts, URL submission and private scrape history: a **NestJS API gateway** that accepts scrape requests and queues them, a **worker** that drives **Firecrawl** and stores the raw **Markdown** in **Cloudflare R2**, backed by **PostgreSQL** for job state and queue delivery.
+Self-hosted data-scraping platform with a **Next.js frontend** for email/password accounts, URL submission and private scrape history: a **NestJS API gateway** that accepts scrape requests and queues them, a **worker** that drives **Firecrawl Local** (a single Rust binary running beside it) and stores the raw **Markdown** in **Cloudflare R2**, backed by **PostgreSQL** for job state and queue delivery.
 
 ## Architecture
 
@@ -16,14 +16,17 @@ Self-hosted data-scraping platform with a **Next.js frontend** for email/passwor
                │  GET /api/scrape/:id └──────────┬───────────┘
                │   (poll status)                 │ consume
                ▼                                 ▼
-     ┌───────────────────┐  scrape    ┌──────────────────────────┐
-     │  scraper-worker   │ ─────────▶ │ Firecrawl (self-hosted   │
-     │  apps/api:worker  │            │ Helm release: api,       │
-     └─────────┬─────────┘            │ workers, redis, rabbitmq,│
-               │  upload .md          │ playwright, nuq-postgres)│
-               ▼                      └────────────┬─────────────┘
-     ┌───────────────────┐                         │
-     │  Cloudflare R2    │                  external websites
+     ┌─────────────────────────────────────────────────────┐
+     │ scraper-worker pod                                  │
+     │ ┌───────────────────┐  scrape  ┌──────────────────┐ │
+     │ │  worker           │ ───────▶ │ firecrawl-local  │─┼──▶ external websites
+     │ │  apps/api:worker  │ loopback │ sidecar  :3002   │ │
+     │ └─────────┬─────────┘          └──────────────────┘ │
+     └───────────┼─────────────────────────────────────────┘
+                 │  upload .md
+                 ▼
+     ┌───────────────────┐
+     │  Cloudflare R2    │
      │  (Markdown files) │
      └───────────────────┘
 ```
@@ -33,7 +36,7 @@ Self-hosted data-scraping platform with a **Next.js frontend** for email/passwor
 | Next.js (`apps/web`) | Landing, authentication, dashboard, history and content pages; same-origin API proxy | `nex-web:3000` |
 | NestJS API (`apps/api`) | JSON endpoints, accounts, sessions, job ownership and queue publication | `nestjs-api.nex-scraper.svc.cluster.local:3000` |
 | Scraper worker (entrypoint of `apps/api`) | Consumes the queue: Firecrawl scrape → R2 upload → job update | `deployment/scraper-worker` (no HTTP) |
-| Firecrawl | Scrapes / crawls / interacts with external sites (official Helm chart) | `firecrawl-api.nex-scraper.svc.cluster.local:3002` |
+| [Firecrawl Local](https://docs.firecrawl.dev/quickstarts/firecrawl-local) (`apps/firecrawl-local`) | Scrapes and crawls external sites into Markdown; v2 API, no database or queue | Sidecar of `scraper-worker`, `127.0.0.1:3002` inside the pod only |
 | Cloudflare R2 | Raw `.md` files; one bucket you create in Cloudflare | `https://<account-id>.r2.cloudflarestorage.com` |
 | PostgreSQL 16 | Accounts, sessions, `jobs` table + pg-boss queue | `postgres.nex-scraper.svc.cluster.local:5432` |
 
@@ -55,9 +58,9 @@ Start Docker and your local Kubernetes cluster, then run:
 make run
 ```
 
-Requires Docker, `kubectl`, Helm, Git and OpenSSL. The `make scrape` helper and local builds also use Node.js 22 or newer. The setup supports OrbStack (your current cluster), kind and minikube, with a default StorageClass. For kind, the `kind` CLI is also needed; for minikube, its CLI is needed. The selected Kubernetes context is printed before setup.
+Requires Docker, `kubectl` and OpenSSL. The `make scrape` helper and local builds also use Node.js 22 or newer. The setup supports OrbStack (your current cluster), kind and minikube, with a default StorageClass. For kind, the `kind` CLI is also needed; for minikube, its CLI is needed. The selected Kubernetes context is printed before setup.
 
-This command builds both application images, makes them available to the cluster, applies your R2 credentials, generates the remaining credentials, deploys PostgreSQL and Firecrawl, starts Next.js, the API and worker, and forwards the web app to **http://localhost:3000**. No `.env` file, manual image edits, or separate API-key generation is needed. The first startup downloads images and can take several minutes. Firecrawl uses one worker per queue; the extraction worker is disabled, while one small prefetch worker supports website crawling.
+This command builds the application and Firecrawl Local images, makes them available to the cluster, applies your R2 credentials, generates the remaining credentials, deploys PostgreSQL, starts Next.js, the API and the worker with its Firecrawl Local sidecar, and forwards the web app to **http://localhost:3000**. No `.env` file, manual image edits, or separate API-key generation is needed. The first startup downloads images and compiles Firecrawl Local, which can take several minutes; later builds reuse the Docker cache. A cluster that still runs the earlier Helm-based Firecrawl has that release removed (when `helm` is installed) once the new worker is ready.
 
 Open **http://localhost:3000** and create an email/password account. No API key is needed in the browser.
 
@@ -102,11 +105,11 @@ The browser stays signed in with a seven-day HttpOnly, SameSite=Lax session cook
 
 This POC supports registration and sign-in, without email verification, password reset, social login, or team management. Keep it on your local cluster. For HTTPS hosting, set `COOKIE_SECURE=true` on Next.js; local HTTP uses `false`.
 
-Website mode uses the [Firecrawl crawl API](https://docs.firecrawl.dev/api-reference/v1-endpoint/crawl-post) and is bounded to 25 pages, excludes external links and subdomains, ignores query-string variants, and uses one Firecrawl crawl request at a time. It does not guarantee every page is discoverable or accessible: login-only, robots-blocked, unlinked and failed pages may be omitted. A crawl with no readable pages fails.
+Website mode uses the [Firecrawl crawl API](https://docs.firecrawl.dev/api-reference/endpoint/crawl-post) and is bounded to 25 pages, excludes external links and subdomains, treats query-string variants as one page, and fetches one page at a time. Progress shows pages collected so far; the attempted total appears when the crawl completes. It does not guarantee every page is discoverable or accessible: login-only, robots-blocked, unlinked and failed pages may be omitted. A crawl with no readable pages fails.
 
 To submit website mode through the API, send `{ "url": "https://example.com/", "mode": "crawl" }` to `POST /api/scrape`. Omitting `mode` keeps single-page behavior. Status includes `kind`, `pageCount`, `pageTotal` and `warning`. The response is immediately `202`; the existing worker runs discovery and scraping in the background.
 
-Website jobs have a 10-minute provider budget and an 11-minute queue expiry. Progress updates keep active jobs from being marked stale. Restarts can interrupt an active crawl; it eventually becomes failed and requires resubmission. Shutdown still drains for 150 seconds. Cancellation of Firecrawl is attempted on handled failures; an abrupt worker termination can leave the upstream crawl running.
+Website jobs have a 10-minute provider budget and an 11-minute queue expiry. Progress updates keep active jobs from being marked stale. Firecrawl Local keeps crawls in memory, so a worker pod restart ends an active crawl; the job eventually becomes failed and requires resubmission. Shutdown still drains for 150 seconds, and the sidecar stops only after the worker.
 
 ### Result endpoints
 
@@ -177,7 +180,7 @@ Poll for progress and the stored object key. The `r2Bucket` and `r2Key` fields i
 ```
 
 - Job lifecycle: `queued` → `running` → `completed` | `failed` (errors are persisted on the row). Failed jobs stay failed: automatic queue and upload retries are disabled; use the retry endpoint or submit a new job.
-- Processing budgets: Firecrawl 90s (including a three-second rendering wait for JavaScript pages), R2 upload 30s, application database queries 5s. Single-page queue expiry is 180s; website jobs use 660s. Interrupted running jobs are failed after 210s by a reaper every 60s when a worker is available. Worker shutdown drains for up to 150s, within a 180s Kubernetes grace period. Settings live in `apps/api/src/jobs/policy.ts`.
+- Processing budgets: Firecrawl 90s, R2 upload 30s, application database queries 5s. Single-page queue expiry is 180s; website jobs use 660s. Interrupted running jobs are failed after 210s by a reaper every 60s when a worker is available. Worker shutdown drains for up to 150s, within a 180s Kubernetes grace period. Settings live in `apps/api/src/jobs/policy.ts`.
 - Startup updates existing queue defaults. Messages published before the update retain their original queue options; terminal job guards prevent them from scraping completed or failed jobs again.
 - Object key layout: `scrapes/<jobId>.md` for new jobs; existing job keys remain unchanged.
 - `404` for unknown job ids.
@@ -194,16 +197,16 @@ cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env.local
 ```
 
-Edit `apps/api/.env` with your database and API key. For the worker, also supply Firecrawl and S3 settings. The API requires only `DATABASE_URL` and `API_KEY` (`PORT` defaults to 3000); it can run without any worker credentials.
+Edit `apps/api/.env` with your database and API key. For the worker, also supply `FIRECRAWL_API_URL` and S3 settings. The API requires only `DATABASE_URL` and `API_KEY` (`PORT` defaults to 3000); it can run without any worker credentials.
 
 To use dependencies from your existing cluster, run these in separate terminals:
 
 ```bash
 make forward SERVICE=db           # localhost:5432 -> PostgreSQL
-make forward SERVICE=firecrawl    # localhost:3002 -> Firecrawl
+make forward SERVICE=firecrawl    # localhost:3002 -> the worker's Firecrawl Local sidecar
 ```
 
-Set `DATABASE_URL` to `postgresql://<user>:<password>@localhost:5432/<database>` using your cluster credentials, and `FIRECRAWL_API_URL` to `http://localhost:3002`. If localhost:5432 is occupied, use `make forward SERVICE=db LOCAL_PORT=5433` and put port 5433 in the URL. Encode reserved characters in the connection-string username and password.
+Set `DATABASE_URL` to `postgresql://<user>:<password>@localhost:5432/<database>` using your cluster credentials, and `FIRECRAWL_API_URL` to `http://localhost:3002`. Instead of forwarding, you can run Firecrawl Local directly: `cargo install firecrawl-local --version 0.1.0 --locked`, then `FIRECRAWL_CLOUD=off firecrawl-local serve`. On a machine with Chrome installed it also renders JavaScript pages. If localhost:5432 is occupied, use `make forward SERVICE=db LOCAL_PORT=5433` and put port 5433 in the URL. Encode reserved characters in the connection-string username and password.
 
 For frontend-only development against your running cluster, use `make forward SERVICE=api LOCAL_PORT=3001` in one terminal and `make dev` in another. No local database/worker setup is needed.
 
@@ -231,14 +234,28 @@ Submit a job with `make scrape URL=https://example.com API_KEY=<your-key>`, then
 | `make deploy` | Build and deploy without forwarding |
 | `make key` | Show the Kubernetes API key |
 | `make status` | kubectl context + all stack resources |
-| `make logs SERVICE=worker` (also `web`, `api`, `firecrawl`, `db`) | Tail logs for one service |
+| `make logs SERVICE=worker` (also `web`, `api`, `firecrawl`, `db`) | Tail logs for one service (`firecrawl` is the worker's sidecar) |
 | `make restart` | Rolling-restart Next.js + API + worker |
-| `make upgrade-firecrawl` | Re-apply Firecrawl Helm values |
 | `make psql` | psql shell inside the Postgres pod |
 | `make forward SERVICE=db LOCAL_PORT=5433` | Forward a service; defaults to `web` on port 3000 |
 | `make test` | Build and focused regression tests |
 | `make image` | Build API/worker and Next.js images (`IMAGE`, `WEB_IMAGE`) |
 | `make scrape URL=...` | Submit via the same-origin web proxy on :3000 |
+
+## JavaScript pages (Chrome)
+
+Firecrawl Local runs without Chrome by default. Every page is fetched as plain HTML and converted to Markdown; PDFs and Office documents are parsed too. Server-rendered sites (blogs, docs, news, most marketing sites) work normally. Pages that build their content with JavaScript (single-page apps) come back incomplete: the job still completes and shows the warning *"This page builds its content with JavaScript, so this result is probably incomplete."* A website crawl of such a site may find only a few pages, because links added by JavaScript are not discovered.
+
+Firecrawl Local runs with `FIRECRAWL_CLOUD=off`, so no page or URL is sent to Firecrawl Cloud, and with `FIRECRAWL_LOCAL_BROWSER=auto`, so it uses Chrome only when one is installed and a page needs it.
+
+### Enabling JavaScript rendering
+
+No application code changes are needed:
+
+1. Build the image with Chrome: `FIRECRAWL_WITH_CHROME=true make run` (passes `WITH_CHROME=true` to `apps/firecrawl-local/Dockerfile`, which installs Chromium).
+2. In `k8s/worker.yaml`, give the `firecrawl-local` sidecar a memory-backed `/dev/shm` (`emptyDir: { medium: Memory, sizeLimit: 256Mi }`) and raise its memory limit to about 1.5Gi.
+3. Chrome's sandbox needs user namespaces, which the default seccomp profile blocks, and Firecrawl Local does not run Chrome without its sandbox. Install a seccomp profile that allows `clone`, `setns` and `unshare` (for example [Playwright's](https://raw.githubusercontent.com/microsoft/playwright/main/utils/docker/seccomp_profile.json)) on the node under `/var/lib/kubelet/seccomp/profiles/`, and set the sidecar's `securityContext.seccompProfile` to `{ type: Localhost, localhostProfile: profiles/<file>.json }`. Do not use `Unconfined`.
+4. Check with a JavaScript-heavy site: the warning should disappear. `make logs SERVICE=firecrawl` shows the sandbox error if step 3 is missing.
 
 ## Configuration reference
 
@@ -255,8 +272,8 @@ Submit a job with `make scrape URL=https://example.com API_KEY=<your-key>`, then
 | Variable | Purpose | In-cluster value |
 |---|---|---|
 | `DATABASE_URL` | Same Postgres DSN as the API | from the `postgres-credentials` Secret |
-| `FIRECRAWL_API_URL` | Firecrawl base URL | `http://firecrawl-api.nex-scraper.svc.cluster.local:3002` |
-| `FIRECRAWL_API_KEY` | Bearer key shared with Firecrawl's `TEST_API_KEY` | random, from the `firecrawl-auth` Secret |
+| `FIRECRAWL_API_URL` | Firecrawl Local base URL | `http://127.0.0.1:3002` (sidecar) |
+| `FIRECRAWL_API_KEY` | Optional bearer token, only when Firecrawl Local runs with `--token` | not set |
 | `S3_ENDPOINT` | Cloudflare R2 endpoint | `https://<account-id>.r2.cloudflarestorage.com` |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | R2 credentials | from the `r2-credentials` Secret |
 | `S3_BUCKET_NAME` | Bucket for raw markdown | `nex-scraper-raw` |
