@@ -91,6 +91,7 @@ export function Details({ id }: { id: string }) {
   const charCount = markdown ? markdown.length : 0;
 
   const toolbarLabel = "max-md:sr-only";
+  const chatNoun = job?.kind === "crawl" ? "website" : job?.kind === "upload" ? "file" : "page";
   const reload = (
     <button
       className={btn("secondary", "sm")}
@@ -113,8 +114,10 @@ export function Details({ id }: { id: string }) {
           </h1>
           {job?.kind === "upload" ? (
             <p className="mt-2 inline-flex items-center gap-1.5 text-sm wrap-anywhere text-slate-500">
-              <Icon name="upload" size={14} /> {job.fileName}
-              {job.fileSize !== null && <span className="text-slate-400">· {fileSize(job.fileSize)}</span>}
+              <Icon name="upload" size={14} />
+              {/* The title is usually the file name already; don't repeat it. */}
+              {job.title && job.title !== job.fileName ? job.fileName : "Uploaded file"}
+              {job.fileSize !== null && <span className="text-slate-400">· File size {fileSize(job.fileSize)}</span>}
             </p>
           ) : job?.url && (
             <a
@@ -156,7 +159,7 @@ export function Details({ id }: { id: string }) {
                     )}
                   </>
                 )],
-                ["database", "Stored size", job.sizeBytes === null ? "—" : `${(job.sizeBytes / 1024).toFixed(1)} KB`],
+                ["database", "Markdown size", job.sizeBytes === null ? "—" : fileSize(job.sizeBytes)],
                 ["clock", "Created", date(job.createdAt)],
               ] as const
             ).map(([icon, label, value]) => (
@@ -236,11 +239,13 @@ export function Details({ id }: { id: string }) {
                   {answersEnabled ? (
                     <Link
                       href={`/ask?scrape=${id}`}
-                      className={btn("primary", "toolbar")}
-                      title="Ask questions about this scrape"
+                      className={btn("primary", "sm")}
+                      title={`Ask questions about this ${chatNoun}`}
                     >
                       <Icon name="sparkles" size={15} />
-                      <span className={toolbarLabel}>Chat with this scrape</span>
+                      {/* Keeps a word on phones: a lone sparkle icon doesn't say "chat". */}
+                      <span className="md:hidden">Chat</span>
+                      <span className="max-md:hidden">Chat with this {chatNoun}</span>
                     </Link>
                   ) : searchEnabled && (
                     <Link href="/ask" className={btn("secondary", "toolbar")} title="Search your scrapes">
@@ -253,7 +258,7 @@ export function Details({ id }: { id: string }) {
                     <span className={toolbarLabel}>{copied ? "Copied" : "Copy"}</span>
                   </button>
                   <a
-                    className={btn("primary", "toolbar")}
+                    className={btn("secondary", "toolbar")}
                     href={`/api/scrape/${id}/content?download=1`}
                     title="Download Markdown"
                   >

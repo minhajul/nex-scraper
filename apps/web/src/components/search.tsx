@@ -114,6 +114,7 @@ export function Ask({ scrapeId, chatId }: { scrapeId?: string; chatId?: string }
               setListVersion((v) => v + 1);
               if (id === view.chatId) show({});
             }}
+            onClose={() => setListOpen(false)}
           />
         )}
         <Chat
@@ -147,6 +148,10 @@ function AnswersSetup() {
   );
 }
 
+/** What a scrape-scoped chat is about, in words. */
+const scopeNoun = (kind: Job["kind"] | null) =>
+  kind === "crawl" ? "website" : kind === "upload" ? "file" : kind === "scrape" ? "page" : "source";
+
 const ago = (value: string) => {
   const minutes = Math.round((Date.now() - new Date(value).getTime()) / 60_000);
   if (minutes < 1) return "just now";
@@ -163,6 +168,7 @@ function ChatList({
   onOpen,
   onNew,
   onDeleted,
+  onClose,
 }: {
   activeId?: string;
   version: number;
@@ -170,6 +176,8 @@ function ChatList({
   onOpen: (id: string) => void;
   onNew: () => void;
   onDeleted: (id: string) => void;
+  /** Phones show the list over the chat; this returns to the chat. */
+  onClose: () => void;
 }) {
   const [chats, setChats] = useState<ChatSummary[] | null>(null);
   const [error, setError] = useState("");
@@ -199,7 +207,12 @@ function ChatList({
       aria-label="Saved chats"
     >
       <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 px-4 py-3">
-        <span className="text-[13px] font-semibold text-slate-700">Chats</span>
+        <span className="flex items-center gap-1">
+          <button type="button" className={`${btn("ghost", "icon")} md:hidden`} onClick={onClose} aria-label="Back to chat" title="Back to chat">
+            <Icon name="back" size={16} />
+          </button>
+          <span className="text-[13px] font-semibold text-slate-700">Chats</span>
+        </span>
         <button type="button" className={btn("secondary", "sm")} onClick={onNew}>
           <Icon name="plus" size={14} /> New chat
         </button>
@@ -279,6 +292,7 @@ function Chat({
   // The scrape this chat is about: from the URL for a new chat, from the saved chat otherwise.
   const [scope, setScope] = useState(scrapeId);
   const [scopeTitle, setScopeTitle] = useState<string | null>(null);
+  const [scopeKind, setScopeKind] = useState<Job["kind"] | null>(null);
   const [scopeError, setScopeError] = useState("");
   const [input, setInput] = useState("");
   const [turns, setTurns] = useState<ChatTurn[]>([]);
@@ -297,7 +311,7 @@ function Chat({
       .then((chat) => {
         setTurns(chat.turns);
         setScope(chat.jobId ?? undefined);
-        if (chat.jobId) setScopeTitle(chat.jobTitle ?? "this scrape");
+        if (chat.jobId) setScopeTitle(chat.jobTitle);
       })
       .catch((err: Error) => {
         setError(err.message);
@@ -306,12 +320,16 @@ function Chat({
       .finally(() => setLoadingChat(false));
   }, [initialChatId]);
 
+  // The scraped page, website or file this chat is about.
   useEffect(() => {
-    if (!scrapeId || initialChatId) return;
-    api<Job>(`scrape/${scrapeId}`)
-      .then((job) => setScopeTitle(job.title || job.url))
+    if (!scope) return;
+    api<Job>(`scrape/${scope}`)
+      .then((job) => {
+        setScopeTitle(job.title || job.fileName || job.url);
+        setScopeKind(job.kind);
+      })
       .catch((err: Error) => setScopeError(err.message));
-  }, [scrapeId, initialChatId]);
+  }, [scope]);
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -365,8 +383,8 @@ function Chat({
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 px-5 py-3 max-sm:px-4">
         <div className="flex min-w-0 items-center gap-3">
           {onToggleList && (
-            <button type="button" className={`${btn("ghost", "icon")} md:hidden`} onClick={onToggleList} title="Chats" aria-label="Show chats">
-              <Icon name="grid" size={16} />
+            <button type="button" className={`${btn("secondary", "icon")} md:hidden`} onClick={onToggleList} title="Saved chats" aria-label="Show chats">
+              <Icon name="chat" size={16} />
             </button>
           )}
           <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-brand-100 max-sm:hidden">
@@ -374,7 +392,7 @@ function Chat({
           </span>
           <div className="min-w-0">
             <h1 className="truncate text-[15px] font-semibold text-slate-900">
-              {!chatting ? "Search" : turns[0]?.question ? turns[0].question : scope ? "Chat with this scrape" : "Ask AI"}
+              {!chatting ? "Search" : turns[0]?.question ? turns[0].question : scope ? `Chat with this ${scopeNoun(scopeKind)}` : "Ask AI"}
             </h1>
             <p className="truncate text-xs text-slate-500">
               {chatting && scope ? (
@@ -383,7 +401,7 @@ function Chat({
                     <span className="text-red-600">{scopeError}</span>
                   ) : (
                     <Link className="hover:text-brand-700" href={`/scrapes/${scope}`}>
-                      {scopeTitle ?? "Loading scrape…"}
+                      {scopeTitle ?? "Loading…"}
                     </Link>
                   )}
                   {" · "}
@@ -443,7 +461,7 @@ function Chat({
           {empty && (
             <EmptyState
               chatting={chatting}
-              scopeTitle={scope ? (scopeTitle ?? "this scrape") : undefined}
+              scopeTitle={scope ? (scopeTitle ?? `this ${scopeNoun(scopeKind)}`) : undefined}
               suggestions={scope ? SCRAPE_SUGGESTIONS : LIBRARY_SUGGESTIONS}
               disabled={busy}
               onPick={(text) => void send(text)}
@@ -495,7 +513,7 @@ function Chat({
                   : turns.length
                     ? "Ask a follow-up question…"
                     : scope
-                      ? "Ask anything about this scrape…"
+                      ? `Ask anything about this ${scopeNoun(scopeKind)}…`
                       : "Ask anything about your scrapes…"
             }
             maxLength={1000}
@@ -604,7 +622,8 @@ function AssistantMessage({ turn }: { turn: ChatTurn }) {
     <AssistantShell>
       <div className="group">
         <div className="rounded-2xl rounded-tl-md bg-white px-4 py-3 shadow-soft ring-1 ring-slate-200/80">
-          <Markdown text={turn.answer} />
+          {/* With a single source, the chip below says it; a badge on every sentence is noise. */}
+          <Markdown text={turn.answer} showMarkers={new Set(turn.answer.match(/\[\d+\]/g) ?? []).size > 1} />
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           {turn.citations.map((c) => (
@@ -662,14 +681,14 @@ function SourceLink({ url, className }: { url: string; className: string }) {
 
 function CitationBadge({ n }: { n: number }) {
   return (
-    <span className="inline-grid h-4 min-w-4 place-items-center rounded bg-brand-50 px-1 align-[1px] text-[10px] font-semibold text-brand-700 ring-1 ring-brand-100">
+    <span className="relative -top-[0.35em] ml-0.5 inline-grid h-3.5 min-w-3.5 place-items-center rounded-sm bg-brand-100/80 px-0.5 text-[9.5px] leading-none font-semibold text-brand-700">
       {n}
     </span>
   );
 }
 
 /** Inline Markdown: **bold**, `code` and [n] citation markers. Rendered as React text, never as HTML. */
-function Inline({ text }: { text: string }) {
+function Inline({ text, showMarkers = true }: { text: string; showMarkers?: boolean }) {
   const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[\d+\])/g);
   return (
     <>
@@ -677,7 +696,7 @@ function Inline({ text }: { text: string }) {
         if (/^\*\*[^*]+\*\*$/.test(part)) return <strong key={i} className="font-semibold text-slate-900">{part.slice(2, -2)}</strong>;
         if (/^`[^`]+`$/.test(part)) return <code key={i} className={inlineCode}>{part.slice(1, -1)}</code>;
         const marker = /^\[(\d+)\]$/.exec(part);
-        if (marker) return <CitationBadge key={i} n={Number(marker[1])} />;
+        if (marker) return showMarkers ? <CitationBadge key={i} n={Number(marker[1])} /> : null;
         return <Fragment key={i}>{part}</Fragment>;
       })}
     </>
@@ -685,7 +704,7 @@ function Inline({ text }: { text: string }) {
 }
 
 /** The Markdown Claude's answers use: paragraphs, headings and lists. */
-function Markdown({ text }: { text: string }) {
+function Markdown({ text, showMarkers = true }: { text: string; showMarkers?: boolean }) {
   const blocks: ReactNode[] = [];
   let list: { ordered: boolean; items: string[] } | null = null;
   const flush = () => {
@@ -695,7 +714,7 @@ function Markdown({ text }: { text: string }) {
       <Tag key={blocks.length} className={`${list.ordered ? "list-decimal" : "list-disc"} flex flex-col gap-1 pl-5`}>
         {list.items.map((item, i) => (
           <li key={i}>
-            <Inline text={item} />
+            <Inline text={item} showMarkers={showMarkers} />
           </li>
         ))}
       </Tag>,
@@ -718,13 +737,13 @@ function Markdown({ text }: { text: string }) {
     if (heading) {
       blocks.push(
         <p key={blocks.length} className="font-semibold text-slate-900">
-          <Inline text={heading[1]} />
+          <Inline text={heading[1]} showMarkers={showMarkers} />
         </p>,
       );
     } else if (line.trim()) {
       blocks.push(
         <p key={blocks.length}>
-          <Inline text={line} />
+          <Inline text={line} showMarkers={showMarkers} />
         </p>,
       );
     }
@@ -738,7 +757,7 @@ function Passages({ response }: { response: SearchResponse }) {
     <div className="animate-fade-up">
       <p className="mb-3 text-[13px] text-slate-500">
         {response.results.length
-          ? `Found ${response.results.length} relevant passages for “${response.query}”`
+          ? `Found ${response.results.length} relevant ${response.results.length === 1 ? "passage" : "passages"} for “${response.query}”`
           : "No matching passages. Try different keywords."}
       </p>
       <div className="flex flex-col gap-3">

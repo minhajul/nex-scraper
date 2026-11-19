@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { plainText, readableMarkdown } from './plain-text';
 
 export const DEFAULT_ANSWER_MODEL = 'claude-opus-5-5';
 
@@ -14,6 +15,9 @@ const EFFORT_MODELS = /^claude-(fable|mythos|opus-5|opus-4-[5-8]|sonnet-5|sonnet
  * on a request that is still running and billing.
  */
 const ANSWER_BUDGET_MS = 180_000;
+
+/** A quoted passage shorter than this is replaced by a longer one from the same source. */
+const MIN_QUOTE_LENGTH = 40;
 
 export interface SourcePage {
   title: string;
@@ -69,7 +73,8 @@ export class ClaudeAnswerClient {
         content: [
           ...turn.sources.map(source => ({
             type: 'document' as const,
-            source: { type: 'text' as const, media_type: 'text/plain' as const, data: source.markdown },
+            // Without image links and link URLs, so quoted passages read as sentences.
+            source: { type: 'text' as const, media_type: 'text/plain' as const, data: readableMarkdown(source.markdown) || source.markdown },
             title: source.title,
             context: `URL: ${source.url}`,
             citations: { enabled: true },
@@ -108,7 +113,12 @@ export class ClaudeAnswerClient {
       for (const citation of block.citations ?? []) {
         if (!('document_index' in citation)) continue;
         cited.add(citation.document_index);
-        if (!quotes.has(citation.document_index)) quotes.set(citation.document_index, citation.cited_text.trim());
+        // Keep the first quote that reads as a sentence, not a heading or fragment.
+        const quote = plainText(citation.cited_text);
+        const current = quotes.get(citation.document_index);
+        if (quote && (!current || (current.length < MIN_QUOTE_LENGTH && quote.length > current.length))) {
+          quotes.set(citation.document_index, quote);
+        }
       }
       text += [...cited].sort((a, b) => a - b).map(index => `[${index + 1}]`).join('');
     }
