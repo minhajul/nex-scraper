@@ -1,6 +1,7 @@
 import { SearchController } from '../search/search.controller';
 import { SearchService } from '../search/search.service';
 import { AskService } from '../search/ask.service';
+import { ChatsService } from '../search/chats.service';
 import { AuthService } from "../auth/auth.service";
 import { AuthController } from "../auth/auth.controller";
 import { ApiKeyGuard } from "../auth/api-key.guard";
@@ -12,6 +13,6 @@ import { CapabilitiesController } from "../capabilities.controller";
 
 @Module({
   controllers: [ScrapeController, HealthController, AuthController, SearchController, CapabilitiesController],
-  providers: [JobsService, AuthService, ApiKeyGuard, SearchService, AskService],
+  providers: [JobsService, AuthService, ApiKeyGuard, SearchService, AskService, ChatsService],
 })
 export class ScrapeModule {}
