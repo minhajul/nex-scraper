@@ -5,18 +5,16 @@ import {
   HttpCode,
   HttpStatus,
   Logger,
-  OnModuleDestroy,
   Post,
   Req,
   ServiceUnavailableException,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import type { FastifyRequest } from 'fastify';
 import { ApiKeyGuard, AuthRequest } from '../auth/api-key.guard';
 import { JobsService } from '../scrape/jobs.service';
-import { readStorageConfig, StorageClient } from '../storage/storage.client';
+import { StorageService } from '../storage/storage.service';
 import { detectUploadType, MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES, safeFileName } from './file-types';
 
 export interface UploadAccepted {
@@ -44,27 +42,13 @@ const hasCode = (error: unknown, code: string) =>
  */
 @Controller('api/uploads')
 @UseGuards(ApiKeyGuard)
-export class UploadsController implements OnModuleDestroy {
+export class UploadsController {
   private readonly logger = new Logger(UploadsController.name);
-  private storage?: StorageClient;
 
   constructor(
     private readonly jobs: JobsService,
-    private readonly config: ConfigService,
+    private readonly storageService: StorageService,
   ) {}
-
-  private getStorage(): StorageClient {
-    if (this.storage) return this.storage;
-    const config = readStorageConfig({
-      STORAGE_ENDPOINT: this.config.get('STORAGE_ENDPOINT'),
-      STORAGE_BUCKET: this.config.get('STORAGE_BUCKET'),
-      STORAGE_ACCESS_KEY: this.config.get('STORAGE_ACCESS_KEY'),
-      STORAGE_SECRET_KEY: this.config.get('STORAGE_SECRET_KEY'),
-    });
-    if (!config) throw new ServiceUnavailableException('File uploads are not set up. Configure STORAGE_* for the API.');
-    this.storage = new StorageClient(config);
-    return this.storage;
-  }
 
   @Post()
   @HttpCode(HttpStatus.ACCEPTED)
@@ -73,7 +57,8 @@ export class UploadsController implements OnModuleDestroy {
     const ownerId = request.user?.id ?? (request.isOperator && typeof ownerHeader === 'string' ? ownerHeader.trim() : undefined);
     if (!ownerId) throw new UnauthorizedException('Sign in to upload files.');
     if (!request.isMultipart()) throw new BadRequestException('Send files as multipart/form-data.');
-    const storage = this.getStorage();
+    const storage = this.storageService.get();
+    if (!storage) throw new ServiceUnavailableException('File uploads are not set up. Configure STORAGE_* for the API.');
 
     const accepted: UploadAccepted[] = [];
     const rejected: UploadRejected[] = [];
@@ -121,7 +106,4 @@ export class UploadsController implements OnModuleDestroy {
     return { accepted, rejected };
   }
 
-  onModuleDestroy(): void {
-    this.storage?.close();
-  }
 }
