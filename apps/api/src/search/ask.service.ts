@@ -1,8 +1,9 @@
+import Anthropic from '@anthropic-ai/sdk';
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SearchService } from './search.service';
-import { WorkersAiClient, AiSearchChatClient } from './llm.client';
-import { readSearchConfig } from './config';
+import { ClaudeAnswerClient } from './llm.client';
+import { readAnswerConfig } from './config';
 
 export interface AskCitation {
   id: string;
@@ -28,12 +29,10 @@ export class AskService {
   ) {}
 
   async ask(question: string, ownerId: string, topK = 5): Promise<AskResponse> {
-    const { account, token, model, instance, namespace } = readSearchConfig(this.config);
+    const { apiKey, model } = readAnswerConfig(this.config);
 
-    if (!account || !token) {
-      throw new ServiceUnavailableException(
-        'AI Q&A is not configured yet. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to enable it.',
-      );
+    if (!apiKey) {
+      throw new ServiceUnavailableException('AI Q&A is not configured yet. Set ANTHROPIC_API_KEY to enable it.');
     }
 
     const searchRes = await this.searchService.search(question, ownerId, topK);
@@ -64,40 +63,22 @@ Instructions:
       .map((c, i) => `[Source ${i + 1}] Title: ${c.title}\nURL: ${c.url}\nContent:\n${c.text}`)
       .join('\n\n---\n\n');
 
-    const userPrompt = `Sources:\n${context}\n\nQuestion: ${question}\n\nAnswer:`;
-
-    const messages = [
-      { role: 'system' as const, content: systemPrompt },
-      { role: 'user' as const, content: userPrompt },
-    ];
+    const prompt = `Sources:\n${context}\n\nQuestion: ${question}`;
 
     try {
-      let answer: string;
-
-      // 1. Try AI Search native chat completions first if instance is available (shares AI Search token)
-      if (instance) {
-        try {
-          const chatClient = new AiSearchChatClient(account, instance, token, namespace);
-          answer = await chatClient.generate(messages);
-        } catch (chatErr) {
-          this.logger.warn(`AI Search native chat failed, falling back to Workers AI: ${(chatErr as Error).message}`);
-          const client = new WorkersAiClient(account, token, model);
-          answer = await client.generate(messages);
-        }
-      } else {
-        const client = new WorkersAiClient(account, token, model);
-        answer = await client.generate(messages);
-      }
-
-      return {
-        question,
-        answer,
-        citations,
-      };
+      const answer = await ClaudeAnswerClient.fromApiKey(apiKey, model).generate({ system: systemPrompt, prompt });
+      return { question, answer, citations };
     } catch (error) {
-      const detail = error instanceof Error ? error.message : 'AI generation failed';
+      const detail = describeError(error);
       this.logger.error(`AI Q&A generation failed: ${detail}`);
       throw new ServiceUnavailableException(detail);
     }
   }
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof Anthropic.AuthenticationError) return 'The Anthropic API key was rejected. Check ANTHROPIC_API_KEY.';
+  if (error instanceof Anthropic.RateLimitError) return 'Claude is rate limited right now. Try again shortly.';
+  if (error instanceof Anthropic.APIError) return `Claude API error${error.status ? ` ${error.status}` : ''}: ${error.message}`;
+  return error instanceof Error ? error.message : 'AI generation failed';
 }

@@ -266,6 +266,8 @@ No application code changes are needed:
 | `PORT` | HTTP port (default `3000`) |
 | `DATABASE_URL` | Postgres DSN — holds the `jobs` table and the pg-boss queue; composed from the `postgres-credentials` Secret |
 | `API_KEY` | Shared secret for the scrape endpoints (from the `api-auth` Secret) |
+| `ANTHROPIC_API_KEY` | Optional; enables Q&A answers by Claude (from the `anthropic-credentials` Secret) |
+| `ANTHROPIC_MODEL` | Optional Q&A model override (default `claude-opus-5-5`) |
 
 **Worker entrypoint (`worker.ts`)** — same image as the API; injected by `k8s/worker.yaml`:
 
@@ -296,6 +298,15 @@ API and worker fail fast at boot when a required variable is missing or malforme
 
 ### Search collected content
 
-The dashboard includes private search and grounded Q&A through Cloudflare AI Search. New owned
-scrapes save individual page documents for indexing. Normal scraping works with
+The dashboard includes private search through Cloudflare AI Search and grounded Q&A answered by
+Claude. New owned scrapes save individual page documents for indexing. Normal scraping works with
 local storage; managed search requires real R2 and an AI Search instance.
+
+Q&A finds the most relevant passages with AI Search, then asks Claude (`claude-opus-5-5` by
+default, through the Anthropic Messages API) to answer only from those passages, with `[n]`
+citations. Set `ANTHROPIC_API_KEY` in the `anthropic-credentials` secret (see
+`k8s/secrets.local.yaml.example`), then `make secrets && make restart`. `ANTHROPIC_MODEL` overrides
+the model. Without a key, search still works and Q&A reports that it is not configured. The
+Cloudflare API token only needs AI Search access; Workers AI is no longer used. If a safety
+classifier declines a question, the API retries it on a fallback model in the same call
+(`fallbacks: "default"`).
