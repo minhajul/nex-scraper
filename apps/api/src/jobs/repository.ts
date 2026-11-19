@@ -69,6 +69,23 @@ export const JOBS_TABLE_DDL = `
   CREATE INDEX IF NOT EXISTS idx_jobs_owner_created ON jobs(owner_id, created_at DESC, id DESC);
   UPDATE jobs SET page_count = 1, page_total = 1
     WHERE kind = 'scrape' AND status = 'completed' AND page_total = 0;
+  -- One row per scraped page of a user's job, searchable with Postgres full-text search.
+  CREATE TABLE IF NOT EXISTS pages (
+    id BIGSERIAL PRIMARY KEY,
+    job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    markdown TEXT NOT NULL,
+    search TSVECTOR GENERATED ALWAYS AS (
+      setweight(to_tsvector('english', left(title, 1000)), 'A') ||
+      setweight(to_tsvector('english', left(markdown, 500000)), 'B')
+    ) STORED,
+    UNIQUE (job_id, position)
+  );
+  CREATE INDEX IF NOT EXISTS idx_pages_search ON pages USING GIN (search);
+  CREATE INDEX IF NOT EXISTS idx_pages_owner ON pages (owner_id);
 `;
 
 const SCHEMA_LOCK_KEY = "nex-scraper:schema";
@@ -116,14 +133,15 @@ function mapRow(row: Record<string, unknown>): ScrapeJobRow {
   };
 }
 
-export interface SearchDocument {
-  key: string;
+export interface StoredPage {
   url: string;
   title: string;
+  markdown: string;
 }
 
 export interface CompletionResult {
-  documents?: SearchDocument[];
+  /** Pages saved for search and Q&A when the job belongs to a user. */
+  pages?: StoredPage[];
   bucket: string;
   key: string;
   title?: string;
@@ -186,31 +204,62 @@ export class JobsRepository {
   }
 
   async markCompleted(id: string, result: CompletionResult): Promise<boolean> {
-    const updated = await this.pool.query(
-      `UPDATE jobs
-       SET status = 'completed',
-           r2_bucket = $2,
-           r2_key = $3,
-           title = $4,
-           size_bytes = $5,
-           page_count = $6, page_total = $7, warning = $8, documents = $9::jsonb,
-           error = NULL,
-           finished_at = now(),
-           updated_at = now()
-       WHERE id = $1 AND status = 'running'`,
-      [
-        id,
-        result.bucket,
-        result.key,
-        result.title ?? null,
-        result.sizeBytes,
-        result.pageCount ?? 1,
-        result.pageTotal ?? 1,
-        result.warning ? capMessage(result.warning) : null,
-        JSON.stringify(result.documents ?? []),
-      ],
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const updated = await client.query<{ owner_id: string | null }>(
+        `UPDATE jobs
+         SET status = 'completed',
+             r2_bucket = $2,
+             r2_key = $3,
+             title = $4,
+             size_bytes = $5,
+             page_count = $6, page_total = $7, warning = $8,
+             error = NULL,
+             finished_at = now(),
+             updated_at = now()
+         WHERE id = $1 AND status = 'running'
+         RETURNING owner_id`,
+        [
+          id,
+          result.bucket,
+          result.key,
+          result.title ?? null,
+          result.sizeBytes,
+          result.pageCount ?? 1,
+          result.pageTotal ?? 1,
+          result.warning ? capMessage(result.warning) : null,
+        ],
+      );
+      const ownerId = updated.rows[0]?.owner_id;
+      if (ownerId && result.pages?.length) await insertPages(client, id, ownerId, result.pages);
+      await client.query('COMMIT');
+      return updated.rowCount === 1;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /** Owned, completed jobs saved before their pages were stored in Postgres. */
+  async jobsMissingPages(limit = 50): Promise<Array<{ id: string; ownerId: string; url: string; title: string | null; bucket: string; key: string; documents: Array<{ key: string; url: string; title: string }> }>> {
+    const result = await this.pool.query(
+      `SELECT j.id, j.owner_id, j.url, j.title, j.r2_bucket, j.r2_key, j.documents FROM jobs j
+       WHERE j.owner_id IS NOT NULL AND j.status = 'completed' AND j.r2_bucket IS NOT NULL AND j.r2_key IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.job_id = j.id)
+       ORDER BY j.finished_at DESC LIMIT $1`,
+      [limit],
     );
-    return updated.rowCount === 1;
+    return result.rows.map(row => ({
+      id: row.id, ownerId: row.owner_id, url: row.url, title: row.title,
+      bucket: row.r2_bucket, key: row.r2_key, documents: Array.isArray(row.documents) ? row.documents : [],
+    }));
+  }
+
+  async savePages(jobId: string, ownerId: string, pages: StoredPage[]): Promise<void> {
+    await insertPages(this.pool, jobId, ownerId, pages);
   }
 
   async updateCrawlProgress(id: string, completed: number): Promise<void> {
@@ -246,4 +295,14 @@ export class JobsRepository {
     );
     return result.rows.map((row) => row.id as string);
   }
+}
+
+async function insertPages(client: Pool | PoolClient, jobId: string, ownerId: string, pages: StoredPage[]): Promise<void> {
+  await client.query(
+    `INSERT INTO pages (job_id, owner_id, position, url, title, markdown)
+     SELECT $1, $2, p.position, p.url, p.title, p.markdown
+     FROM unnest($3::text[], $4::text[], $5::text[]) WITH ORDINALITY AS p(url, title, markdown, position)
+     ON CONFLICT (job_id, position) DO NOTHING`,
+    [jobId, ownerId, pages.map(page => page.url), pages.map(page => page.title), pages.map(page => page.markdown)],
+  );
 }

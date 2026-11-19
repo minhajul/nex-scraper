@@ -4,6 +4,7 @@ import { openJobsRuntime } from './jobs/runtime';
 import { FirecrawlClient } from './firecrawl/firecrawl.client';
 import { R2Storage } from './storage/r2.storage';
 import { ScrapeProcessor } from './processor';
+import { backfillPages } from './search/backfill';
 import { logger } from './logger';
 import { writeFile } from 'node:fs/promises';
 import { HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS, REAP_INTERVAL_MS, SCRAPE_QUEUE } from './jobs/policy';
@@ -16,15 +17,16 @@ async function main(): Promise<void> {
   const { repository, boss } = runtime;
 
   try {
+    const storage = new R2Storage({
+      endpoint: env.S3_ENDPOINT,
+      accessKeyId: env.S3_ACCESS_KEY_ID,
+      secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+      bucket: env.S3_BUCKET_NAME,
+    });
     const processor = new ScrapeProcessor(
       repository,
       new FirecrawlClient({ baseUrl: env.FIRECRAWL_API_URL, apiKey: env.FIRECRAWL_API_KEY }),
-      new R2Storage({
-        endpoint: env.S3_ENDPOINT,
-        accessKeyId: env.S3_ACCESS_KEY_ID,
-        secretAccessKey: env.S3_SECRET_ACCESS_KEY,
-        bucket: env.S3_BUCKET_NAME,
-      }),
+      storage,
     );
 
     await boss.work<{ jobId: string }>(SCRAPE_QUEUE, { batchSize: 1 }, async (jobs) => {
@@ -34,6 +36,11 @@ async function main(): Promise<void> {
     });
 
     logger.info('Scraper worker ready — waiting for scrape jobs');
+
+    // Runs in the background so the worker serves jobs right away.
+    void backfillPages(repository, storage, message => logger.warn(message))
+      .then(count => { if (count) logger.info(`Saved pages of ${count} earlier job(s) for search`); })
+      .catch((error: unknown) => logger.error(`Page backfill failed: ${error instanceof Error ? error.message : String(error)}`));
 
     const reapTimer = setInterval(() => {
       repository

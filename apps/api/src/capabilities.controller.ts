@@ -1,7 +1,7 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiKeyGuard } from './auth/api-key.guard';
-import { isSearchConfigured, readAnswerConfig } from './search/config';
+import { readAnswerConfig } from './search/config';
 
 export interface Capabilities {
   search: { enabled: boolean; model: string | null };
@@ -14,8 +14,8 @@ export class CapabilitiesController {
 
   @Get()
   get(): Capabilities {
-    const enabled = isSearchConfigured(this.config);
-    const answer = readAnswerConfig(this.config);
-    return { search: { enabled, model: enabled && answer.apiKey ? answer.model : null } };
+    // Search runs in Postgres; the Ask page needs Claude to write answers.
+    const { apiKey, model } = readAnswerConfig(this.config);
+    return { search: { enabled: Boolean(apiKey), model: apiKey ? model : null } };
   }
 }
