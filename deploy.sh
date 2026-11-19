@@ -26,7 +26,8 @@ if [ "$CONTEXT" = minikube ]; then command -v minikube >/dev/null; fi
 if [[ "$CONTEXT" = kind-* ]]; then command -v kind >/dev/null; fi
 IMAGE="nex-scraper-api:local-$(date +%s)-$(openssl rand -hex 3)"
 WEB_IMAGE="${IMAGE/nex-scraper-api/nex-scraper-web}"
-FIRECRAWL_IMAGE="nex-scraper-firecrawl:${FIRECRAWL_LOCAL_VERSION}$([ "$FIRECRAWL_WITH_CHROME" = true ] && echo -chrome)"
+FIRECRAWL_IMAGE="nex-scraper-firecrawl:${FIRECRAWL_LOCAL_VERSION}"
+if [ "$FIRECRAWL_WITH_CHROME" = true ]; then FIRECRAWL_IMAGE="${FIRECRAWL_IMAGE}-chrome"; fi
 TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT
 umask 077
