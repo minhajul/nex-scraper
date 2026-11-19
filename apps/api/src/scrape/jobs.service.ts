@@ -5,7 +5,6 @@ import {
   Logger,
   ConflictException,
   NotFoundException,
-  ServiceUnavailableException,
   OnModuleDestroy,
   OnModuleInit,
 } from "@nestjs/common";
@@ -18,13 +17,11 @@ import {
   SCRAPE_QUEUE,
   SCRAPE_QUEUE_OPTIONS,
 } from "../jobs/policy";
-import { R2Storage } from "../storage/r2.storage";
 
 @Injectable()
 export class JobsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(JobsService.name);
   private runtime!: JobsRuntime;
-  private storage?: R2Storage;
 
   constructor(private readonly config: ConfigService) {}
 
@@ -108,37 +105,14 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     id: string,
     ownerId?: string,
   ): Promise<{ markdown: string }> {
-    const job = await this.getJob(id, ownerId);
+    const job = await this.runtime.repository.getMarkdown(id, ownerId);
     if (!job) throw new NotFoundException("Scrape job not found");
-    if (job.status !== "completed" || !job.r2Bucket || !job.r2Key) {
+    if (job.status !== "completed" || job.markdown === null) {
       throw new ConflictException(
         "Content is available after the job completes",
       );
     }
-    const endpoint = this.config.get<string>("S3_ENDPOINT");
-    const accessKeyId = this.config.get<string>("S3_ACCESS_KEY_ID");
-    const secretAccessKey = this.config.get<string>("S3_SECRET_ACCESS_KEY");
-    if (!endpoint || !accessKeyId || !secretAccessKey) {
-      throw new ServiceUnavailableException(
-        "Object storage is not configured for the API",
-      );
-    }
-    this.storage ??= new R2Storage({
-      endpoint,
-      accessKeyId,
-      secretAccessKey,
-      bucket: job.r2Bucket,
-    });
-    try {
-      return { markdown: await this.storage.getText(job.r2Bucket, job.r2Key) };
-    } catch (error) {
-      this.logger.error(
-        `Failed to read content for job ${id}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      throw new ServiceUnavailableException(
-        "Stored content is unavailable. Try again shortly.",
-      );
-    }
+    return { markdown: job.markdown };
   }
 
   async isDbReady(): Promise<boolean> {
@@ -158,7 +132,6 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
-    this.storage?.close();
     await this.runtime
       ?.close()
       .catch((error: Error) =>

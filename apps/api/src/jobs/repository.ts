@@ -13,8 +13,6 @@ export interface ScrapeJobRow {
   pageCount: number;
   pageTotal: number;
   warning: string | null;
-  r2Bucket: string | null;
-  r2Key: string | null;
   title: string | null;
   sizeBytes: number | null;
   error: string | null;
@@ -47,8 +45,6 @@ export const JOBS_TABLE_DDL = `
     url TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'queued'
       CONSTRAINT jobs_status_check CHECK (status IN ('queued', 'running', 'completed', 'failed')),
-    r2_bucket TEXT,
-    r2_key TEXT,
     title TEXT,
     size_bytes INTEGER,
     error TEXT,
@@ -65,7 +61,8 @@ export const JOBS_TABLE_DDL = `
     ADD COLUMN IF NOT EXISTS page_total INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS warning TEXT,
     ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id),
-    ADD COLUMN IF NOT EXISTS documents JSONB NOT NULL DEFAULT '[]';
+    -- The scraped Markdown; all pages of a crawl combined.
+    ADD COLUMN IF NOT EXISTS markdown TEXT;
   CREATE INDEX IF NOT EXISTS idx_jobs_owner_created ON jobs(owner_id, created_at DESC, id DESC);
   UPDATE jobs SET page_count = 1, page_total = 1
     WHERE kind = 'scrape' AND status = 'completed' AND page_total = 0;
@@ -111,7 +108,7 @@ export async function ensureSchema(pool: Pool): Promise<void> {
 }
 
 const COLUMNS =
-  "id, owner_id, url, status, kind, page_count, page_total, warning, r2_bucket, r2_key, title, size_bytes, error, attempts, created_at, updated_at, finished_at";
+  "id, owner_id, url, status, kind, page_count, page_total, warning, title, size_bytes, error, attempts, created_at, updated_at, finished_at";
 
 function mapRow(row: Record<string, unknown>): ScrapeJobRow {
   return {
@@ -123,8 +120,6 @@ function mapRow(row: Record<string, unknown>): ScrapeJobRow {
     pageCount: row.page_count as number,
     pageTotal: row.page_total as number,
     warning: (row.warning as string | null) ?? null,
-    r2Bucket: (row.r2_bucket as string | null) ?? null,
-    r2Key: (row.r2_key as string | null) ?? null,
     title: (row.title as string | null) ?? null,
     sizeBytes: (row.size_bytes as number | null) ?? null,
     error: (row.error as string | null) ?? null,
@@ -142,12 +137,11 @@ export interface StoredPage {
 }
 
 export interface CompletionResult {
+  /** The scraped Markdown; all pages of a crawl combined. */
+  markdown: string;
   /** Pages saved for search and Q&A when the job belongs to a user. */
   pages?: StoredPage[];
-  bucket: string;
-  key: string;
   title?: string;
-  sizeBytes: number;
   pageCount?: number;
   pageTotal?: number;
   warning?: string;
@@ -212,11 +206,10 @@ export class JobsRepository {
       const updated = await client.query<{ owner_id: string | null }>(
         `UPDATE jobs
          SET status = 'completed',
-             r2_bucket = $2,
-             r2_key = $3,
-             title = $4,
-             size_bytes = $5,
-             page_count = $6, page_total = $7, warning = $8,
+             markdown = $2,
+             size_bytes = octet_length($2),
+             title = $3,
+             page_count = $4, page_total = $5, warning = $6,
              error = NULL,
              finished_at = now(),
              updated_at = now()
@@ -224,10 +217,8 @@ export class JobsRepository {
          RETURNING owner_id`,
         [
           id,
-          result.bucket,
-          result.key,
+          withoutNul(result.markdown),
           result.title ?? null,
-          result.sizeBytes,
           result.pageCount ?? 1,
           result.pageTotal ?? 1,
           result.warning ? capMessage(result.warning) : null,
@@ -245,23 +236,14 @@ export class JobsRepository {
     }
   }
 
-  /** Owned, completed jobs saved before their pages were stored in Postgres. */
-  async jobsMissingPages(skip: string[] = [], limit = 50): Promise<Array<{ id: string; ownerId: string; url: string; title: string | null; bucket: string; key: string; documents: Array<{ key: string; url: string; title: string }> }>> {
+  /** The Markdown of a job, if it exists and belongs to the owner (when given). */
+  async getMarkdown(id: string, ownerId?: string): Promise<{ status: ScrapeJobStatus; markdown: string | null } | null> {
     const result = await this.pool.query(
-      `SELECT j.id, j.owner_id, j.url, j.title, j.r2_bucket, j.r2_key, j.documents FROM jobs j
-       WHERE j.owner_id IS NOT NULL AND j.status = 'completed' AND j.r2_bucket IS NOT NULL AND j.r2_key IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.job_id = j.id) AND j.id <> ALL($1::uuid[])
-       ORDER BY j.finished_at DESC LIMIT $2`,
-      [skip, limit],
+      `SELECT status, markdown FROM jobs WHERE id = $1 AND ($2::uuid IS NULL OR owner_id = $2)`,
+      [id, ownerId ?? null],
     );
-    return result.rows.map(row => ({
-      id: row.id, ownerId: row.owner_id, url: row.url, title: row.title,
-      bucket: row.r2_bucket, key: row.r2_key, documents: Array.isArray(row.documents) ? row.documents : [],
-    }));
-  }
-
-  async savePages(jobId: string, ownerId: string, pages: StoredPage[]): Promise<void> {
-    await insertPages(this.pool, jobId, ownerId, pages);
+    const row = result.rows[0];
+    return row ? { status: row.status, markdown: row.markdown ?? null } : null;
   }
 
   async updateCrawlProgress(id: string, completed: number): Promise<void> {
