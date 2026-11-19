@@ -37,12 +37,13 @@ test('website crawl enforces scope and filters unreadable, external and duplicat
     ]}};
   });
   const result = await client.crawlMarkdown('https://example.com/', async (count,total) => {progress.push([count,total]);});
-  assert.deepEqual(progress,[[1,0],[6,0]]); assert.equal(result.pageCount,2); assert.equal(result.pageTotal,7);
+  assert.deepEqual(progress,[[1,0],[2,0]]); assert.equal(result.pageCount,2); assert.equal(result.pageTotal,4);
   assert.equal(headers.authorization, undefined);
   assert.match(result.markdown,/Source: https:\/\/example.com\/a/); assert.match(result.markdown,/Source: https:\/\/example.com\/b/);
   assert.ok(!result.markdown.includes('outside.example')); assert.ok(!result.markdown.includes('sort=new'));
   assert.match(result.warning,/1 page\(s\) failed/);
   assert.match(result.warning,/builds its content with JavaScript/);
+  assert.match(result.warning,/2 of 4 attempted pages/);
 });
 
 test('crawl errors cancel the provider job and do not accept empty results', async t => {
