@@ -33,18 +33,34 @@ type AskCitation = {
   text: string;
 };
 
-type AskResponse = {
+/** One saved question and answer. */
+type ChatTurn = {
   question: string;
   answer: string;
   citations: AskCitation[];
-  /** Pages attached for this question, sent back with follow-ups. */
   sourceIds: string[];
 };
 
-/** The API accepts up to this many earlier turns in one chat. */
+type AskResponse = ChatTurn & { chatId: string };
+
+type ChatSummary = {
+  id: string;
+  title: string;
+  /** The scrape this chat is about, or null for all scrapes. */
+  jobId: string | null;
+  jobTitle: string | null;
+  turnCount: number;
+  updatedAt: string;
+};
+
+type SavedChat = ChatSummary & { turns: ChatTurn[] };
+
+/** A chat holds up to this many questions (the API's limit). */
 const MAX_CHAT_TURNS = 10;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Lowercase: the web proxy only forwards lowercase ids.
+const validId = (id?: string) => (id && UUID.test(id) ? id.toLowerCase() : undefined);
 
 const LIBRARY_SUGGESTIONS = [
   "What is this website or product about?",
@@ -58,16 +74,65 @@ const SCRAPE_SUGGESTIONS = [
   "What questions does this page answer?",
 ];
 
-/** The Ask page: a chat about all scrapes, or about one when `scrapeId` is set. */
-export function Ask({ scrapeId }: { scrapeId?: string }) {
+/** Which chat is shown. `nonce` changes whenever the chat panel should start over. */
+type View = { chatId?: string; scope?: string; nonce: number };
+
+const askUrl = (view: Omit<View, "nonce">) =>
+  view.chatId ? `/ask?chat=${view.chatId}` : view.scope ? `/ask?scrape=${view.scope}` : "/ask";
+
+/**
+ * The Ask page: saved chats on the side, the open chat in the middle.
+ * `/ask?chat=<id>` opens a saved chat; `/ask?scrape=<id>` starts one about a scrape.
+ */
+export function Ask({ scrapeId, chatId }: { scrapeId?: string; chatId?: string }) {
   const answersEnabled = useCapabilities().search.model !== null;
-  // Lowercase: the web proxy only forwards lowercase ids.
-  const scope = scrapeId && UUID.test(scrapeId) ? scrapeId.toLowerCase() : undefined;
+  const [view, setView] = useState<View>(() => ({ chatId: validId(chatId), scope: validId(scrapeId), nonce: 0 }));
+  const [listVersion, setListVersion] = useState(0);
+  const [listOpen, setListOpen] = useState(false);
+
+  // Switching chats updates the URL in place, so the page doesn't reload.
+  function show(next: Omit<View, "nonce">) {
+    window.history.replaceState(null, "", askUrl(next));
+    setView((current) => ({ ...next, nonce: current.nonce + 1 }));
+    setListOpen(false);
+  }
+
   return (
     <>
       {!answersEnabled && <AnswersSetup />}
-      {/* A new scope starts a new chat. */}
-      <Chat key={scope ?? "all"} scrapeId={answersEnabled ? scope : undefined} answersEnabled={answersEnabled} />
+      <section
+        className={`${card} relative flex h-[calc(100dvh-8rem)] min-h-[480px] overflow-hidden max-md:h-[calc(100dvh-10rem)]`}
+      >
+        {answersEnabled && (
+          <ChatList
+            activeId={view.chatId}
+            version={listVersion}
+            open={listOpen}
+            onOpen={(id) => show({ chatId: id })}
+            onNew={() => show({})}
+            onDeleted={(id) => {
+              setListVersion((v) => v + 1);
+              if (id === view.chatId) show({});
+            }}
+          />
+        )}
+        <Chat
+          key={view.nonce}
+          initialChatId={view.chatId}
+          scrapeId={answersEnabled ? view.scope : undefined}
+          answersEnabled={answersEnabled}
+          onSaved={(id) => {
+            if (id !== view.chatId) {
+              // A new chat was saved: give it its own URL without restarting the panel.
+              window.history.replaceState(null, "", askUrl({ chatId: id }));
+              setView((current) => ({ ...current, chatId: id }));
+            }
+            setListVersion((v) => v + 1);
+          }}
+          onNewChat={(scope) => show({ scope })}
+          onToggleList={answersEnabled ? () => setListOpen((open) => !open) : undefined}
+        />
+      </section>
     </>
   );
 }
@@ -82,12 +147,141 @@ function AnswersSetup() {
   );
 }
 
-function Chat({ scrapeId, answersEnabled }: { scrapeId?: string; answersEnabled: boolean }) {
+const ago = (value: string) => {
+  const minutes = Math.round((Date.now() - new Date(value).getTime()) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+};
+
+function ChatList({
+  activeId,
+  version,
+  open,
+  onOpen,
+  onNew,
+  onDeleted,
+}: {
+  activeId?: string;
+  version: number;
+  open: boolean;
+  onOpen: (id: string) => void;
+  onNew: () => void;
+  onDeleted: (id: string) => void;
+}) {
+  const [chats, setChats] = useState<ChatSummary[] | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api<ChatSummary[]>("chats?limit=50")
+      .then((list) => {
+        setChats(list);
+        setError("");
+      })
+      .catch((err: Error) => setError(err.message));
+  }, [version]);
+
+  async function remove(chat: ChatSummary) {
+    if (!window.confirm(`Delete the chat “${chat.title}”?`)) return;
+    try {
+      await api(`chats/${chat.id}`, { method: "DELETE" });
+      onDeleted(chat.id);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  return (
+    <aside
+      className={`${open ? "flex" : "hidden"} absolute inset-0 z-20 w-full flex-col border-r border-slate-200/70 bg-white md:static md:flex md:w-64 md:shrink-0 md:bg-slate-50/60`}
+      aria-label="Saved chats"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 px-4 py-3">
+        <span className="text-[13px] font-semibold text-slate-700">Chats</span>
+        <button type="button" className={btn("secondary", "sm")} onClick={onNew}>
+          <Icon name="plus" size={14} /> New chat
+        </button>
+      </div>
+      <div className="flex-1 overflow-y-auto p-2">
+        {error && <p className="px-2 py-1 text-xs text-red-600">{error}</p>}
+        {!chats && !error && (
+          <p className="flex items-center gap-2 px-2 py-2 text-xs text-slate-500">
+            <span className={loader} /> Loading chats…
+          </p>
+        )}
+        {chats?.length === 0 && (
+          <p className="px-2 py-2 text-xs leading-relaxed text-slate-500">
+            No saved chats yet. Questions you ask are saved here automatically.
+          </p>
+        )}
+        <ul className="flex flex-col gap-0.5">
+          {chats?.map((chat) => (
+            <li key={chat.id} className="group relative">
+              <button
+                type="button"
+                onClick={() => onOpen(chat.id)}
+                aria-current={chat.id === activeId ? "page" : undefined}
+                className={`flex w-full flex-col items-start gap-0.5 rounded-lg px-2.5 py-2 pr-8 text-left transition-colors ${
+                  chat.id === activeId ? "bg-brand-50 ring-1 ring-brand-100" : "hover:bg-slate-100/80"
+                }`}
+              >
+                <span className={`w-full truncate text-[13px] ${chat.id === activeId ? "font-semibold text-brand-800" : "font-medium text-slate-800"}`}>
+                  {chat.title}
+                </span>
+                <span className="flex w-full items-center gap-1.5 truncate text-[11px] text-slate-400">
+                  {chat.jobId && (
+                    <span className="inline-flex min-w-0 items-center gap-1 truncate" title={chat.jobTitle ?? undefined}>
+                      <Icon name="files" size={11} />
+                      <span className="truncate">{chat.jobTitle ?? "Scrape"}</span>
+                      <span>·</span>
+                    </span>
+                  )}
+                  <span className="shrink-0">{ago(chat.updatedAt)}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void remove(chat)}
+                className="absolute top-2 right-1.5 grid size-6 place-items-center rounded-md text-xs text-slate-400 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-slate-200/70 hover:text-slate-700 focus:opacity-100"
+                title="Delete chat"
+                aria-label={`Delete chat ${chat.title}`}
+              >
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </aside>
+  );
+}
+
+function Chat({
+  initialChatId,
+  scrapeId,
+  answersEnabled,
+  onSaved,
+  onNewChat,
+  onToggleList,
+}: {
+  initialChatId?: string;
+  scrapeId?: string;
+  answersEnabled: boolean;
+  onSaved: (chatId: string) => void;
+  onNewChat: (scope?: string) => void;
+  onToggleList?: () => void;
+}) {
   const [mode, setMode] = useState<Mode>(answersEnabled ? "chat" : "search");
-  const [scrape, setScrape] = useState<Job | null>(null);
-  const [scrapeError, setScrapeError] = useState("");
+  const [chatId, setChatId] = useState(initialChatId);
+  const [loadingChat, setLoadingChat] = useState(Boolean(initialChatId));
+  // The scrape this chat is about: from the URL for a new chat, from the saved chat otherwise.
+  const [scope, setScope] = useState(scrapeId);
+  const [scopeTitle, setScopeTitle] = useState<string | null>(null);
+  const [scopeError, setScopeError] = useState("");
   const [input, setInput] = useState("");
-  const [turns, setTurns] = useState<AskResponse[]>([]);
+  const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [pending, setPending] = useState<string | null>(null);
   const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
   const [busy, setBusy] = useState(false);
@@ -98,11 +292,26 @@ function Chat({ scrapeId, answersEnabled }: { scrapeId?: string; answersEnabled:
   const chatting = mode === "chat";
 
   useEffect(() => {
-    if (!scrapeId) return;
+    if (!initialChatId) return;
+    api<SavedChat>(`chats/${initialChatId}`)
+      .then((chat) => {
+        setTurns(chat.turns);
+        setScope(chat.jobId ?? undefined);
+        if (chat.jobId) setScopeTitle(chat.jobTitle ?? "this scrape");
+      })
+      .catch((err: Error) => {
+        setError(err.message);
+        setChatId(undefined);
+      })
+      .finally(() => setLoadingChat(false));
+  }, [initialChatId]);
+
+  useEffect(() => {
+    if (!scrapeId || initialChatId) return;
     api<Job>(`scrape/${scrapeId}`)
-      .then(setScrape)
-      .catch((err: Error) => setScrapeError(err.message));
-  }, [scrapeId]);
+      .then((job) => setScopeTitle(job.title || job.url))
+      .catch((err: Error) => setScopeError(err.message));
+  }, [scrapeId, initialChatId]);
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -119,7 +328,7 @@ function Chat({ scrapeId, answersEnabled }: { scrapeId?: string; answersEnabled:
 
   async function send(text?: string) {
     const q = (text ?? input).trim();
-    if (!q || busy || (chatting && chatFull)) return;
+    if (!q || busy || loadingChat || (chatting && chatFull)) return;
     setBusy(true);
     setError("");
     try {
@@ -128,13 +337,11 @@ function Chat({ scrapeId, answersEnabled }: { scrapeId?: string; answersEnabled:
         setInput("");
         const res = await api<AskResponse>("ask", {
           method: "POST",
-          body: JSON.stringify({
-            question: q,
-            ...(scrapeId ? { jobId: scrapeId } : {}),
-            history: turns.map(({ question, answer, sourceIds }) => ({ question, answer, sourceIds })),
-          }),
+          body: JSON.stringify({ question: q, ...(chatId ? { chatId } : scope ? { jobId: scope } : {}) }),
         });
         setTurns((all) => [...all, res]);
+        setChatId(res.chatId);
+        onSaved(res.chatId);
       } else {
         setSearchResponse(null);
         setSearchResponse(
@@ -151,43 +358,38 @@ function Chat({ scrapeId, answersEnabled }: { scrapeId?: string; answersEnabled:
     }
   }
 
-  function newChat() {
-    setTurns([]);
-    setError("");
-    setInput("");
-    textarea.current?.focus();
-  }
-
-  const scopeTitle = scrape?.title || scrape?.url;
-  const empty = chatting ? !turns.length && !pending : !searchResponse;
+  const empty = chatting ? !turns.length && !pending && !loadingChat : !searchResponse;
 
   return (
-    <section
-      className={`${card} flex h-[calc(100dvh-8rem)] min-h-[480px] flex-col overflow-hidden max-md:h-[calc(100dvh-10rem)]`}
-    >
+    <div className="flex min-w-0 flex-1 flex-col">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 px-5 py-3 max-sm:px-4">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-brand-100">
-            <Icon name={scrapeId ? "files" : chatting ? "sparkles" : "search"} size={17} />
+          {onToggleList && (
+            <button type="button" className={`${btn("ghost", "icon")} md:hidden`} onClick={onToggleList} title="Chats" aria-label="Show chats">
+              <Icon name="grid" size={16} />
+            </button>
+          )}
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-brand-100 max-sm:hidden">
+            <Icon name={scope ? "files" : chatting ? "sparkles" : "search"} size={17} />
           </span>
           <div className="min-w-0">
-            <h1 className="text-[15px] font-semibold text-slate-900">
-              {scrapeId ? "Chat with this scrape" : chatting ? "Ask AI" : "Search"}
+            <h1 className="truncate text-[15px] font-semibold text-slate-900">
+              {!chatting ? "Search" : turns[0]?.question ? turns[0].question : scope ? "Chat with this scrape" : "Ask AI"}
             </h1>
             <p className="truncate text-xs text-slate-500">
-              {scrapeId ? (
+              {chatting && scope ? (
                 <>
-                  {scrapeError ? (
-                    <span className="text-red-600">{scrapeError}</span>
+                  {scopeError ? (
+                    <span className="text-red-600">{scopeError}</span>
                   ) : (
-                    <Link className="hover:text-brand-700" href={`/scrapes/${scrapeId}`}>
+                    <Link className="hover:text-brand-700" href={`/scrapes/${scope}`}>
                       {scopeTitle ?? "Loading scrape…"}
                     </Link>
                   )}
                   {" · "}
-                  <Link className="font-medium text-brand-600 hover:text-brand-800" href="/ask">
+                  <button type="button" className="font-medium text-brand-600 hover:text-brand-800" onClick={() => onNewChat()}>
                     Chat with all scrapes
-                  </Link>
+                  </button>
                 </>
               ) : chatting ? (
                 "Answers with sources from everything you’ve scraped"
@@ -198,7 +400,7 @@ function Chat({ scrapeId, answersEnabled }: { scrapeId?: string; answersEnabled:
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {answersEnabled && !scrapeId && (
+          {answersEnabled && (
             <div className={segmented} role="tablist" aria-label="Mode">
               {(
                 [
@@ -223,20 +425,26 @@ function Chat({ scrapeId, answersEnabled }: { scrapeId?: string; answersEnabled:
             </div>
           )}
           {chatting && turns.length > 0 && (
-            <button type="button" className={btn("secondary", "sm")} onClick={newChat} disabled={busy}>
-              <Icon name="plus" size={14} /> New chat
+            <button type="button" className={`${btn("secondary", "sm")} md:hidden`} onClick={() => onNewChat(scope)} disabled={busy}>
+              <Icon name="plus" size={14} /> New
             </button>
           )}
         </div>
       </header>
 
-      <div ref={scroller} className="flex-1 overflow-y-auto px-5 py-6 max-sm:px-3" aria-live="polite" aria-busy={busy}>
+      <div ref={scroller} className="flex-1 overflow-y-auto px-5 py-6 max-sm:px-3" aria-live="polite" aria-busy={busy || loadingChat}>
         <div className="mx-auto flex max-w-3xl flex-col gap-6">
+          {chatting && loadingChat && (
+            <p className="inline-flex items-center gap-2 self-center py-10 text-[13px] text-slate-500">
+              <span className={loader} /> Loading chat…
+            </p>
+          )}
+
           {empty && (
             <EmptyState
               chatting={chatting}
-              scopeTitle={scrapeId ? (scopeTitle ?? "this scrape") : undefined}
-              suggestions={scrapeId ? SCRAPE_SUGGESTIONS : LIBRARY_SUGGESTIONS}
+              scopeTitle={scope ? (scopeTitle ?? "this scrape") : undefined}
+              suggestions={scope ? SCRAPE_SUGGESTIONS : LIBRARY_SUGGESTIONS}
               disabled={busy}
               onPick={(text) => void send(text)}
             />
@@ -286,13 +494,13 @@ function Chat({ scrapeId, answersEnabled }: { scrapeId?: string; answersEnabled:
                   ? "This chat is full. Start a new chat to keep asking."
                   : turns.length
                     ? "Ask a follow-up question…"
-                    : scrapeId
+                    : scope
                       ? "Ask anything about this scrape…"
                       : "Ask anything about your scrapes…"
             }
             maxLength={1000}
             value={input}
-            disabled={busy || (chatting && chatFull)}
+            disabled={busy || loadingChat || (chatting && chatFull)}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -304,7 +512,7 @@ function Chat({ scrapeId, answersEnabled }: { scrapeId?: string; answersEnabled:
           />
           <button
             className={btn("primary", "icon")}
-            disabled={busy || !input.trim() || (chatting && chatFull)}
+            disabled={busy || loadingChat || !input.trim() || (chatting && chatFull)}
             title={chatting ? "Send" : "Search"}
             aria-label={chatting ? "Send" : "Search"}
           >
@@ -313,11 +521,11 @@ function Chat({ scrapeId, answersEnabled }: { scrapeId?: string; answersEnabled:
         </div>
         <p className="mx-auto mt-2 max-w-3xl px-1 text-[11px] text-slate-400">
           {chatting
-            ? `Enter to send, Shift+Enter for a new line. Answers use only your scraped pages${turns.length ? ` · ${turns.length}/${MAX_CHAT_TURNS} questions` : ""}.`
+            ? `Enter to send, Shift+Enter for a new line. Chats are saved automatically${turns.length ? ` · ${turns.length}/${MAX_CHAT_TURNS} questions` : ""}.`
             : "Keyword search over your scraped pages."}
         </p>
       </form>
-    </section>
+    </div>
   );
 }
 
@@ -385,7 +593,7 @@ function AssistantShell({ children }: { children: ReactNode }) {
   );
 }
 
-function AssistantMessage({ turn }: { turn: AskResponse }) {
+function AssistantMessage({ turn }: { turn: ChatTurn }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
     await navigator.clipboard.writeText(turn.answer);
