@@ -58,7 +58,7 @@ Start Docker and your local Kubernetes cluster, then run:
 make run
 ```
 
-Requires Docker, `kubectl` and OpenSSL. The `make scrape` helper and local builds also use Node.js 22 or newer. The setup supports OrbStack (your current cluster), kind and minikube, with a default StorageClass. For kind, the `kind` CLI is also needed; for minikube, its CLI is needed. The selected Kubernetes context is printed before setup.
+Requires Docker, `kubectl`, OpenSSL and Kubernetes 1.29 or newer (the worker uses a native sidecar container; `deploy.sh` checks this). The `make scrape` helper and local builds also use Node.js 22 or newer. The setup supports OrbStack (your current cluster), kind and minikube, with a default StorageClass. For kind, the `kind` CLI is also needed; for minikube, its CLI is needed. The selected Kubernetes context is printed before setup.
 
 This command builds the application and Firecrawl Local images, makes them available to the cluster, applies your R2 credentials, generates the remaining credentials, deploys PostgreSQL, starts Next.js, the API and the worker with its Firecrawl Local sidecar, and forwards the web app to **http://localhost:3000**. No `.env` file, manual image edits, or separate API-key generation is needed. The first startup downloads images and compiles Firecrawl Local, which can take several minutes; later builds reuse the Docker cache.
 
@@ -105,7 +105,7 @@ The browser stays signed in with a seven-day HttpOnly, SameSite=Lax session cook
 
 This POC supports registration and sign-in, without email verification, password reset, social login, or team management. Keep it on your local cluster. For HTTPS hosting, set `COOKIE_SECURE=true` on Next.js; local HTTP uses `false`.
 
-Website mode uses the [Firecrawl crawl API](https://docs.firecrawl.dev/api-reference/endpoint/crawl-post) and is bounded to 25 pages, excludes external links and subdomains, treats query-string variants as one page, and fetches one page at a time. Progress shows pages collected so far; the attempted total appears when the crawl completes. It does not guarantee every page is discoverable or accessible: login-only, robots-blocked, unlinked and failed pages may be omitted. A crawl with no readable pages fails.
+Website mode uses the [Firecrawl crawl API](https://docs.firecrawl.dev/api-reference/endpoint/crawl-post) and is bounded to 25 pages, excludes external links and subdomains, treats query-string variants as one page, and fetches one page at a time. Firecrawl Local still visits each query-string variant (such as `/?page=2` or links with `?utm_*`), and each one uses part of the 25-page budget, so query-heavy sites can return fewer than 25 distinct pages. Progress shows pages collected so far; the attempted total appears when the crawl completes. It does not guarantee every page is discoverable or accessible: login-only, robots-blocked, unlinked and failed pages may be omitted. A crawl with no readable pages fails.
 
 To submit website mode through the API, send `{ "url": "https://example.com/", "mode": "crawl" }` to `POST /api/scrape`. Omitting `mode` keeps single-page behavior. Status includes `kind`, `pageCount`, `pageTotal` and `warning`. The response is immediately `202`; the existing worker runs discovery and scraping in the background.
 

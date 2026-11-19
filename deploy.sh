@@ -22,6 +22,9 @@ case "$CONTEXT" in
   *) die "This POC setup supports OrbStack, kind and minikube. Select your local context first." ;;
 esac
 kubectl --context "$CONTEXT" cluster-info >/dev/null
+# The Firecrawl Local sidecar is a native sidecar (init container with restartPolicy: Always).
+K8S_MINOR="$(kubectl --context "$CONTEXT" get --raw /version | sed -n 's/.*"minor": *"\([0-9]*\).*/\1/p')"
+[ "${K8S_MINOR:-0}" -ge 29 ] || die "Kubernetes 1.29 or newer is required (found 1.${K8S_MINOR:-unknown})."
 if [ "$CONTEXT" = minikube ]; then command -v minikube >/dev/null; fi
 if [[ "$CONTEXT" = kind-* ]]; then command -v kind >/dev/null; fi
 IMAGE="nex-scraper-api:local-$(date +%s)-$(openssl rand -hex 3)"
