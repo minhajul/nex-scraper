@@ -298,10 +298,16 @@ job, so it is searchable as soon as the job finishes. No external search service
   words in other scripts, such as Bangla, match as written. Results include a short snippet. The
   first 150,000 characters of each page are indexed, which keeps the index under Postgres's
   1 MB limit for text in any script; Ask still reads the whole page.
-- **Ask** (`POST /api/ask`) sends the full Markdown of the best-matching pages (5 by default, up to
-  about 300 KB of text in total) to Claude as documents with citations enabled. Claude
-  (`claude-opus-5-5` by default, through the Anthropic Messages API) answers only from those pages;
-  the answer carries `[n]` markers, and each source shows the passage Claude quoted.
+- **Ask** (`POST /api/ask`) is a chat. Each question sends the full Markdown of the best-matching
+  pages (5 by default) to Claude (`claude-opus-5-5` by default, through the Anthropic Messages API)
+  as documents with citations enabled. Claude answers only from those pages; answers carry `[n]`
+  markers, and each cited source shows the passage Claude quoted.
+  - Follow-ups send the earlier turns as `history: [{ question, answer, sourceIds }]`, where
+    `sourceIds` comes from each earlier response. The server keeps no chat state.
+  - Earlier pages are re-attached in their original order, so `[n]` numbers stay the same for the
+    whole chat and prompt caching reuses them. New pages are searched using the last two questions
+    as well, so short follow-ups such as "how long does that take?" still find the right pages.
+  - One chat holds up to 10 earlier turns and about 300 KB of page text in total.
 - Set `ANTHROPIC_API_KEY` in the `anthropic-credentials` secret (see
   `k8s/secrets.local.yaml.example`), then `make secrets && make restart`. `ANTHROPIC_MODEL`
   overrides the model. Without a key, search still works and the Ask page explains how to enable it.
