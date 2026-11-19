@@ -18,6 +18,7 @@ export function Workspace({
   children: React.ReactNode;
 }) {
   const searchEnabled = capabilities.search.enabled;
+  const answersEnabled = capabilities.search.model !== null;
   const pathname = usePathname();
   const router = useRouter();
   const [error, setError] = useState("");
@@ -79,10 +80,10 @@ export function Workspace({
             <Icon name="sparkles" size={16} />
           </span>
           <strong className="mt-3 block text-[13px] font-semibold text-slate-900">
-            {searchEnabled ? "Ask your scrapes" : "AI answers are off"}
+            {answersEnabled ? "Ask your scrapes" : "AI answers are off"}
           </strong>
           <p className="mt-1 text-xs leading-relaxed text-slate-500">
-            {searchEnabled
+            {answersEnabled
               ? "Finished scrapes are searchable right away, so you can ask questions and get answers with sources."
               : "Add an Anthropic API key to ask questions about your scrapes."}
           </p>
@@ -127,14 +128,14 @@ export function Workspace({
             <span
               className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-xs text-slate-600 ring-1 ring-slate-200/80"
               title={
-                searchEnabled
+                answersEnabled
                   ? "Storage connected and AI answers are on"
                   : "Storage connected; AI answers are not configured"
               }
             >
               <span className="size-2 rounded-full bg-emerald-500 ring-3 ring-emerald-100" />
               Storage connected
-              {searchEnabled && (
+              {answersEnabled && (
                 <span className="text-slate-400">· AI answers on</span>
               )}
             </span>
