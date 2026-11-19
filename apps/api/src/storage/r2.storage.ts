@@ -37,7 +37,6 @@ export class R2Storage {
     key: string,
     content: string,
     contentType = 'text/markdown; charset=utf-8',
-    metadata?: Record<string, string>,
   ): Promise<StoredObject> {
     try {
       await this.s3.send(
@@ -46,7 +45,6 @@ export class R2Storage {
           Key: key,
           Body: content,
           ContentType: contentType,
-          Metadata: metadata,
         }),
         { abortSignal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) },
       );

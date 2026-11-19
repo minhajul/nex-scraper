@@ -1,7 +1,7 @@
 import { logger } from './logger';
 import { FirecrawlClient } from './firecrawl/firecrawl.client';
 import { R2Storage } from './storage/r2.storage';
-import { JobsRepository, SearchDocument } from './jobs/repository';
+import { JobsRepository } from './jobs/repository';
 
 export class ScrapeProcessor {
   constructor(
@@ -26,18 +26,10 @@ export class ScrapeProcessor {
       const { markdown, title } = result;
       const key = `scrapes/${jobId}.md`;
       const stored = await this.storage.putText(key, markdown);
-      const pages = result.pages ?? [{ url: job.url, title, markdown }];
-      const documents: SearchDocument[] = job.ownerId ? await Promise.all(
-        pages.map(async (page, index) => {
-          const documentKey = `documents/${job.ownerId}/${jobId}/${index + 1}.md`;
-          await this.storage.putText(documentKey, page.markdown, undefined, {
-            owner_id: job.ownerId!, job_id: jobId,
-          });
-          return { key: documentKey, url: page.url, title: page.title ?? page.url };
-        }),
-      ) : [];
+      const pages = (result.pages ?? [{ url: job.url, title, markdown }])
+        .map(page => ({ url: page.url, title: page.title ?? page.url, markdown: page.markdown }));
       const completed = await this.repository.markCompleted(jobId, {
-        documents,
+        pages,
         bucket: stored.bucket,
         key: stored.key,
         title,

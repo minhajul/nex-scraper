@@ -86,33 +86,25 @@ test('website jobs record progress and save combined content with page details',
   assert.deepEqual(f.uploads,['scrapes/first.md']);
 });
 
-test('owned crawls upload individual page documents and publish their manifest', async () => {
+test('crawl pages are passed to the repository to store for search', async () => {
   const f = fixture();
   Object.assign(f.rows.get('first'), { kind: 'crawl', ownerId: 'alice' });
   f.firecrawl.crawlMarkdown = async () => ({ markdown: 'Combined', pages: [
     { url: 'https://example.com/', title: 'Home', markdown: 'Home content' },
-    { url: 'https://example.com/about', title: 'About', markdown: 'About content' },
+    { url: 'https://example.com/about', markdown: 'About content' },
   ] });
-  f.storage.putText = async (key, content, type, metadata) => {
-    f.uploads.push(key);
-    if (key.startsWith('documents/')) assert.deepEqual(metadata, { owner_id: 'alice', job_id: 'first' });
-    return { bucket: 'test', key, sizeBytes: Buffer.byteLength(content) };
-  };
   await f.processor.process('first');
-  assert.deepEqual(f.rows.get('first').documents, [
-    { key: 'documents/alice/first/1.md', url: 'https://example.com/', title: 'Home' },
-    { key: 'documents/alice/first/2.md', url: 'https://example.com/about', title: 'About' },
+  assert.deepEqual(f.uploads, ['scrapes/first.md']);
+  assert.deepEqual(f.rows.get('first').pages, [
+    { url: 'https://example.com/', title: 'Home', markdown: 'Home content' },
+    { url: 'https://example.com/about', title: 'https://example.com/about', markdown: 'About content' },
   ]);
 });
 
-test('partial document uploads cannot publish a completed searchable manifest', async () => {
+test('a single-page scrape is stored as one page', async () => {
   const f = fixture();
   f.rows.get('first').ownerId = 'alice';
-  f.storage.putText = async key => {
-    if (key.startsWith('documents/')) throw new Error('document upload failed');
-    return { bucket: 'test', key, sizeBytes: 8 };
-  };
-  await assert.rejects(f.processor.process('first'), /document upload failed/);
-  assert.equal(f.rows.get('first').status, 'failed');
-  assert.equal(f.rows.get('first').documents, undefined);
+  await f.processor.process('first');
+  assert.deepEqual(f.rows.get('first').pages, [{ url: 'https://example.com/', title: 'https://example.com/', markdown: '# Result' }]);
 });
+

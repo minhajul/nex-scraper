@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SearchService } from './search.service';
+import { MatchedPage, SearchService } from './search.service';
 import { ClaudeAnswerClient } from './llm.client';
 import { readAnswerConfig } from './config';
 
@@ -17,6 +17,33 @@ export interface AskResponse {
   question: string;
   answer: string;
   citations: AskCitation[];
+}
+
+const SYSTEM_PROMPT = `You answer questions about web pages the user has scraped. The pages are attached as documents.
+Answer only from those documents. If they do not contain the answer, say so plainly instead of guessing.
+Keep answers concise and well organized, and cite the passages you rely on.`;
+
+/** Most page text sent with one question (about 75-100k tokens). */
+const MAX_SOURCE_CHARS = 300_000;
+
+/**
+ * Pages in relevance order until the character budget is used. A first page
+ * larger than the budget is shortened, and the cut is marked in its text.
+ */
+function withinBudget(pages: MatchedPage[]): MatchedPage[] {
+  const chosen: MatchedPage[] = [];
+  let used = 0;
+  for (const page of pages) {
+    if (used + page.markdown.length <= MAX_SOURCE_CHARS) {
+      chosen.push(page);
+      used += page.markdown.length;
+    } else if (!chosen.length) {
+      const omitted = page.markdown.length - MAX_SOURCE_CHARS;
+      chosen.push({ ...page, markdown: `${page.markdown.slice(0, MAX_SOURCE_CHARS)}\n\n[The rest of this page, ${omitted} characters, was left out because it is too long.]` });
+      break;
+    }
+  }
+  return chosen;
 }
 
 @Injectable()
@@ -35,39 +62,22 @@ export class AskService {
       throw new ServiceUnavailableException('AI Q&A is not configured yet. Set ANTHROPIC_API_KEY to enable it.');
     }
 
-    const searchRes = await this.searchService.search(question, ownerId, topK);
-    const citations: AskCitation[] = searchRes.results.slice(0, topK).map((r) => ({
-      id: r.id,
-      jobId: r.jobId,
-      title: r.title,
-      url: r.url,
-      text: r.text,
-    }));
-
-    if (!citations.length) {
+    const pages = withinBudget(await this.searchService.matchPages(question, ownerId, topK));
+    if (!pages.length) {
       return {
         question,
-        answer: "I couldn't find any relevant passages in your saved documents to answer this question. Make sure your scrapes have completed and indexed.",
+        answer: "I couldn't find anything in your scraped pages that matches this question. Try different words, or scrape a page that covers it.",
         citations: [],
       };
     }
 
-    const systemPrompt = `You are an AI research assistant answering questions using ONLY the provided references from web documents.
-Instructions:
-- Base your answers strictly on the provided references.
-- Always include citations in brackets like [1], [2] when referencing information from a source.
-- If the sources do not provide sufficient information, state that clearly.
-- Be concise, direct, and well-structured.`;
-
-    const context = citations
-      .map((c, i) => `[Source ${i + 1}] Title: ${c.title}\nURL: ${c.url}\nContent:\n${c.text}`)
-      .join('\n\n---\n\n');
-
-    const prompt = `Sources:\n${context}\n\nQuestion: ${question}`;
-
     try {
-      const answer = await ClaudeAnswerClient.fromApiKey(apiKey, model).generate({ system: systemPrompt, prompt });
-      return { question, answer, citations };
+      const answer = await ClaudeAnswerClient.fromApiKey(apiKey, model).generate({ system: SYSTEM_PROMPT, question, sources: pages });
+      const citations: AskCitation[] = pages.map((page, index) => ({
+        id: page.id, jobId: page.jobId, title: page.title, url: page.url,
+        text: answer.quotes.get(index) ?? page.text,
+      }));
+      return { question, answer: answer.text, citations };
     } catch (error) {
       const detail = describeError(error);
       this.logger.error(`AI Q&A generation failed: ${detail}`);

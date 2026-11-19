@@ -1,7 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 require('reflect-metadata');
-const { SearchClient } = require('../dist/search/search.client');
 const { SearchService } = require('../dist/search/search.service');
 const { ClaudeAnswerClient } = require('../dist/search/llm.client');
 const { AskService } = require('../dist/search/ask.service');
@@ -9,43 +8,28 @@ const { SearchController, SearchDto, AskDto } = require('../dist/search/search.c
 const { plainToInstance } = require('class-transformer');
 const { validate } = require('class-validator');
 
-test('managed search applies the authenticated folder prefix before retrieval', async () => {
-  const client = new SearchClient('account', 'instance', 'secret', 'default', async (url, options) => {
-    assert.equal(url, 'https://api.cloudflare.com/client/v4/accounts/account/ai-search/namespaces/default/instances/instance/search');
-    assert.equal(options.headers.Authorization, 'Bearer secret');
-    assert.deepEqual(JSON.parse(options.body), { query: 'pricing', ai_search_options: { retrieval: { filters: {
-      folder: { $gte: 'documents/alice/', $lt: 'documents/alice0' },
-    } } } });
-    return Response.json({ success: true, result: { chunks: [{ id: 'one', score: .8, text: 'Prices', item: { key: 'documents/alice/job/1.md' } }] } });
-  });
-  assert.equal((await client.search('pricing', 'alice'))[0].text, 'Prices');
+function fakePool(rows, check = () => {}) {
+  return { pool: { query: async (sql, params) => { check(sql, params); return { rows }; } } };
+}
+
+test('search ranks the owner\'s completed pages with Postgres full-text search', async () => {
+  const service = new SearchService(fakePool(
+    [{ id: '7', job_id: 'job', title: 'Pricing', url: 'https://example.com/p', score: '0.42', text: 'Plans start at <b>$10</b>' }],
+    (sql, params) => {
+      assert.match(sql, /p\.owner_id = \$1 AND p\.search @@ q\.query/);
+      assert.match(sql, /j\.status = 'completed'/);
+      assert.match(sql, /to_tsvector\('english', \$2\)/);
+      assert.deepEqual(params, ['alice', 'pricing plans', 20]);
+    },
+  ));
+  assert.deepEqual(await service.search('pricing plans', 'alice'), { query: 'pricing plans', results: [
+    { id: '7', score: 0.42, text: 'Plans start at <b>$10</b>', jobId: 'job', title: 'Pricing', url: 'https://example.com/p' },
+  ] });
 });
 
-test('provider errors and malformed responses are rejected', async () => {
-  for (const response of [new Response('secret internal error', { status: 500 }), Response.json({ success: false }), Response.json({ success: true, result: { chunks: 'invalid' } })]) {
-    await assert.rejects(new SearchClient('a', 'b', 'secret', 'default', async () => response).search('q', 'owner'));
-  }
-});
-
-test('search only returns documents belonging to completed jobs of the caller', async t => {
-  t.mock.method(SearchClient.prototype, 'search', async () => [
-    { id: 'good', score: .9, text: 'Owned text', item: { key: 'owned' } },
-    { id: 'other', score: .8, text: 'Other user secret', item: { key: 'other' } },
-    { id: 'failed', score: .7, text: 'Failed upload', item: { key: 'failed' } },
-  ]);
-  const service = new SearchService({ get: () => 'configured' }, { pool: { query: async (sql, params) => {
-    assert.match(sql, /j.owner_id = \$1 AND j.status = 'completed'/);
-    assert.equal(params[0], 'alice');
-    return { rows: [{ id: 'job', document: { key: 'owned', title: 'Page', url: 'https://example.com' } }] };
-  } } });
-  assert.deepEqual((await service.search('query', 'alice')).results, [
-    { id: 'good', score: .9, text: 'Owned text', jobId: 'job', title: 'Page', url: 'https://example.com' },
-  ]);
-});
-
-test('search requires a user session and reports missing configuration safely', async () => {
-  const service = new SearchService({ get: () => undefined }, {});
-  await assert.rejects(service.search('q', 'alice'), e => e.getStatus() === 503);
+test('search failures are reported without database details', async () => {
+  const service = new SearchService({ pool: { query: async () => { throw new Error('relation "pages" secret detail'); } } });
+  await assert.rejects(service.search('q', 'alice'), e => e.getStatus() === 503 && !/secret/.test(e.message));
   assert.throws(() => new SearchController(service).search({ query: 'q' }, {}), e => e.getStatus() === 401);
 });
 
@@ -60,21 +44,33 @@ function fakeAnthropic(handler) {
   return { beta: { messages: { create: async params => handler(params) } } };
 }
 
-test('claude answer client sends the grounded prompt and returns the text answer', async () => {
+const SOURCES = [
+  { title: 'Pricing', url: 'https://ex.com/p', markdown: 'Price is $10/mo' },
+  { title: 'Shipping', url: 'https://ex.com/s', markdown: 'Kits ship in 3 days' },
+];
+
+test('claude answer client sends whole pages as cited documents and numbers the citations', async () => {
   let sent;
   const client = new ClaudeAnswerClient(fakeAnthropic(params => {
     sent = params;
-    return { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: ' The price is $10/mo [1]. ' }] };
+    return { stop_reason: 'end_turn', content: [
+      { type: 'thinking', thinking: '' },
+      { type: 'text', text: 'It costs $10 a month', citations: [{ type: 'char_location', document_index: 0, cited_text: 'Price is $10/mo ' }] },
+      { type: 'text', text: ' and ships in 3 days.', citations: [{ type: 'char_location', document_index: 1, cited_text: 'Kits ship in 3 days' }] },
+    ] };
   }));
-  const answer = await client.generate({ system: 'system prompt', prompt: 'user prompt' });
-  assert.equal(answer, 'The price is $10/mo [1].');
+  const answer = await client.generate({ system: 'system prompt', question: 'Price and shipping?', sources: SOURCES });
+  assert.equal(answer.text, 'It costs $10 a month[1] and ships in 3 days.[2]');
+  assert.deepEqual([...answer.quotes], [[0, 'Price is $10/mo'], [1, 'Kits ship in 3 days']]);
   assert.equal(sent.model, 'claude-opus-5-5');
   assert.equal(sent.system, 'system prompt');
-  assert.deepEqual(sent.messages, [{ role: 'user', content: 'user prompt' }]);
+  const [doc, , question] = sent.messages[0].content;
+  assert.deepEqual(doc, { type: 'document', source: { type: 'text', media_type: 'text/plain', data: 'Price is $10/mo' },
+    title: 'Pricing', context: 'URL: https://ex.com/p', citations: { enabled: true } });
+  assert.deepEqual(question, { type: 'text', text: 'Price and shipping?' });
   assert.deepEqual(sent.output_config, { effort: 'medium' });
   assert.equal(sent.fallbacks, 'default');
   assert.deepEqual(sent.betas, ['server-side-fallback-2026-07-01']);
-  assert.equal(sent.temperature, undefined);
 });
 
 test('claude answer client only requests fallbacks on models that support them', async () => {
@@ -83,7 +79,7 @@ test('claude answer client only requests fallbacks on models that support them',
     sent = params;
     return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] };
   }), 'claude-haiku-5-5');
-  await client.generate({ system: 's', prompt: 'p' });
+  await client.generate({ system: 's', question: 'q', sources: SOURCES });
   assert.equal(sent.model, 'claude-haiku-5-5');
   assert.equal(sent.fallbacks, undefined);
   assert.equal(sent.betas, undefined);
@@ -94,49 +90,65 @@ test('claude answer client rejects refusals and empty answers', async () => {
     { stop_reason: 'refusal', content: [] },
     { stop_reason: 'end_turn', content: [{ type: 'text', text: '   ' }] },
   ]) {
-    await assert.rejects(new ClaudeAnswerClient(fakeAnthropic(() => response)).generate({ system: 's', prompt: 'p' }));
+    await assert.rejects(new ClaudeAnswerClient(fakeAnthropic(() => response)).generate({ system: 's', question: 'q', sources: SOURCES }));
   }
 });
 
-test('ask service synthesizes grounded answer with citations and handles empty results', async () => {
-  const mockSearch = {
-    search: async () => ({
-      query: 'what is price?',
-      results: [
-        { id: 'c1', score: 0.9, text: 'Price is $10/mo', jobId: 'job1', title: 'Pricing', url: 'https://ex.com/p' },
-      ],
-    }),
-  };
-
+test('ask service answers from matching pages and returns quoted citations', async () => {
+  const pages = [
+    { id: '1', jobId: 'job1', title: 'Pricing', url: 'https://ex.com/p', text: 'Price is <b>$10</b>/mo', markdown: 'Price is $10/mo', score: 0.9 },
+    { id: '2', jobId: 'job1', title: 'About', url: 'https://ex.com/a', text: 'About us', markdown: 'About us', score: 0.2 },
+  ];
   const config = { get: (k) => (k === 'ANTHROPIC_API_KEY' ? 'sk-test' : undefined) };
-  const askService = new AskService(config, mockSearch);
+  const askService = new AskService(config, { matchPages: async (q, owner, limit) => {
+    assert.deepEqual([q, owner, limit], ['what is price?', 'alice', 5]);
+    return pages;
+  } });
 
   const originalGenerate = ClaudeAnswerClient.prototype.generate;
-  ClaudeAnswerClient.prototype.generate = async function ({ system, prompt }) {
-    assert.match(system, /ONLY the provided references/);
-    assert.match(prompt, /Price is \$10\/mo/);
-    return 'The price is $10/mo [1].';
+  ClaudeAnswerClient.prototype.generate = async function ({ system, question, sources }) {
+    assert.match(system, /Answer only from those documents/);
+    assert.equal(question, 'what is price?');
+    assert.deepEqual(sources.map(s => s.markdown), ['Price is $10/mo', 'About us']);
+    return { text: 'The price is $10/mo.[1]', quotes: new Map([[0, 'Price is $10/mo']]) };
   };
-
   try {
     const res = await askService.ask('what is price?', 'alice');
-    assert.equal(res.answer, 'The price is $10/mo [1].');
-    assert.equal(res.citations.length, 1);
-    assert.equal(res.citations[0].url, 'https://ex.com/p');
+    assert.equal(res.answer, 'The price is $10/mo.[1]');
+    assert.deepEqual(res.citations.map(c => [c.id, c.url, c.text]), [
+      ['1', 'https://ex.com/p', 'Price is $10/mo'],
+      ['2', 'https://ex.com/a', 'About us'],
+    ]);
 
-    // Empty search result handling
-    const emptySearch = { search: async () => ({ query: 'q', results: [] }) };
-    const emptyAskService = new AskService(config, emptySearch);
-    const emptyRes = await emptyAskService.ask('q', 'alice');
-    assert.match(emptyRes.answer, /couldn't find any relevant/i);
-    assert.equal(emptyRes.citations.length, 0);
+    const empty = await new AskService(config, { matchPages: async () => [] }).ask('q', 'alice');
+    assert.match(empty.answer, /couldn't find anything/i);
+    assert.equal(empty.citations.length, 0);
+  } finally {
+    ClaudeAnswerClient.prototype.generate = originalGenerate;
+  }
+});
+
+test('ask service keeps page text within its budget and marks a shortened page', async () => {
+  const big = n => ({ id: String(n), jobId: 'j', title: 'T', url: 'https://ex.com/' + n, text: '', score: 1, markdown: 'x'.repeat(200_000) });
+  const config = { get: (k) => (k === 'ANTHROPIC_API_KEY' ? 'sk-test' : undefined) };
+  const seen = [];
+  const originalGenerate = ClaudeAnswerClient.prototype.generate;
+  ClaudeAnswerClient.prototype.generate = async ({ sources }) => { seen.push(sources); return { text: 'ok', quotes: new Map() }; };
+  try {
+    await new AskService(config, { matchPages: async () => [big(1), big(2)] }).ask('q', 'alice');
+    assert.equal(seen[0].length, 1);
+    const huge = { ...big(3), markdown: 'y'.repeat(400_000) };
+    await new AskService(config, { matchPages: async () => [huge] }).ask('q', 'alice');
+    assert.equal(seen[1].length, 1);
+    assert.ok(seen[1][0].markdown.startsWith('y'.repeat(300_000)));
+    assert.match(seen[1][0].markdown, /left out because it is too long/);
   } finally {
     ClaudeAnswerClient.prototype.generate = originalGenerate;
   }
 });
 
 test('ask service reports Q&A as unavailable without an Anthropic API key', async () => {
-  const askService = new AskService({ get: () => undefined }, { search: async () => assert.fail('search should not run') });
+  const askService = new AskService({ get: () => undefined }, { matchPages: async () => assert.fail('search should not run') });
   await assert.rejects(askService.ask('q', 'alice'), e => e.getStatus() === 503 && /ANTHROPIC_API_KEY/.test(e.message));
 });
 
