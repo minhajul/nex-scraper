@@ -98,6 +98,8 @@ export class FirecrawlClient {
     }
 
     const { markdown, metadata, warning } = body.data;
+    const pageError = pageFailure(metadata);
+    if (pageError) throw new Error(`Firecrawl could not scrape ${url}: ${pageError}`);
     return {
       markdown, title: metadata?.title,
       pages: [{ url, markdown, title: metadata?.title }],
@@ -135,7 +137,7 @@ export class FirecrawlClient {
         const documents = Array.isArray(status.data) ? status.data : [];
         // Firecrawl Local only knows the pages found so far, not the final
         // total, so progress reports no total until the crawl completes.
-        await onProgress(Math.min(CRAWL_PAGE_LIMIT, documents.length), 0);
+        await onProgress(readablePages(host, documents).pages.size, 0);
         if (status.status === 'failed' || status.status === 'cancelled') {
           throw new Error(`Firecrawl crawl ${status.status}: ${status.error ?? firstError(status.errors) ?? 'No result available'}`);
         }
@@ -169,25 +171,43 @@ function firstError(errors: unknown[] | undefined): string | undefined {
   return undefined;
 }
 
-function collectPages(host: string, documents: FirecrawlDocument[], errors: unknown[] | undefined): ScrapeResult {
+/** Why a scraped page is unusable (HTTP error or provider error), if it is. */
+function pageFailure(metadata: FirecrawlDocument['metadata']): string | undefined {
+  if (typeof metadata?.error === 'string' && metadata.error) return metadata.error.slice(0, MAX_WARNING_LENGTH);
+  const code = metadata?.statusCode;
+  if (typeof code === 'number' && (code < 200 || code >= 400)) return `the page returned HTTP ${code}`;
+  return undefined;
+}
+
+/**
+ * Same-website pages of a crawl, keyed by URL without fragment or query
+ * string, so variants of one page count once. `attempted` holds every
+ * same-website URL the crawler returned, readable or not.
+ */
+function readablePages(host: string, documents: FirecrawlDocument[]) {
   const pages = new Map<string, { title: string; markdown: string }>();
-  const pageWarnings = new Set<string>();
+  const attempted = new Set<string>();
+  const warnings = new Set<string>();
   for (const document of documents) {
-    if (typeof document.markdown !== 'string' || !document.markdown.trim()) continue;
     const source = document.metadata?.sourceURL;
     if (typeof source !== 'string') continue;
     let sourceUrl: URL;
     try { sourceUrl = new URL(source); } catch { continue; }
     if (!['http:', 'https:'].includes(sourceUrl.protocol) || sourceUrl.hostname !== host || sourceUrl.username || sourceUrl.password) continue;
-    if (document.metadata?.error || (document.metadata?.statusCode !== undefined && (document.metadata.statusCode < 200 || document.metadata.statusCode >= 400))) continue;
-    // Query-string variants are treated as the same page.
     sourceUrl.hash = '';
     sourceUrl.search = '';
-    if (pages.has(sourceUrl.href)) continue;
-    pages.set(sourceUrl.href, { title: typeof document.metadata?.title === 'string' ? document.metadata.title : sourceUrl.href, markdown: document.markdown });
-    if (typeof document.warning === 'string' && document.warning) pageWarnings.add(document.warning);
-    if (pages.size >= CRAWL_PAGE_LIMIT) break;
+    const key = sourceUrl.href;
+    attempted.add(key);
+    if (pages.has(key) || pages.size >= CRAWL_PAGE_LIMIT) continue;
+    if (typeof document.markdown !== 'string' || !document.markdown.trim() || pageFailure(document.metadata)) continue;
+    pages.set(key, { title: typeof document.metadata?.title === 'string' ? document.metadata.title : key, markdown: document.markdown });
+    if (typeof document.warning === 'string' && document.warning) warnings.add(document.warning);
   }
+  return { pages, attempted, warnings };
+}
+
+function collectPages(host: string, documents: FirecrawlDocument[], errors: unknown[] | undefined): ScrapeResult {
+  const { pages, attempted, warnings: pageWarnings } = readablePages(host, documents);
   if (!pages.size) {
     const reason = firstError(errors);
     throw new Error(`The website crawl returned no readable pages${reason ? `: ${reason.slice(0, MAX_WARNING_LENGTH)}` : ''}`);
@@ -196,7 +216,7 @@ function collectPages(host: string, documents: FirecrawlDocument[], errors: unkn
   const warnings: string[] = [];
   const failedPages = Array.isArray(errors) ? errors.length : 0;
   if (failedPages) warnings.push(`${failedPages} page(s) failed to scrape.`);
-  const total = Math.max(pages.size, Math.min(CRAWL_PAGE_LIMIT, documents.length + failedPages));
+  const total = Math.max(pages.size, Math.min(CRAWL_PAGE_LIMIT, attempted.size + failedPages));
   if (pages.size < total) warnings.push(`${pages.size} of ${total} attempted pages had readable same-website content.`);
   warnings.push(...pageWarnings);
   const warning = warnings.join(' ').slice(0, MAX_WARNING_LENGTH);

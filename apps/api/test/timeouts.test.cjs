@@ -96,3 +96,12 @@ test('Firecrawl errors preserve the provider code and readable message', async t
   await assert.rejects(new FirecrawlClient({ baseUrl: endpoint, apiKey: 'test' }).scrapeMarkdown('https://example.com/'),
     error => error.message === `Firecrawl scrape failed with status 500: SCRAPE_ALL_ENGINES_FAILED: ${reason}`);
 });
+
+test('Firecrawl rejects pages that returned an HTTP error', async t => {
+  const endpoint = await hangingServer(t, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ success: true, data: { markdown: '# Not Found', metadata: { title: 'Not Found', statusCode: 404 } } }));
+  });
+  await assert.rejects(new FirecrawlClient({ baseUrl: endpoint }).scrapeMarkdown('https://example.com/missing'),
+    error => error.message === 'Firecrawl could not scrape https://example.com/missing: the page returned HTTP 404');
+});
