@@ -10,6 +10,13 @@ function requireString(config: Record<string, unknown>, key: string): string {
   return cleaned;
 }
 
+function optionalString(config: Record<string, unknown>, key: string): string | undefined {
+  const value = config[key];
+  if (typeof value !== 'string') return undefined;
+  const cleaned = value.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+  return cleaned || undefined;
+}
+
 function requireUrl(config: Record<string, unknown>, key: string): string {
   const value = requireString(config, key);
   let parsed: URL;
@@ -65,11 +72,8 @@ export interface WorkerEnv {
   NODE_ENV: string;
   DATABASE_URL: string;
   FIRECRAWL_API_URL: string;
-  FIRECRAWL_API_KEY: string;
-  S3_ENDPOINT: string;
-  S3_ACCESS_KEY_ID: string;
-  S3_SECRET_ACCESS_KEY: string;
-  S3_BUCKET_NAME: string;
+  /** Optional: only needed when Firecrawl Local runs with --token. */
+  FIRECRAWL_API_KEY?: string;
 }
 
 export function loadWorkerEnv(config: Record<string, unknown>): WorkerEnv {
@@ -77,10 +81,6 @@ export function loadWorkerEnv(config: Record<string, unknown>): WorkerEnv {
     NODE_ENV: (config.NODE_ENV as string) ?? 'development',
     DATABASE_URL: requirePostgresUrl(config, 'DATABASE_URL'),
     FIRECRAWL_API_URL: requireUrl(config, 'FIRECRAWL_API_URL'),
-    FIRECRAWL_API_KEY: requireString(config, 'FIRECRAWL_API_KEY'),
-    S3_ENDPOINT: requireUrl(config, 'S3_ENDPOINT'),
-    S3_ACCESS_KEY_ID: requireString(config, 'S3_ACCESS_KEY_ID'),
-    S3_SECRET_ACCESS_KEY: requireString(config, 'S3_SECRET_ACCESS_KEY'),
-    S3_BUCKET_NAME: requireString(config, 'S3_BUCKET_NAME'),
+    FIRECRAWL_API_KEY: optionalString(config, 'FIRECRAWL_API_KEY'),
   };
 }

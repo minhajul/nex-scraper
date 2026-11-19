@@ -71,6 +71,7 @@ export function Dashboard() {
   const router = useRouter();
   const capabilities = useCapabilities();
   const searchEnabled = capabilities.search.enabled;
+  const answersEnabled = capabilities.search.model !== null;
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState<"scrape" | "crawl">("scrape");
@@ -121,7 +122,7 @@ export function Dashboard() {
     }
   }
 
-  const steps = STEPS.filter((step) => !("needsSearch" in step) || searchEnabled);
+  const steps = STEPS.filter((step) => !("needsSearch" in step) || answersEnabled);
 
   return (
     <>
@@ -141,7 +142,7 @@ export function Dashboard() {
           <p className="mt-3 max-w-[560px] text-[15px] leading-relaxed text-slate-500">
             Paste a link to save one page or crawl a whole site. We strip the
             clutter and keep the content in your library
-            {searchEnabled ? ", ready to read, download or ask questions about." : ", ready to read or download."}
+            {answersEnabled ? ", ready to read, download or ask questions about." : ", ready to read, download or search."}
           </p>
 
           <form onSubmit={submit} className="mt-8 max-w-[760px]">

@@ -12,7 +12,8 @@ API_KEY ?=
 DEPLOYMENT_web := nex-web
 DEPLOYMENT_api := nestjs-api
 DEPLOYMENT_worker := scraper-worker
-DEPLOYMENT_firecrawl := firecrawl-api
+DEPLOYMENT_firecrawl := $(DEPLOYMENT_worker)
+CONTAINER_firecrawl := firecrawl-local
 DEPLOYMENT_db := postgres
 PORT_web := 3000
 PORT_api := 3000
@@ -21,7 +22,7 @@ PORT_db := 5432
 LOCAL_PORT ?= $(PORT_$(SERVICE))
 
 .DEFAULT_GOAL := help
-.PHONY: help run key install dev dev-api dev-worker build start clean test image deploy status restart logs forward psql scrape upgrade-firecrawl destroy secrets
+.PHONY: help run key install dev dev-api dev-worker build start clean test image deploy status restart logs forward psql scrape destroy secrets
 
 help:
 	@printf '%s\n' \
@@ -42,7 +43,6 @@ help:
 	  '  make secrets             Apply credentials from k8s/secrets.local.yaml' \
 	  '  make image               Build image (IMAGE=name:tag)' \
 	  '  make deploy              Deploy the stack to Kubernetes' \
-	  '  make upgrade-firecrawl   Update the existing Firecrawl release' \
 	  '' 'Operations (NAMESPACE=nex-scraper)' \
 	  '  make status / restart    Inspect / restart the application' \
 	  '  make logs SERVICE=web|api|worker|firecrawl|db' \
@@ -95,7 +95,7 @@ key:
 
 secrets:
 	@if [ ! -f k8s/secrets.local.yaml ]; then \
-	  printf 'Error: k8s/secrets.local.yaml not found.\nCopy k8s/secrets.local.yaml.example to k8s/secrets.local.yaml and add your keys.\n' >&2; \
+	  printf 'Error: k8s/secrets.local.yaml not found.\nCopy k8s/secrets.local.yaml.example to k8s/secrets.local.yaml and add your Anthropic API key.\n' >&2; \
 	  exit 1; \
 	fi
 	kubectl apply -f k8s/secrets.local.yaml
@@ -103,10 +103,6 @@ secrets:
 
 deploy:
 	./deploy.sh
-
-upgrade-firecrawl:
-	@kubectl -n $(NAMESPACE) get secret firecrawl-auth -o go-template='secret:{{"\n"}}  TEST_API_KEY: "{{index .data "FIRECRAWL_API_KEY" | base64decode}}"{{"\n"}}' | \
-	  helm upgrade --install firecrawl .firecrawl-chart/examples/kubernetes/firecrawl-helm -n $(NAMESPACE) -f k8s/firecrawl-values.yaml -f - --wait --timeout 20m
 
 status:
 	kubectl config current-context
@@ -120,18 +116,17 @@ restart:
 
 logs:
 	$(if $(DEPLOYMENT_$(SERVICE)),,$(error SERVICE must be web, api, worker, firecrawl or db))
-	kubectl -n $(NAMESPACE) logs -f deployment/$(DEPLOYMENT_$(SERVICE))
+	kubectl -n $(NAMESPACE) logs -f deployment/$(DEPLOYMENT_$(SERVICE))$(if $(CONTAINER_$(SERVICE)), -c $(CONTAINER_$(SERVICE)))
 
 forward:
 	$(if $(PORT_$(SERVICE)),,$(error SERVICE must be web, api, firecrawl or db))
-	kubectl -n $(NAMESPACE) port-forward svc/$(DEPLOYMENT_$(SERVICE)) $(LOCAL_PORT):$(PORT_$(SERVICE))
+	kubectl -n $(NAMESPACE) port-forward deployment/$(DEPLOYMENT_$(SERVICE)) $(LOCAL_PORT):$(PORT_$(SERVICE))
 
 psql:
 	kubectl -n $(NAMESPACE) exec -it deployment/postgres -- psql -U postgres -d nex_scraper
 
 destroy:
 	@printf '==> Tearing down Kubernetes namespace "%s" and all associated resources...\n' "$(NAMESPACE)"
-	-helm uninstall firecrawl -n $(NAMESPACE) 2>/dev/null || true
 	kubectl delete namespace $(NAMESPACE) --ignore-not-found=true
 	@printf '==> Namespace "%s" and all resources (pods, volumes, secrets) destroyed.\n' "$(NAMESPACE)"
 

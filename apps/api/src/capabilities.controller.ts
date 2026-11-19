@@ -1,7 +1,7 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiKeyGuard } from './auth/api-key.guard';
-import { isSearchConfigured, readSearchConfig } from './search/config';
+import { readAnswerConfig } from './search/config';
 
 export interface Capabilities {
   search: { enabled: boolean; model: string | null };
@@ -14,7 +14,8 @@ export class CapabilitiesController {
 
   @Get()
   get(): Capabilities {
-    const enabled = isSearchConfigured(this.config);
-    return { search: { enabled, model: enabled ? readSearchConfig(this.config).model : null } };
+    // Keyword search runs in Postgres and is always on; answers need a Claude model and key.
+    const { apiKey, model } = readAnswerConfig(this.config);
+    return { search: { enabled: true, model: apiKey ? model : null } };
   }
 }

@@ -1,10 +1,13 @@
+import Anthropic from '@anthropic-ai/sdk';
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SearchService } from './search.service';
-import { WorkersAiClient, AiSearchChatClient } from './llm.client';
-import { readSearchConfig } from './config';
+import { MatchedPage, SearchService } from './search.service';
+import { ClaudeAnswerClient } from './llm.client';
+import { readAnswerConfig } from './config';
 
 export interface AskCitation {
+  /** The [n] marker this source has in the chat's answers. */
+  number: number;
   id: string;
   jobId: string;
   title: string;
@@ -12,10 +15,68 @@ export interface AskCitation {
   text: string;
 }
 
+/** An earlier question and answer of the chat, as the client received them. */
+export interface PreviousTurn {
+  question: string;
+  answer: string;
+  /** Ids of the pages attached for that question (`sourceIds` of its response). */
+  sourceIds: string[];
+}
+
 export interface AskResponse {
   question: string;
   answer: string;
+  /** Sources cited in this answer. */
   citations: AskCitation[];
+  /** Pages attached for this question; send them back with the turn for follow-ups. */
+  sourceIds: string[];
+}
+
+const SYSTEM_PROMPT = `You answer questions about web pages the user has scraped. The pages are attached as documents, and later questions may bring more of them.
+Answer only from those documents. If they do not contain the answer, say so plainly instead of guessing.
+Questions can follow up on earlier answers in the conversation. Keep answers concise and well organized, and cite the passages you rely on.`;
+
+/**
+ * Most text (pages plus earlier turns) sent in one chat, in UTF-8 bytes: about 75-100k tokens for
+ * English, and about 100k for CJK text, where a character is 3 bytes and
+ * roughly one token.
+ */
+const MAX_SOURCE_BYTES = 300_000;
+
+/** Earlier questions used, with the new one, to find pages for a follow-up. */
+const SEARCH_CONTEXT_TURNS = 2;
+
+/** A website crawl stores at most this many pages, so one scrape fits in this limit. */
+export const MAX_SCRAPE_PAGES = 25;
+
+const bytes = (page: MatchedPage) => Buffer.byteLength(page.markdown, 'utf8');
+
+/** Stands in for a page deleted since an earlier turn, keeping later [n] numbers in place. */
+function missingPage(id: string): MatchedPage {
+  return { id, jobId: '', title: 'Page no longer available', url: '', text: '', score: 0, markdown: 'This page was deleted after it was used earlier in this chat.' };
+}
+
+/**
+ * Pages in relevance order while they fit in `budget` bytes. When nothing has
+ * been attached yet, a first page larger than the budget is shortened, and the
+ * cut is marked in its text.
+ */
+function withinBudget(pages: MatchedPage[], budget: number, attached: number): MatchedPage[] {
+  const chosen: MatchedPage[] = [];
+  let used = 0;
+  for (const page of pages) {
+    const size = bytes(page);
+    if (used + size <= budget) {
+      chosen.push(page);
+      used += size;
+    } else if (!chosen.length && !attached && budget > 0) {
+      const kept = Buffer.from(page.markdown, 'utf8').subarray(0, budget).toString('utf8').replace(/�$/, '');
+      const omitted = page.markdown.length - kept.length;
+      chosen.push({ ...page, markdown: `${kept}\n\n[The rest of this page, ${omitted} characters, was left out because it is too long.]` });
+      break;
+    }
+  }
+  return chosen;
 }
 
 @Injectable()
@@ -27,77 +88,80 @@ export class AskService {
     private readonly searchService: SearchService,
   ) {}
 
-  async ask(question: string, ownerId: string, topK = 5): Promise<AskResponse> {
-    const { account, token, model, instance, namespace } = readSearchConfig(this.config);
+  /**
+   * Answers a question about the owner's scraped pages. With `jobId`, the chat
+   * is about that one scrape: all its pages are candidates, not only matches.
+   */
+  async ask(question: string, ownerId: string, topK = 5, history: PreviousTurn[] = [], jobId?: string): Promise<AskResponse> {
+    const { apiKey, model } = readAnswerConfig(this.config);
 
-    if (!account || !token) {
-      throw new ServiceUnavailableException(
-        'AI Q&A is not configured yet. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to enable it.',
-      );
+    if (!apiKey) {
+      throw new ServiceUnavailableException('AI Q&A is not configured yet. Set ANTHROPIC_API_KEY to enable it.');
     }
 
-    const searchRes = await this.searchService.search(question, ownerId, topK);
-    const citations: AskCitation[] = searchRes.results.slice(0, topK).map((r) => ({
-      id: r.id,
-      jobId: r.jobId,
-      title: r.title,
-      url: r.url,
-      text: r.text,
-    }));
+    // Re-attach each earlier turn's pages in their original order, so the
+    // prompt prefix and the [n] numbers stay the same across the chat.
+    const seen = new Set<string>();
+    const earlierIds = history.map(turn => turn.sourceIds.filter(id => !seen.has(id) && seen.add(id)));
+    const known = new Map((await this.searchService.pagesById(ownerId, [...seen])).map(page => [page.id, page]));
+    // Replaying the budget turn by turn reproduces exactly the pages, and the
+    // cut of an oversized first page, that each earlier question was sent.
+    // Earlier questions and answers are replayed too, so they count against the
+    // same budget, as they did when each turn was first asked.
+    const attached: MatchedPage[] = [];
+    let used = 0;
+    const earlier = earlierIds.map((ids, index) => {
+      const pages = withinBudget(ids.map(id => known.get(id) ?? missingPage(id)), MAX_SOURCE_BYTES - used, attached.length);
+      attached.push(...pages);
+      used += pages.reduce((total, page) => total + bytes(page), 0);
+      used += Buffer.byteLength(history[index].question + history[index].answer, 'utf8');
+      return pages;
+    });
 
-    if (!citations.length) {
+    // A follow-up such as "what about pricing?" is searched together with the
+    // questions before it.
+    const searchText = [...history.slice(-SEARCH_CONTEXT_TURNS).map(turn => turn.question), question].join('\n');
+    const matches = jobId
+      ? await this.searchService.jobPages(searchText, ownerId, jobId, MAX_SCRAPE_PAGES, [...seen])
+      : await this.searchService.matchPages(searchText, ownerId, topK, [...seen]);
+    const pages = withinBudget(matches, MAX_SOURCE_BYTES - used, attached.length);
+
+    if (!attached.length && !pages.length) {
       return {
         question,
-        answer: "I couldn't find any relevant passages in your saved documents to answer this question. Make sure your scrapes have completed and indexed.",
+        answer: jobId
+          ? "This scrape has no pages to chat about. Only completed scrapes made while signed in can be used here."
+          : "I couldn't find anything in your scraped pages that matches this question. Try different words, or scrape a page that covers it.",
         citations: [],
+        sourceIds: [],
       };
     }
-
-    const systemPrompt = `You are an AI research assistant answering questions using ONLY the provided references from web documents.
-Instructions:
-- Base your answers strictly on the provided references.
-- Always include citations in brackets like [1], [2] when referencing information from a source.
-- If the sources do not provide sufficient information, state that clearly.
-- Be concise, direct, and well-structured.`;
-
-    const context = citations
-      .map((c, i) => `[Source ${i + 1}] Title: ${c.title}\nURL: ${c.url}\nContent:\n${c.text}`)
-      .join('\n\n---\n\n');
-
-    const userPrompt = `Sources:\n${context}\n\nQuestion: ${question}\n\nAnswer:`;
-
-    const messages = [
-      { role: 'system' as const, content: systemPrompt },
-      { role: 'user' as const, content: userPrompt },
-    ];
 
     try {
-      let answer: string;
-
-      // 1. Try AI Search native chat completions first if instance is available (shares AI Search token)
-      if (instance) {
-        try {
-          const chatClient = new AiSearchChatClient(account, instance, token, namespace);
-          answer = await chatClient.generate(messages);
-        } catch (chatErr) {
-          this.logger.warn(`AI Search native chat failed, falling back to Workers AI: ${(chatErr as Error).message}`);
-          const client = new WorkersAiClient(account, token, model);
-          answer = await client.generate(messages);
-        }
-      } else {
-        const client = new WorkersAiClient(account, token, model);
-        answer = await client.generate(messages);
-      }
-
-      return {
-        question,
-        answer,
-        citations,
-      };
+      const answer = await ClaudeAnswerClient.fromApiKey(apiKey, model).generate({
+        system: SYSTEM_PROMPT,
+        turns: [
+          ...history.map((turn, index) => ({ question: turn.question, answer: turn.answer, sources: earlier[index] })),
+          { question, sources: pages },
+        ],
+      });
+      const sources = [...attached, ...pages];
+      const citations: AskCitation[] = [...answer.quotes].sort(([a], [b]) => a - b).flatMap(([index, quote]) => {
+        const page = sources[index];
+        return page?.jobId ? [{ number: index + 1, id: page.id, jobId: page.jobId, title: page.title, url: page.url, text: quote || page.text }] : [];
+      });
+      return { question, answer: answer.text, citations, sourceIds: pages.map(page => page.id) };
     } catch (error) {
-      const detail = error instanceof Error ? error.message : 'AI generation failed';
+      const detail = describeError(error);
       this.logger.error(`AI Q&A generation failed: ${detail}`);
       throw new ServiceUnavailableException(detail);
     }
   }
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof Anthropic.AuthenticationError) return 'The Anthropic API key was rejected. Check ANTHROPIC_API_KEY.';
+  if (error instanceof Anthropic.RateLimitError) return 'Claude is rate limited right now. Try again shortly.';
+  if (error instanceof Anthropic.APIError) return `Claude API error${error.status ? ` ${error.status}` : ''}: ${error.message}`;
+  return error instanceof Error ? error.message : 'AI generation failed';
 }

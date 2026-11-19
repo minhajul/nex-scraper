@@ -8,11 +8,11 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { ApiKeyGuard, AuthRequest } from '../auth/api-key.guard';
 import { SearchService } from './search.service';
-import { AskService } from './ask.service';
+import { AskService, MAX_SCRAPE_PAGES } from './ask.service';
 
 export class SearchDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -33,6 +33,29 @@ export class SearchDto {
   ownerId?: string;
 }
 
+/** An earlier question and answer of the chat, sent back by the client. */
+export class AskTurnDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1000)
+  question!: string;
+
+  /**
+   * Up to max_tokens (16000) of answer text, plus citation markers and the
+   * cut-off note, with room to spare so a long answer never blocks the chat.
+   */
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100000)
+  answer!: string;
+
+  /** One turn attaches at most a whole scrape's pages. */
+  @IsArray()
+  @ArrayMaxSize(MAX_SCRAPE_PAGES)
+  @Matches(/^\d{1,18}$/, { each: true })
+  sourceIds!: string[];
+}
+
 export class AskDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
@@ -50,6 +73,19 @@ export class AskDto {
   @IsOptional()
   @IsUUID()
   ownerId?: string;
+
+  /** Limit the chat to one scrape (job id). */
+  @IsOptional()
+  @IsUUID()
+  jobId?: string;
+
+  /** Earlier turns of the chat, oldest first. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => AskTurnDto)
+  history?: AskTurnDto[];
 }
 
 @Controller('api')
@@ -96,6 +132,6 @@ export class SearchController {
       throw new UnauthorizedException('Ask service is not available');
     }
     const ownerId = this.resolveOwner(body?.ownerId, request, ownerHeader);
-    return this.askService.ask(body.question, ownerId, body.topK);
+    return this.askService.ask(body.question, ownerId, body.topK, body.history, body.jobId);
   }
 }

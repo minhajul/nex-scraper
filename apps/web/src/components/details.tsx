@@ -25,6 +25,7 @@ export function Details({ id }: { id: string }) {
   const router = useRouter();
   const capabilities = useCapabilities();
   const searchEnabled = capabilities.search.enabled;
+  const answersEnabled = capabilities.search.model !== null;
   const [job, setJob] = useState<Job | null>(null);
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -176,7 +177,7 @@ export function Details({ id }: { id: string }) {
                 </strong>
                 <p className="mt-0.5 text-xs text-brand-700/80">
                   This page updates on its own. The Markdown is saved to your
-                  library{searchEnabled && " and indexed for AI search"} when
+                  library{answersEnabled && " and ready for questions"} when
                   it’s ready.
                 </p>
               </div>
@@ -227,14 +228,19 @@ export function Details({ id }: { id: string }) {
               </div>
               {markdown !== null && (
                 <div className="flex gap-2">
-                  {searchEnabled && (
+                  {answersEnabled ? (
                     <Link
-                      href="/ask"
-                      className={btn("secondary", "toolbar")}
-                      title="Ask questions about your scrapes"
+                      href={`/ask?scrape=${id}`}
+                      className={btn("primary", "toolbar")}
+                      title="Ask questions about this scrape"
                     >
                       <Icon name="sparkles" size={15} />
-                      <span className={toolbarLabel}>Ask AI</span>
+                      <span className={toolbarLabel}>Chat with this scrape</span>
+                    </Link>
+                  ) : searchEnabled && (
+                    <Link href="/ask" className={btn("secondary", "toolbar")} title="Search your scrapes">
+                      <Icon name="search" size={15} />
+                      <span className={toolbarLabel}>Search</span>
                     </Link>
                   )}
                   <button className={btn("secondary", "toolbar")} onClick={copy} title="Copy Markdown">
