@@ -2,7 +2,7 @@ import { Pool, PoolClient } from "pg";
 import { STALE_JOB_SECONDS } from "./policy";
 
 export type ScrapeJobStatus = "queued" | "running" | "completed" | "failed";
-export type ScrapeJobKind = "scrape" | "crawl";
+export type ScrapeJobKind = "scrape" | "crawl" | "upload";
 
 export interface ScrapeJobRow {
   id: string;
@@ -14,6 +14,11 @@ export interface ScrapeJobRow {
   pageTotal: number;
   warning: string | null;
   title: string | null;
+  /** For uploads: the original file name, its object key in RustFS, size and type. */
+  fileName: string | null;
+  fileKey: string | null;
+  fileSize: number | null;
+  fileType: string | null;
   sizeBytes: number | null;
   error: string | null;
   attempts: number;
@@ -56,13 +61,25 @@ export const JOBS_TABLE_DDL = `
   CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs (status);
   CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs (created_at DESC);
   ALTER TABLE jobs
-    ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'scrape' CHECK (kind IN ('scrape', 'crawl')),
+    ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'scrape' CHECK (kind IN ('scrape', 'crawl', 'upload')),
     ADD COLUMN IF NOT EXISTS page_count INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS page_total INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS warning TEXT,
     ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id),
     -- The scraped Markdown; all pages of a crawl combined.
-    ADD COLUMN IF NOT EXISTS markdown TEXT;
+    ADD COLUMN IF NOT EXISTS markdown TEXT,
+    ADD COLUMN IF NOT EXISTS file_name TEXT,
+    ADD COLUMN IF NOT EXISTS file_key TEXT,
+    ADD COLUMN IF NOT EXISTS file_size BIGINT,
+    ADD COLUMN IF NOT EXISTS file_type TEXT;
+  -- Databases created before uploads only allowed scrape and crawl jobs.
+  DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'jobs'::regclass AND conname = 'jobs_kind_check'
+               AND pg_get_constraintdef(oid) NOT LIKE '%upload%') THEN
+      ALTER TABLE jobs DROP CONSTRAINT jobs_kind_check;
+      ALTER TABLE jobs ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('scrape', 'crawl', 'upload'));
+    END IF;
+  END $$;
   CREATE INDEX IF NOT EXISTS idx_jobs_owner_created ON jobs(owner_id, created_at DESC, id DESC);
   UPDATE jobs SET page_count = 1, page_total = 1
     WHERE kind = 'scrape' AND status = 'completed' AND page_total = 0;
@@ -128,7 +145,7 @@ export async function ensureSchema(pool: Pool): Promise<void> {
 }
 
 const COLUMNS =
-  "id, owner_id, url, status, kind, page_count, page_total, warning, title, size_bytes, error, attempts, created_at, updated_at, finished_at";
+  "id, owner_id, url, status, kind, page_count, page_total, warning, title, file_name, file_key, file_size, file_type, size_bytes, error, attempts, created_at, updated_at, finished_at";
 
 function mapRow(row: Record<string, unknown>): ScrapeJobRow {
   return {
@@ -141,6 +158,10 @@ function mapRow(row: Record<string, unknown>): ScrapeJobRow {
     pageTotal: row.page_total as number,
     warning: (row.warning as string | null) ?? null,
     title: (row.title as string | null) ?? null,
+    fileName: (row.file_name as string | null) ?? null,
+    fileKey: (row.file_key as string | null) ?? null,
+    fileSize: row.file_size === null || row.file_size === undefined ? null : Number(row.file_size),
+    fileType: (row.file_type as string | null) ?? null,
     sizeBytes: (row.size_bytes as number | null) ?? null,
     error: (row.error as string | null) ?? null,
     attempts: row.attempts as number,
@@ -148,6 +169,14 @@ function mapRow(row: Record<string, unknown>): ScrapeJobRow {
     updatedAt: row.updated_at as Date,
     finishedAt: (row.finished_at as Date | null) ?? null,
   };
+}
+
+/** A file stored in RustFS for an upload job. */
+export interface UploadedFile {
+  name: string;
+  key: string;
+  size: number;
+  type: string;
 }
 
 export interface StoredPage {
@@ -182,10 +211,12 @@ export class JobsRepository {
     client: Pool | PoolClient = this.pool,
     kind: ScrapeJobKind = "scrape",
     ownerId?: string,
+    file?: UploadedFile,
   ): Promise<ScrapeJobRow> {
     const result = await client.query(
-      `INSERT INTO jobs (url, kind, owner_id) VALUES ($1, $2, $3) RETURNING ${COLUMNS}`,
-      [url, kind, ownerId ?? null],
+      `INSERT INTO jobs (url, kind, owner_id, file_name, file_key, file_size, file_type)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${COLUMNS}`,
+      [url, kind, ownerId ?? null, file?.name ?? null, file?.key ?? null, file?.size ?? null, file?.type ?? null],
     );
     return mapRow(result.rows[0]);
   }

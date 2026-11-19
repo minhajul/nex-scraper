@@ -3,6 +3,7 @@ import { loadWorkerEnv } from './config/env';
 import { openJobsRuntime } from './jobs/runtime';
 import { FirecrawlClient } from './firecrawl/firecrawl.client';
 import { ScrapeProcessor } from './processor';
+import { readStorageConfig, StorageClient } from './storage/storage.client';
 import { logger } from './logger';
 import { writeFile } from 'node:fs/promises';
 import { HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS, REAP_INTERVAL_MS, SCRAPE_QUEUE } from './jobs/policy';
@@ -15,9 +16,17 @@ async function main(): Promise<void> {
   const { repository, boss } = runtime;
 
   try {
+    // Uploads need both the file storage and the converter; without them upload jobs fail with a clear error.
+    const storageConfig = readStorageConfig(process.env);
+    const storage = storageConfig ? new StorageClient(storageConfig) : undefined;
+    const uploads = storage && env.FIRECRAWL_CONVERT_URL
+      ? { storage, converter: new FirecrawlClient({ baseUrl: env.FIRECRAWL_CONVERT_URL }) }
+      : undefined;
+    if (!uploads) logger.warn('File conversion is off: set STORAGE_* and FIRECRAWL_CONVERT_URL to convert uploads');
     const processor = new ScrapeProcessor(
       repository,
       new FirecrawlClient({ baseUrl: env.FIRECRAWL_API_URL, apiKey: env.FIRECRAWL_API_KEY }),
+      uploads,
     );
 
     await boss.work<{ jobId: string }>(SCRAPE_QUEUE, { batchSize: 1 }, async (jobs) => {

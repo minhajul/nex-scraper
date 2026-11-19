@@ -11,7 +11,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PoolClient } from "pg";
-import { ScrapeJobKind, ScrapeJobRow } from "../jobs/repository";
+import { ScrapeJobKind, ScrapeJobRow, UploadedFile } from "../jobs/repository";
 import { JobsRuntime, openJobsRuntime } from "../jobs/runtime";
 import {
   CRAWL_QUEUE_OPTIONS,
@@ -39,6 +39,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     url: string,
     kind: ScrapeJobKind = "scrape",
     ownerId?: string,
+    file?: UploadedFile,
   ): Promise<ScrapeJobRow> {
     let client: PoolClient | undefined;
     try {
@@ -49,6 +50,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
         client,
         kind,
         ownerId,
+        file,
       );
 
       const transactionClient = client;

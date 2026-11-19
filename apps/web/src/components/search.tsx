@@ -637,14 +637,7 @@ function AssistantMessage({ turn }: { turn: ChatTurn }) {
                 <article key={`${c.id}-${c.number}`} className={`${resultCard} px-3.5 py-2.5`}>
                   <div className="flex items-center gap-2">
                     <CitationBadge n={c.number} />
-                    <a
-                      className="truncate text-xs text-slate-500 hover:text-brand-600"
-                      href={c.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {c.url}
-                    </a>
+                    <SourceLink url={c.url} className="truncate text-xs text-slate-500" />
                   </div>
                   <p className="mt-1.5 leading-relaxed whitespace-pre-wrap text-slate-600">“{c.text}”</p>
                 </article>
@@ -654,6 +647,16 @@ function AssistantMessage({ turn }: { turn: ChatTurn }) {
         )}
       </div>
     </AssistantShell>
+  );
+}
+
+/** A page's web address as a link; an uploaded file's name as plain text. */
+function SourceLink({ url, className }: { url: string; className: string }) {
+  if (!/^https?:\/\//i.test(url)) return <span className={className}>{url}</span>;
+  return (
+    <a className={`${className} hover:text-brand-600`} href={url} target="_blank" rel="noopener noreferrer">
+      {url}
+    </a>
   );
 }
 
@@ -759,14 +762,7 @@ function Passages({ response }: { response: SearchResponse }) {
                 View scrape <Icon name="arrow" size={14} />
               </Link>
             </div>
-            <a
-              className="mt-1 block text-xs wrap-anywhere text-slate-400 hover:text-brand-600"
-              href={result.url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {result.url}
-            </a>
+            <SourceLink url={result.url} className="mt-1 block text-xs wrap-anywhere text-slate-400" />
             <p className="mt-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap wrap-anywhere text-slate-600">
               {result.text}
             </p>

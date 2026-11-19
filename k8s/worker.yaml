@@ -9,6 +9,10 @@ data:
   NODE_ENV: "production"
   # Firecrawl Local runs as a sidecar in the same pod and listens on loopback only.
   FIRECRAWL_API_URL: "http://127.0.0.1:3002"
+  # A second Firecrawl Local converts uploaded files; it may reach RustFS (a private address).
+  FIRECRAWL_CONVERT_URL: "http://127.0.0.1:3003"
+  STORAGE_ENDPOINT: "http://rustfs.nex-scraper.svc.cluster.local:9000"
+  STORAGE_BUCKET: "nex-uploads"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -74,6 +78,40 @@ spec:
           volumeMounts:
             - name: firecrawl-tmp
               mountPath: /tmp
+        # Converts uploaded files. Unlike the scraping sidecar it may reach private
+        # addresses, so that it can download files from RustFS; only the worker can
+        # call it (loopback), and only with signed RustFS links it creates itself.
+        - name: firecrawl-convert
+          image: ghcr.io/your-org/nex-scraper-firecrawl:0.1.0
+          imagePullPolicy: IfNotPresent
+          restartPolicy: Always
+          args: ["serve", "--port", "3003", "--allow-private"]
+          startupProbe:
+            exec:
+              command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3003"]
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3003"]
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: convert-tmp
+              mountPath: /tmp
       containers:
         - name: worker
           image: ghcr.io/your-org/nex-scraper-api:0.1.0
@@ -82,6 +120,9 @@ spec:
           envFrom:
             - configMapRef:
                 name: worker-config
+            - secretRef:
+                name: rustfs-credentials
+                optional: true
           env:
             - name: POSTGRES_USER
               valueFrom:
@@ -130,4 +171,6 @@ spec:
         - name: tmp
           emptyDir: {}
         - name: firecrawl-tmp
+          emptyDir: {}
+        - name: convert-tmp
           emptyDir: {}
