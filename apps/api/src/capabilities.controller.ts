@@ -1,7 +1,7 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiKeyGuard } from './auth/api-key.guard';
-import { isSearchConfigured, readSearchConfig } from './search/config';
+import { isSearchConfigured, readAnswerConfig } from './search/config';
 
 export interface Capabilities {
   search: { enabled: boolean; model: string | null };
@@ -15,6 +15,7 @@ export class CapabilitiesController {
   @Get()
   get(): Capabilities {
     const enabled = isSearchConfigured(this.config);
-    return { search: { enabled, model: enabled ? readSearchConfig(this.config).model : null } };
+    const answer = readAnswerConfig(this.config);
+    return { search: { enabled, model: enabled && answer.apiKey ? answer.model : null } };
   }
 }

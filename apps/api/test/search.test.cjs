@@ -3,7 +3,7 @@ const { test } = require('node:test');
 require('reflect-metadata');
 const { SearchClient } = require('../dist/search/search.client');
 const { SearchService } = require('../dist/search/search.service');
-const { WorkersAiClient, AiSearchChatClient } = require('../dist/search/llm.client');
+const { ClaudeAnswerClient } = require('../dist/search/llm.client');
 const { AskService } = require('../dist/search/ask.service');
 const { SearchController, SearchDto, AskDto } = require('../dist/search/search.controller');
 const { plainToInstance } = require('class-transformer');
@@ -56,47 +56,46 @@ test('query validation trims input and rejects blank, long and non-string querie
   }
 });
 
-test('workers ai client executes model prompt with auth and returns generated response', async () => {
-  const client = new WorkersAiClient('acc123', 'tok456', '@cf/meta/llama-3.1-8b-instruct', async (url, options) => {
-    assert.equal(url, 'https://api.cloudflare.com/client/v4/accounts/acc123/ai/run/@cf/meta/llama-3.1-8b-instruct');
-    assert.equal(options.headers.Authorization, 'Bearer tok456');
-    const body = JSON.parse(options.body);
-    assert.equal(body.messages[0].content, 'system prompt');
-    assert.equal(body.messages[1].content, 'user prompt');
-    return Response.json({ success: true, result: { response: 'This is the synthesized answer.' } });
-  });
+function fakeAnthropic(handler) {
+  return { beta: { messages: { create: async params => handler(params) } } };
+}
 
-  const answer = await client.generate([
-    { role: 'system', content: 'system prompt' },
-    { role: 'user', content: 'user prompt' },
-  ]);
-  assert.equal(answer, 'This is the synthesized answer.');
+test('claude answer client sends the grounded prompt and returns the text answer', async () => {
+  let sent;
+  const client = new ClaudeAnswerClient(fakeAnthropic(params => {
+    sent = params;
+    return { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: ' The price is $10/mo [1]. ' }] };
+  }));
+  const answer = await client.generate({ system: 'system prompt', prompt: 'user prompt' });
+  assert.equal(answer, 'The price is $10/mo [1].');
+  assert.equal(sent.model, 'claude-opus-5-5');
+  assert.equal(sent.system, 'system prompt');
+  assert.deepEqual(sent.messages, [{ role: 'user', content: 'user prompt' }]);
+  assert.deepEqual(sent.output_config, { effort: 'medium' });
+  assert.equal(sent.fallbacks, 'default');
+  assert.deepEqual(sent.betas, ['server-side-fallback-2026-07-01']);
+  assert.equal(sent.temperature, undefined);
 });
 
-test('workers ai client rejects errors and empty responses', async () => {
-  for (const resp of [
-    new Response('upstream error', { status: 502 }),
-    Response.json({ success: false }),
-    Response.json({ success: true, result: {} }),
+test('claude answer client only requests fallbacks on models that support them', async () => {
+  let sent;
+  const client = new ClaudeAnswerClient(fakeAnthropic(params => {
+    sent = params;
+    return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] };
+  }), 'claude-haiku-5-5');
+  await client.generate({ system: 's', prompt: 'p' });
+  assert.equal(sent.model, 'claude-haiku-5-5');
+  assert.equal(sent.fallbacks, undefined);
+  assert.equal(sent.betas, undefined);
+});
+
+test('claude answer client rejects refusals and empty answers', async () => {
+  for (const response of [
+    { stop_reason: 'refusal', content: [] },
+    { stop_reason: 'end_turn', content: [{ type: 'text', text: '   ' }] },
   ]) {
-    await assert.rejects(new WorkersAiClient('a', 'b', '@cf/test', async () => resp).generate([]));
+    await assert.rejects(new ClaudeAnswerClient(fakeAnthropic(() => response)).generate({ system: 's', prompt: 'p' }));
   }
-});
-
-test('ai search chat client executes chat completions endpoint and returns message', async () => {
-  const client = new AiSearchChatClient('acc1', 'inst1', 'tok1', 'default', async (url, options) => {
-    assert.equal(url, 'https://api.cloudflare.com/client/v4/accounts/acc1/ai-search/namespaces/default/instances/inst1/chat/completions');
-    assert.equal(options.headers.Authorization, 'Bearer tok1');
-    return Response.json({
-      choices: [{ message: { content: 'Native AI Search response' } }],
-    });
-  });
-
-  const answer = await client.generate([{ role: 'user', content: 'test' }]);
-  assert.equal(answer, 'Native AI Search response');
-
-  // Rejection handling
-  await assert.rejects(new AiSearchChatClient('a', 'b', 'c', 'default', async () => new Response('err', { status: 500 })).generate([]));
 });
 
 test('ask service synthesizes grounded answer with citations and handles empty results', async () => {
@@ -109,15 +108,13 @@ test('ask service synthesizes grounded answer with citations and handles empty r
     }),
   };
 
-  const askService = new AskService(
-    { get: (k) => (k === 'CLOUDFLARE_ACCOUNT_ID' ? 'acc' : k === 'CLOUDFLARE_API_TOKEN' ? 'tok' : undefined) },
-    mockSearch,
-  );
+  const config = { get: (k) => (k === 'ANTHROPIC_API_KEY' ? 'sk-test' : undefined) };
+  const askService = new AskService(config, mockSearch);
 
-  // Mock WorkersAiClient prototype
-  const originalGenerate = WorkersAiClient.prototype.generate;
-  WorkersAiClient.prototype.generate = async function (messages) {
-    assert.match(messages[1].content, /Price is \$10\/mo/);
+  const originalGenerate = ClaudeAnswerClient.prototype.generate;
+  ClaudeAnswerClient.prototype.generate = async function ({ system, prompt }) {
+    assert.match(system, /ONLY the provided references/);
+    assert.match(prompt, /Price is \$10\/mo/);
     return 'The price is $10/mo [1].';
   };
 
@@ -129,16 +126,18 @@ test('ask service synthesizes grounded answer with citations and handles empty r
 
     // Empty search result handling
     const emptySearch = { search: async () => ({ query: 'q', results: [] }) };
-    const emptyAskService = new AskService(
-      { get: (k) => (k === 'CLOUDFLARE_ACCOUNT_ID' ? 'acc' : k === 'CLOUDFLARE_API_TOKEN' ? 'tok' : undefined) },
-      emptySearch,
-    );
+    const emptyAskService = new AskService(config, emptySearch);
     const emptyRes = await emptyAskService.ask('q', 'alice');
     assert.match(emptyRes.answer, /couldn't find any relevant/i);
     assert.equal(emptyRes.citations.length, 0);
   } finally {
-    WorkersAiClient.prototype.generate = originalGenerate;
+    ClaudeAnswerClient.prototype.generate = originalGenerate;
   }
+});
+
+test('ask service reports Q&A as unavailable without an Anthropic API key', async () => {
+  const askService = new AskService({ get: () => undefined }, { search: async () => assert.fail('search should not run') });
+  await assert.rejects(askService.ask('q', 'alice'), e => e.getStatus() === 503 && /ANTHROPIC_API_KEY/.test(e.message));
 });
 
 test('ask controller supports authenticated user and operator with ownerId', async () => {
