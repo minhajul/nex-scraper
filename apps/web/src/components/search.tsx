@@ -67,7 +67,7 @@ const SUGGESTIONS = [
 ];
 
 export function Ask() {
-  const searchEnabled = useCapabilities().search.enabled;
+  const answersEnabled = useCapabilities().search.model !== null;
   return (
     <>
       <div className="mb-8">
@@ -76,14 +76,15 @@ export function Ask() {
           Get answers with sources from everything you’ve scraped.
         </p>
       </div>
-      {searchEnabled ? <Search /> : <SearchSetup />}
+      {!answersEnabled && <SearchSetup />}
+      <Search answersEnabled={answersEnabled} />
     </>
   );
 }
 
 function SearchSetup() {
   return (
-    <section className={`${card} flex items-start gap-4 p-6 max-md:p-4`}>
+    <section className={`${card} mb-6 flex items-start gap-4 p-6 max-md:p-4`}>
       <span className={iconTile()}>
         <Icon name="sparkles" size={18} />
       </span>
@@ -92,15 +93,16 @@ function SearchSetup() {
         <p className="mt-1 max-w-[640px] text-[13px] leading-relaxed text-slate-500">
           Add your Anthropic API key to the{" "}
           <code className={inlineCode}>anthropic-credentials</code> secret and
-          redeploy to get answers with sources from everything you’ve scraped.
+          redeploy to get answers with sources. Keyword search below works without it.
         </p>
       </div>
     </section>
   );
 }
 
-function Search() {
-  const [tab, setTab] = useState<TabMode>("ask");
+function Search({ answersEnabled }: { answersEnabled: boolean }) {
+  const [tab, setTab] = useState<TabMode>(answersEnabled ? "ask" : "search");
+  const tabs = TABS.filter(([key]) => answersEnabled || key !== "ask");
   const [query, setQuery] = useState("");
   const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
   const [askResponse, setAskResponse] = useState<AskResponse | null>(null);
@@ -155,7 +157,7 @@ function Search() {
     <section className={card}>
       <form onSubmit={submit} className="px-6 pt-5 pb-5 max-sm:px-4">
         <div className={`${segmented} mb-4 max-sm:flex max-sm:w-full`} role="tablist">
-          {TABS.map(([key, icon, label]) => (
+          {tabs.map(([key, icon, label]) => (
             <button
               key={key}
               type="button"

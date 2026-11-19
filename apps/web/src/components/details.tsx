@@ -25,6 +25,7 @@ export function Details({ id }: { id: string }) {
   const router = useRouter();
   const capabilities = useCapabilities();
   const searchEnabled = capabilities.search.enabled;
+  const answersEnabled = capabilities.search.model !== null;
   const [job, setJob] = useState<Job | null>(null);
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -176,7 +177,7 @@ export function Details({ id }: { id: string }) {
                 </strong>
                 <p className="mt-0.5 text-xs text-brand-700/80">
                   This page updates on its own. The Markdown is saved to your
-                  library{searchEnabled && " and ready for questions"} when
+                  library{answersEnabled && " and ready for questions"} when
                   it’s ready.
                 </p>
               </div>
