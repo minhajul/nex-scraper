@@ -232,10 +232,10 @@ export function Details({ id }: { id: string }) {
                     <Link
                       href="/ask"
                       className={btn("secondary", "toolbar")}
-                      title="Ask questions about your scrapes"
+                      title={answersEnabled ? "Ask questions about your scrapes" : "Search your scrapes"}
                     >
-                      <Icon name="sparkles" size={15} />
-                      <span className={toolbarLabel}>Ask AI</span>
+                      <Icon name={answersEnabled ? "sparkles" : "search"} size={15} />
+                      <span className={toolbarLabel}>{answersEnabled ? "Ask AI" : "Search"}</span>
                     </Link>
                   )}
                   <button className={btn("secondary", "toolbar")} onClick={copy} title="Copy Markdown">

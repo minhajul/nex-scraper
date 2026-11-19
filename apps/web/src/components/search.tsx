@@ -71,9 +71,11 @@ export function Ask() {
   return (
     <>
       <div className="mb-8">
-        <h1 className={pageTitle}>Ask AI</h1>
+        <h1 className={pageTitle}>{answersEnabled ? "Ask AI" : "Search"}</h1>
         <p className={pageDescription}>
-          Get answers with sources from everything you’ve scraped.
+          {answersEnabled
+            ? "Get answers with sources from everything you’ve scraped."
+            : "Find passages in everything you’ve scraped."}
         </p>
       </div>
       {!answersEnabled && <SearchSetup />}

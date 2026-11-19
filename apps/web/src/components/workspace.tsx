@@ -40,13 +40,13 @@ export function Workspace({
     { href: "/dashboard", icon: "grid", label: "Dashboard", selected: onDashboard },
     { href: "/scrapes", icon: "files", label: "Scrapes", selected: pathname.startsWith("/scrapes") },
     ...(searchEnabled
-      ? ([{ href: "/ask", icon: "sparkles", label: "Ask AI", selected: pathname === "/ask" }] as const)
+      ? ([{ href: "/ask", icon: answersEnabled ? "sparkles" : "search", label: answersEnabled ? "Ask AI" : "Search", selected: pathname === "/ask" }] as const)
       : []),
   ] as const;
   const section = onDashboard
     ? "Dashboard"
     : pathname === "/ask"
-      ? "Ask AI"
+      ? answersEnabled ? "Ask AI" : "Search"
       : pathname === "/scrapes"
         ? "All scrapes"
         : "Scrape details";
