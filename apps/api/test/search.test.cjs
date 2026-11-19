@@ -234,6 +234,33 @@ test('ask service keeps page text within its budget and marks a shortened page',
   });
 });
 
+test('a chat about one scrape uses that scrape\'s pages, not the whole library', async () => {
+  const jobId = '0d6e6a3c-3f39-4f6b-9a40-3c1f0c7b2c11';
+  const askService = new AskService(askConfig, {
+    pagesById: async () => [],
+    matchPages: async () => assert.fail('library search should not run'),
+    jobPages: async (q, owner, job, limit, exclude) => {
+      assert.deepEqual([q, owner, job, limit, exclude], ['Summarize it', 'alice', jobId, 25, []]);
+      return [page('1'), page('2')];
+    },
+  });
+  await withFakeClaude(async ({ turns }) => {
+    assert.deepEqual(turns[0].sources.map(p => p.id), ['1', '2']);
+    return { text: 'Summary.[1]', quotes: new Map([[0, 'Page 1']]) };
+  }, async () => {
+    const res = await askService.ask('Summarize it', 'alice', 5, [], jobId);
+    assert.deepEqual(res.sourceIds, ['1', '2']);
+  });
+
+  const empty = await new AskService(askConfig, { pagesById: async () => [], jobPages: async () => [] }).ask('q', 'alice', 5, [], jobId);
+  assert.match(empty.answer, /no pages to chat about/);
+});
+
+test('jobId must be a UUID', async () => {
+  assert.equal((await validate(plainToInstance(AskDto, { question: 'q', jobId: '0d6e6a3c-3f39-4f6b-9a40-3c1f0c7b2c11' }))).length, 0);
+  assert.ok((await validate(plainToInstance(AskDto, { question: 'q', jobId: '1 OR 1=1' }))).length);
+});
+
 test('ask chat history is validated', async () => {
   const valid = { question: 'q', history: [{ question: 'q0', answer: 'a'.repeat(30_000), sourceIds: ['12'] }] };
   assert.equal((await validate(plainToInstance(AskDto, valid))).length, 0);

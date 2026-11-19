@@ -70,6 +70,11 @@ export class AskDto {
   @IsUUID()
   ownerId?: string;
 
+  /** Limit the chat to one scrape (job id). */
+  @IsOptional()
+  @IsUUID()
+  jobId?: string;
+
   /** Earlier turns of the chat, oldest first. */
   @IsOptional()
   @IsArray()
@@ -123,6 +128,6 @@ export class SearchController {
       throw new UnauthorizedException('Ask service is not available');
     }
     const ownerId = this.resolveOwner(body?.ownerId, request, ownerHeader);
-    return this.askService.ask(body.question, ownerId, body.topK, body.history);
+    return this.askService.ask(body.question, ownerId, body.topK, body.history, body.jobId);
   }
 }
