@@ -3,68 +3,72 @@ const http = require('node:http');
 const { test } = require('node:test');
 const { FirecrawlClient } = require('../dist/firecrawl/firecrawl.client');
 
-async function fixture(t, handler) {
+async function fixture(t, handler, apiKey) {
   const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
-    const result = await handler(req.method, req.url, chunks.length ? JSON.parse(Buffer.concat(chunks)) : undefined);
+    const result = await handler(req.method, req.url, chunks.length ? JSON.parse(Buffer.concat(chunks)) : undefined, req.headers);
     res.writeHead(result.code || 200, {'content-type':'application/json'});
     res.end(JSON.stringify(result.body));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
-  return new FirecrawlClient({baseUrl:`http://127.0.0.1:${server.address().port}`, apiKey:'test'});
+  return new FirecrawlClient({baseUrl:`http://127.0.0.1:${server.address().port}`, apiKey});
 }
 const page = (url, markdown = '# Content') => ({markdown, metadata:{sourceURL:url, title:'Page', statusCode:200}});
 
-test('website crawl enforces scope, follows result pagination and filters unreadable/external pages', async t => {
-  let progress;
-  const client = await fixture(t, async (method, path, body) => {
-    if (path === '/v1/crawl') {
+test('website crawl enforces scope and filters unreadable, external and duplicate pages', async t => {
+  const progress = [];
+  let headers;
+  const client = await fixture(t, async (method, path, body, reqHeaders) => {
+    headers = reqHeaders;
+    if (path === '/v2/crawl') {
       assert.equal(method, 'POST');
-      assert.equal(body.limit, 25); assert.equal(body.allowExternalLinks, false); assert.equal(body.allowSubdomains, false);
-      assert.equal(body.crawlEntireDomain, true); assert.equal(body.ignoreQueryParameters, true);
-      assert.equal(body.maxConcurrency, 1); assert.equal(body.scrapeOptions.waitFor, 3000);
+      assert.deepEqual(body, {url:'https://example.com/', limit:25, crawlEntireDomain:true, allowExternalLinks:false,
+        allowSubdomains:false, maxConcurrency:1, scrapeOptions:{formats:['markdown']}});
       return {body:{success:true,id:'crawl-test'}};
     }
-    if (path.endsWith('/errors')) return {body:{errors:[{url:'https://example.com/failed'}],robotsBlocked:[]}};
-    if (path === '/v1/crawl/crawl-test') return {body:{status:'completed',completed:3,total:3,data:[page('https://example.com/a')],next:'https://provider.example/v1/crawl/crawl-test?skip=1'}};
-    assert.equal(path, '/v1/crawl/crawl-test?skip=1');
-    return {body:{data:[page('https://example.com/b'),page('https://outside.example/c'),page('https://example.com/empty',''),page('https://example.com/a#fragment') ]}};
+    assert.equal(path, '/v2/crawl/crawl-test');
+    if (progress.length === 0) return {body:{status:'scraping',completed:1,total:1,data:[page('https://example.com/a')]}};
+    return {body:{status:'completed',completed:6,total:6,errors:[{url:'https://example.com/failed',error:'timeout'}],data:[
+      page('https://example.com/a'), {...page('https://example.com/b'), warning:'This page builds its content with JavaScript.'},
+      page('https://outside.example/c'), page('https://example.com/empty',''), page('https://example.com/a#fragment'),
+      page('https://example.com/a?sort=new'),
+    ]}};
   });
-  const result = await client.crawlMarkdown('https://example.com/', async (count,total) => {progress=[count,total];});
-  assert.deepEqual(progress,[3,3]); assert.equal(result.pageCount,2); assert.equal(result.pageTotal,4);
+  const result = await client.crawlMarkdown('https://example.com/', async (count,total) => {progress.push([count,total]);});
+  assert.deepEqual(progress,[[1,0],[6,0]]); assert.equal(result.pageCount,2); assert.equal(result.pageTotal,7);
+  assert.equal(headers.authorization, undefined);
   assert.match(result.markdown,/Source: https:\/\/example.com\/a/); assert.match(result.markdown,/Source: https:\/\/example.com\/b/);
-  assert.ok(!result.markdown.includes('outside.example'));
+  assert.ok(!result.markdown.includes('outside.example')); assert.ok(!result.markdown.includes('sort=new'));
   assert.match(result.warning,/1 page\(s\) failed/);
+  assert.match(result.warning,/builds its content with JavaScript/);
 });
 
 test('crawl errors cancel the provider job and do not accept empty results', async t => {
   let cancelled = false;
   const client = await fixture(t, async (method,path) => {
     if (method === 'POST') return {body:{id:'empty-crawl'}};
-    if (method === 'DELETE') { cancelled=true; return {body:{success:true}}; }
-    return {body:{status:'completed',total:1,completed:0,data:[]}};
+    if (method === 'DELETE') { assert.equal(path,'/v2/crawl/empty-crawl'); cancelled=true; return {body:{success:true}}; }
+    return {body:{status:'completed',total:0,completed:0,data:[]}};
   });
   await assert.rejects(client.crawlMarkdown('https://example.com/', async()=>{}), /no readable pages/);
   assert.equal(cancelled,true);
 });
 
-test('crawl cannot fetch unrelated provider pagination paths', async t => {
-  let requests=0;
-  const client = await fixture(t, async method => {
-    requests++;
-    if (method==='POST') return {body:{id:'bad-pagination'}};
-    if (method==='DELETE') return {body:{success:true}};
-    return {body:{status:'completed',total:2,data:[page('https://example.com/a')],next:'http://169.254.169.254/latest/meta-data?skip=1'}};
-  });
-  await assert.rejects(client.crawlMarkdown('https://example.com/', async()=>{}), /Invalid Firecrawl crawl pagination/);
-  assert.equal(requests,3);
+test('crawl sends the configured token', async t => {
+  let authorization;
+  const client = await fixture(t, async (method,path,body,headers) => {
+    authorization = headers.authorization;
+    return {body: method==='POST' ? {id:'token-crawl'} : {status:'completed',data:[page('https://example.com/')]}};
+  }, 'secret-token');
+  await client.crawlMarkdown('https://example.com/', async()=>{});
+  assert.equal(authorization,'Bearer secret-token');
 });
 
 test('crawl reports failures and cancellation rather than returning success', async t => {
-  const client = await fixture(t, async method => ({body:method==='POST'?{id:'failed-crawl'}:method==='DELETE'?{success:true}:{status:'failed',error:'provider failed',total:1}}));
-  await assert.rejects(client.crawlMarkdown('https://example.com/',async()=>{}),/provider failed/);
+  const client = await fixture(t, async method => ({body:method==='POST'?{id:'failed-crawl'}:method==='DELETE'?{success:true}:{status:'failed',errors:[{error:'provider failed',code:'CRAWL_FAILED'}]}}));
+  await assert.rejects(client.crawlMarkdown('https://example.com/',async()=>{}),/Firecrawl crawl failed: provider failed/);
 });
 
 test('crawl request deadline bounds stalled provider requests and cancels the crawl', async t => {

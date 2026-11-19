@@ -1,8 +1,15 @@
-import { CRAWL_PAGE_LIMIT, CRAWL_TIMEOUT_MS, SCRAPE_RENDER_WAIT_MS, SCRAPE_TIMEOUT_MS } from '../jobs/policy';
+import { CRAWL_PAGE_LIMIT, CRAWL_TIMEOUT_MS, SCRAPE_TIMEOUT_MS } from '../jobs/policy';
+
+// Client for the Firecrawl v2 API as served by Firecrawl Local
+// (https://docs.firecrawl.dev/quickstarts/firecrawl-local), which runs as a
+// sidecar of the worker. JavaScript rendering is decided by Firecrawl Local:
+// with FIRECRAWL_LOCAL_BROWSER=auto it renders only when Chrome is installed
+// and a page needs it, and otherwise returns the plain fetch with a warning.
 
 export interface FirecrawlClientOptions {
   baseUrl: string;
-  apiKey: string;
+  /** Only needed when Firecrawl Local is started with --token. */
+  apiKey?: string;
 }
 
 export interface ScrapePage {
@@ -20,22 +27,17 @@ export interface ScrapeResult {
   warning?: string;
 }
 
+interface FirecrawlDocument {
+  markdown?: string;
+  warning?: string;
+  metadata?: { title?: string; sourceURL?: string; statusCode?: number; error?: string };
+}
+
 interface FirecrawlScrapeResponse {
   success: boolean;
   error?: string;
   code?: string;
-  data?: {
-    markdown?: string;
-    metadata?: {
-      title?: string;
-      sourceURL?: string;
-    };
-  };
-}
-
-interface CrawlDocument {
-  markdown?: string;
-  metadata?: { title?: string; sourceURL?: string; statusCode?: number; error?: string };
+  data?: FirecrawlDocument;
 }
 
 interface CrawlResponse {
@@ -43,29 +45,31 @@ interface CrawlResponse {
   error?: string;
   id?: string;
   status?: string;
-  completed?: number;
-  total?: number;
-  next?: string;
-  data?: CrawlDocument[];
+  data?: FirecrawlDocument[];
   errors?: unknown[];
-  robotsBlocked?: unknown[];
 }
+
+const MAX_WARNING_LENGTH = 1_000;
 
 export class FirecrawlClient {
   constructor(private readonly options: FirecrawlClientOptions) {}
 
+  private headers(json: boolean): Record<string, string> {
+    return {
+      ...(json ? { 'Content-Type': 'application/json' } : {}),
+      ...(this.options.apiKey ? { Authorization: `Bearer ${this.options.apiKey}` } : {}),
+    };
+  }
+
   async scrapeMarkdown(url: string): Promise<ScrapeResult> {
-    const { baseUrl, apiKey } = this.options;
+    const { baseUrl } = this.options;
 
     let response: Response;
     try {
-      response = await fetch(`${baseUrl}/v1/scrape`, {
+      response = await fetch(`${baseUrl}/v2/scrape`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({ url, formats: ['markdown'], waitFor: SCRAPE_RENDER_WAIT_MS }),
+        headers: this.headers(true),
+        body: JSON.stringify({ url, formats: ['markdown'] }),
         signal: AbortSignal.timeout(SCRAPE_TIMEOUT_MS),
       });
     } catch (error) {
@@ -93,8 +97,12 @@ export class FirecrawlClient {
       throw new Error(`Firecrawl could not scrape ${url}: ${reason}`);
     }
 
-    return { markdown: body.data.markdown, title: body.data.metadata?.title,
-      pages: [{ url, markdown: body.data.markdown, title: body.data.metadata?.title }] };
+    const { markdown, metadata, warning } = body.data;
+    return {
+      markdown, title: metadata?.title,
+      pages: [{ url, markdown, title: metadata?.title }],
+      warning: typeof warning === 'string' && warning ? warning.slice(0, MAX_WARNING_LENGTH) : undefined,
+    };
   }
 
   async crawlMarkdown(url: string, onProgress: (completed: number, total: number) => Promise<void>): Promise<ScrapeResult> {
@@ -104,7 +112,7 @@ export class FirecrawlClient {
     const request = async (path: string, method = 'GET', body?: unknown): Promise<CrawlResponse> => {
       const response = await fetch(`${this.options.baseUrl}${path}`, {
         method,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.options.apiKey}` },
+        headers: this.headers(body !== undefined),
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
       });
@@ -113,70 +121,25 @@ export class FirecrawlClient {
       return data;
     };
     try {
-      const started = await request('/v1/crawl', 'POST', {
+      const started = await request('/v2/crawl', 'POST', {
         url, limit: CRAWL_PAGE_LIMIT, crawlEntireDomain: true,
-        allowExternalLinks: false, allowSubdomains: false,
-        ignoreQueryParameters: true, maxConcurrency: 1,
-        scrapeOptions: { formats: ['markdown'], waitFor: SCRAPE_RENDER_WAIT_MS },
+        allowExternalLinks: false, allowSubdomains: false, maxConcurrency: 1,
+        scrapeOptions: { formats: ['markdown'] },
       });
       if (typeof started.id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(started.id)) throw new Error('Firecrawl did not return a crawl ID');
       crawlId = started.id;
-      const path = `/v1/crawl/${crawlId}`;
+      const path = `/v2/crawl/${crawlId}`;
       while (true) {
         signal.throwIfAborted();
         const status = await request(path);
-        await onProgress(Math.max(0, Math.min(CRAWL_PAGE_LIMIT, Number(status.completed) || 0)), Math.max(0, Math.min(CRAWL_PAGE_LIMIT, Number(status.total) || 0)));
-        if (status.status === 'failed' || status.status === 'cancelled') throw new Error(`Firecrawl crawl ${status.status}: ${status.error ?? 'No result available'}`);
-        if (status.status === 'completed') {
-          const documents: CrawlDocument[] = [];
-          let part = status;
-          const cursors = new Set<string>();
-          for (let batch = 0; batch < CRAWL_PAGE_LIMIT; batch++) {
-            if (!Array.isArray(part.data)) throw new Error('Firecrawl crawl response did not contain pages');
-            documents.push(...part.data);
-            if (!part.next) break;
-            const next = new URL(part.next, this.options.baseUrl);
-            const skip = next.searchParams.get('skip');
-            if (next.pathname !== path || !skip || !/^\d+$/.test(skip) || cursors.has(skip)) throw new Error('Invalid Firecrawl crawl pagination');
-            cursors.add(skip);
-            if (batch === CRAWL_PAGE_LIMIT - 1) throw new Error('Too many Firecrawl result pages');
-            part = await request(`${path}?skip=${skip}`);
-          }
-          const pages = new Map<string, { title: string; markdown: string }>();
-          for (const document of documents) {
-            if (typeof document.markdown !== 'string' || !document.markdown.trim()) continue;
-            const source = document.metadata?.sourceURL;
-            if (typeof source !== 'string') continue;
-            let sourceUrl: URL;
-            try { sourceUrl = new URL(source); } catch { continue; }
-            if (!['http:', 'https:'].includes(sourceUrl.protocol) || sourceUrl.hostname !== host || sourceUrl.username || sourceUrl.password) continue;
-            if (document.metadata?.error || (document.metadata?.statusCode !== undefined && (document.metadata.statusCode < 200 || document.metadata.statusCode >= 400))) continue;
-            sourceUrl.hash = '';
-            pages.set(sourceUrl.href, { title: typeof document.metadata?.title === 'string' ? document.metadata.title : sourceUrl.href, markdown: document.markdown });
-            if (pages.size >= CRAWL_PAGE_LIMIT) break;
-          }
-          if (!pages.size) throw new Error('The website crawl returned no readable pages');
-          const warnings: string[] = [];
-          let failedPages = 0;
-          try {
-            const failures = await request(`${path}/errors`);
-            failedPages = Array.isArray(failures.errors) ? failures.errors.length : 0;
-            const blocked = Array.isArray(failures.robotsBlocked) ? failures.robotsBlocked.length : 0;
-            if (failedPages) warnings.push(`${failedPages} page(s) failed to scrape.`);
-            if (blocked) warnings.push(`${blocked} URL(s) were blocked by robots.txt.`);
-          } catch {
-            warnings.push('Per-page failures could not be checked.');
-          }
-          const total = Math.max(pages.size, Math.min(CRAWL_PAGE_LIMIT, (Number(status.total) || 0) + failedPages));
-          if (pages.size < total) warnings.push(`${pages.size} of ${total} attempted pages had readable same-website content.`);
-          return {
-            pages: [...pages].map(([url, page]) => ({ url, ...page })),
-            title: `Website: ${host}`,
-            markdown: [...pages].map(([source, page]) => `# ${page.title}\n\nSource: ${source}\n\n${page.markdown}`).join('\n\n---\n\n'),
-            pageCount: pages.size, pageTotal: total,
-            warning: warnings.length ? warnings.join(' ') : undefined,
-          };
+        const documents = Array.isArray(status.data) ? status.data : [];
+        // Firecrawl Local only knows the pages found so far, not the final
+        // total, so progress reports no total until the crawl completes.
+        await onProgress(Math.min(CRAWL_PAGE_LIMIT, documents.length), 0);
+        if (status.status === 'failed' || status.status === 'cancelled') {
+          throw new Error(`Firecrawl crawl ${status.status}: ${status.error ?? firstError(status.errors) ?? 'No result available'}`);
         }
+        if (status.status === 'completed') return collectPages(host, documents, status.errors);
         if (status.status !== 'scraping') throw new Error('Unexpected Firecrawl crawl status');
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, 2_000);
@@ -187,8 +150,8 @@ export class FirecrawlClient {
       }
     } catch (error) {
       if (crawlId) {
-        await fetch(`${this.options.baseUrl}/v1/crawl/${crawlId}`, {
-          method: 'DELETE', headers: { Authorization: `Bearer ${this.options.apiKey}` },
+        await fetch(`${this.options.baseUrl}/v2/crawl/${crawlId}`, {
+          method: 'DELETE', headers: this.headers(false),
           signal: AbortSignal.timeout(5_000),
         }).catch(() => {});
       }
@@ -196,5 +159,49 @@ export class FirecrawlClient {
       throw error;
     }
   }
+}
 
+function firstError(errors: unknown[] | undefined): string | undefined {
+  const first = Array.isArray(errors) ? errors[0] : undefined;
+  if (first && typeof first === 'object' && typeof (first as { error?: unknown }).error === 'string') {
+    return (first as { error: string }).error;
+  }
+  return undefined;
+}
+
+function collectPages(host: string, documents: FirecrawlDocument[], errors: unknown[] | undefined): ScrapeResult {
+  const pages = new Map<string, { title: string; markdown: string }>();
+  const pageWarnings = new Set<string>();
+  for (const document of documents) {
+    if (typeof document.markdown !== 'string' || !document.markdown.trim()) continue;
+    const source = document.metadata?.sourceURL;
+    if (typeof source !== 'string') continue;
+    let sourceUrl: URL;
+    try { sourceUrl = new URL(source); } catch { continue; }
+    if (!['http:', 'https:'].includes(sourceUrl.protocol) || sourceUrl.hostname !== host || sourceUrl.username || sourceUrl.password) continue;
+    if (document.metadata?.error || (document.metadata?.statusCode !== undefined && (document.metadata.statusCode < 200 || document.metadata.statusCode >= 400))) continue;
+    // Query-string variants are treated as the same page.
+    sourceUrl.hash = '';
+    sourceUrl.search = '';
+    if (pages.has(sourceUrl.href)) continue;
+    pages.set(sourceUrl.href, { title: typeof document.metadata?.title === 'string' ? document.metadata.title : sourceUrl.href, markdown: document.markdown });
+    if (typeof document.warning === 'string' && document.warning) pageWarnings.add(document.warning);
+    if (pages.size >= CRAWL_PAGE_LIMIT) break;
+  }
+  if (!pages.size) throw new Error('The website crawl returned no readable pages');
+
+  const warnings: string[] = [];
+  const failedPages = Array.isArray(errors) ? errors.length : 0;
+  if (failedPages) warnings.push(`${failedPages} page(s) failed to scrape.`);
+  const total = Math.max(pages.size, Math.min(CRAWL_PAGE_LIMIT, documents.length + failedPages));
+  if (pages.size < total) warnings.push(`${pages.size} of ${total} attempted pages had readable same-website content.`);
+  warnings.push(...pageWarnings);
+  const warning = warnings.join(' ').slice(0, MAX_WARNING_LENGTH);
+  return {
+    pages: [...pages].map(([url, page]) => ({ url, ...page })),
+    title: `Website: ${host}`,
+    markdown: [...pages].map(([source, page]) => `# ${page.title}\n\nSource: ${source}\n\n${page.markdown}`).join('\n\n---\n\n'),
+    pageCount: pages.size, pageTotal: total,
+    warning: warning || undefined,
+  };
 }
