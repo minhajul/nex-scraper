@@ -8,7 +8,7 @@ async function proxy(
   const { path } = await context.params;
   const pathname = path.join("/");
   if (
-    !/^(search(?:\/ask)?|ask|uploads|auth\/(login|register|me|logout)|scrape(?:\/[a-f0-9-]+(?:\/(content|retry))?)?)$/.test(
+    !/^(search(?:\/ask)?|ask|chats(?:\/[a-f0-9-]+)?|uploads|auth\/(login|register|me|logout)|scrape(?:\/[a-f0-9-]+(?:\/(content|retry))?)?)$/.test(
       pathname,
     )
   ) {
@@ -79,6 +79,8 @@ async function proxy(
       response.cookies.set(SESSION_COOKIE, "", { path: "/", maxAge: 0 });
     return response;
   }
+  // e.g. a deleted chat: nothing to parse.
+  if (upstream.status === 204) return new NextResponse(null, { status: 204 });
   let data;
   try {
     data = await upstream.json();
@@ -120,4 +122,4 @@ async function proxy(
   return response;
 }
 
-export { proxy as GET, proxy as POST };
+export { proxy as GET, proxy as POST, proxy as DELETE };
