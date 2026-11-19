@@ -1,13 +1,11 @@
 import { logger } from './logger';
 import { FirecrawlClient } from './firecrawl/firecrawl.client';
-import { R2Storage } from './storage/r2.storage';
 import { JobsRepository } from './jobs/repository';
 
 export class ScrapeProcessor {
   constructor(
     private readonly repository: JobsRepository,
     private readonly firecrawl: FirecrawlClient,
-    private readonly storage: R2Storage,
   ) {}
 
   async process(jobId: string): Promise<void> {
@@ -24,25 +22,21 @@ export class ScrapeProcessor {
         ? await this.firecrawl.crawlMarkdown(job.url, completed => this.repository.updateCrawlProgress(jobId, completed))
         : await this.firecrawl.scrapeMarkdown(job.url);
       const { markdown, title } = result;
-      const key = `scrapes/${jobId}.md`;
-      const stored = await this.storage.putText(key, markdown);
       const pages = (result.pages ?? [{ url: job.url, title, markdown }])
         .map(page => ({ url: page.url, title: page.title ?? page.url, markdown: page.markdown }));
       const completed = await this.repository.markCompleted(jobId, {
+        markdown,
         pages,
-        bucket: stored.bucket,
-        key: stored.key,
         title,
         pageCount: result.pageCount,
         pageTotal: result.pageTotal,
         warning: result.warning,
-        sizeBytes: stored.sizeBytes,
       });
       if (!completed) {
         throw new Error(`Job ${jobId} is no longer running; result was not recorded`);
       }
       logger.info(
-        `Job ${jobId} completed -> ${stored.bucket}/${stored.key} (${stored.sizeBytes} bytes)`,
+        `Job ${jobId} completed (${Buffer.byteLength(markdown, 'utf8')} bytes, ${pages.length} page(s))`,
       );
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);

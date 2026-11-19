@@ -2,8 +2,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { test } = require('node:test');
 const { FirecrawlClient } = require('../dist/firecrawl/firecrawl.client');
-const { R2Storage } = require('../dist/storage/r2.storage');
-const { SCRAPE_TIMEOUT_MS, UPLOAD_TIMEOUT_MS } = require('../dist/jobs/policy');
+const { SCRAPE_TIMEOUT_MS } = require('../dist/jobs/policy');
 
 async function hangingServer(t, onRequest) {
   const server = http.createServer(onRequest);
@@ -38,36 +37,6 @@ test('Firecrawl budget covers response body consumption too', async t => {
   shortenBudget(t, SCRAPE_TIMEOUT_MS);
   await assert.rejects(new FirecrawlClient({ baseUrl, apiKey: 'test' }).scrapeMarkdown('https://example.com/'),
     /Firecrawl could not scrape/);
-});
-
-test('R2 aborts an unresponsive upload instead of waiting indefinitely', async t => {
-  const endpoint = await hangingServer(t, () => {});
-  shortenBudget(t, UPLOAD_TIMEOUT_MS);
-  const storage = new R2Storage({ endpoint, accessKeyId: 'test', secretAccessKey: 'test', bucket: 'test' });
-  await assert.rejects(storage.putText('scrapes/test.md', '# Test'), /Object storage upload failed:.*abort/i);
-});
-
-test('R2 does not automatically retry a rejected upload', async t => {
-  let requests = 0;
-  const endpoint = await hangingServer(t, (_req, res) => {
-    requests++;
-    res.writeHead(503, { 'content-type': 'application/xml' });
-    res.end('<Error><Code>ServiceUnavailable</Code><Message>Unavailable</Message></Error>');
-  });
-  const storage = new R2Storage({ endpoint, accessKeyId: 'test', secretAccessKey: 'test', bucket: 'test' });
-  await assert.rejects(storage.putText('scrapes/test.md', '# Test'), /Object storage upload failed/);
-  assert.equal(requests, 1);
-});
-
-test('object storage read budget also aborts a stalled response body', async t => {
-  const endpoint = await hangingServer(t, (_req, res) => {
-    res.writeHead(200, { 'content-type': 'text/markdown' });
-    res.write('# Partial');
-  });
-  shortenBudget(t, UPLOAD_TIMEOUT_MS);
-  const storage = new R2Storage({ endpoint, accessKeyId: 'test', secretAccessKey: 'test', bucket: 'test' });
-  t.after(() => storage.close());
-  await assert.rejects(storage.getText('test', 'scrapes/test.md'), /abort/i);
 });
 
 test('Firecrawl requests v2 markdown and passes page warnings through', async t => {
