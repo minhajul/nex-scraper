@@ -95,7 +95,7 @@ key:
 
 secrets:
 	@if [ ! -f k8s/secrets.local.yaml ]; then \
-	  printf 'Error: k8s/secrets.local.yaml not found.\nCopy k8s/secrets.local.yaml.example to k8s/secrets.local.yaml and add your keys.\n' >&2; \
+	  printf 'Error: k8s/secrets.local.yaml not found.\nCopy k8s/secrets.local.yaml.example to k8s/secrets.local.yaml and add your Anthropic API key.\n' >&2; \
 	  exit 1; \
 	fi
 	kubectl apply -f k8s/secrets.local.yaml
