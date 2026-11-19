@@ -81,6 +81,24 @@ test('claude answer client sends whole pages as cited documents and numbers the 
   assert.deepEqual(sent.betas, ['server-side-fallback-2026-07-01']);
 });
 
+test('claude answer client quotes readable sentences and sends pages without image links', async () => {
+  let sent;
+  const client = new ClaudeAnswerClient(fakeAnthropic(params => {
+    sent = params;
+    return { stop_reason: 'end_turn', content: [
+      { type: 'text', text: 'It has a report.', citations: [
+        { type: 'char_location', document_index: 0, cited_text: '[Your Gut Status Report](https://ex.com/r.png)' },
+        { type: 'char_location', document_index: 0, cited_text: 'You receive a **detailed** Gut Status Report within six weeks.' },
+      ] },
+    ] };
+  }));
+  const answer = await client.generate({ system: 's', turns: [{ question: 'q', sources: [
+    { title: 'T', url: 'https://ex.com', markdown: '![hero](https://ex.com/h.png)\n\nYou receive a **detailed** report. [More](https://ex.com/m)' },
+  ] }] });
+  assert.equal(answer.quotes.get(0), 'You receive a detailed Gut Status Report within six weeks.');
+  assert.equal(sent.messages[0].content[0].source.data, 'You receive a **detailed** report. More');
+});
+
 test('claude answer client replays earlier turns in order before the new question', async () => {
   let sent;
   const client = new ClaudeAnswerClient(fakeAnthropic(params => {

@@ -1,5 +1,6 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { JobsService } from '../scrape/jobs.service';
+import { plainText } from './plain-text';
 
 export interface SearchResultItem {
   id: string;
@@ -119,7 +120,8 @@ function toItem(row: Record<string, unknown>, text: unknown): SearchResultItem {
   return {
     id: row.id as string,
     score: Number(row.score),
-    text: typeof text === 'string' ? text : '',
+    // Snippets are cut from Markdown; show them as readable text.
+    text: typeof text === 'string' ? plainText(text) : '',
     jobId: row.job_id as string,
     title: row.title as string,
     url: row.url as string,
