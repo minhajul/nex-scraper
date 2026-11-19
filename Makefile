@@ -12,13 +12,12 @@ API_KEY ?=
 DEPLOYMENT_web := nex-web
 DEPLOYMENT_api := nestjs-api
 DEPLOYMENT_worker := scraper-worker
-DEPLOYMENT_firecrawl := scraper-worker
+DEPLOYMENT_firecrawl := $(DEPLOYMENT_worker)
 CONTAINER_firecrawl := firecrawl-local
 DEPLOYMENT_db := postgres
 PORT_web := 3000
 PORT_api := 3000
 PORT_firecrawl := 3002
-FORWARD_TARGET_firecrawl := deployment/scraper-worker
 PORT_db := 5432
 LOCAL_PORT ?= $(PORT_$(SERVICE))
 
@@ -121,7 +120,7 @@ logs:
 
 forward:
 	$(if $(PORT_$(SERVICE)),,$(error SERVICE must be web, api, firecrawl or db))
-	kubectl -n $(NAMESPACE) port-forward $(or $(FORWARD_TARGET_$(SERVICE)),svc/$(DEPLOYMENT_$(SERVICE))) $(LOCAL_PORT):$(PORT_$(SERVICE))
+	kubectl -n $(NAMESPACE) port-forward deployment/$(DEPLOYMENT_$(SERVICE)) $(LOCAL_PORT):$(PORT_$(SERVICE))
 
 psql:
 	kubectl -n $(NAMESPACE) exec -it deployment/postgres -- psql -U postgres -d nex_scraper

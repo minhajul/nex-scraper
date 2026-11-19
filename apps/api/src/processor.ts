@@ -21,7 +21,7 @@ export class ScrapeProcessor {
 
     try {
       const result = job.kind === 'crawl'
-        ? await this.firecrawl.crawlMarkdown(job.url, (completed, total) => this.repository.updateCrawlProgress(jobId, completed, total))
+        ? await this.firecrawl.crawlMarkdown(job.url, completed => this.repository.updateCrawlProgress(jobId, completed))
         : await this.firecrawl.scrapeMarkdown(job.url);
       const { markdown, title } = result;
       const key = `scrapes/${jobId}.md`;

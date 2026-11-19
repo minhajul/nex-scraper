@@ -133,6 +133,10 @@ export interface CompletionResult {
   warning?: string;
 }
 
+/** Longest warning or error text stored on a job. */
+const MAX_MESSAGE_LENGTH = 1_000;
+const capMessage = (text: string): string => text.slice(0, MAX_MESSAGE_LENGTH);
+
 export class JobsRepository {
   constructor(private readonly pool: Pool) {}
 
@@ -202,22 +206,18 @@ export class JobsRepository {
         result.sizeBytes,
         result.pageCount ?? 1,
         result.pageTotal ?? 1,
-        result.warning ?? null,
+        result.warning ? capMessage(result.warning) : null,
         JSON.stringify(result.documents ?? []),
       ],
     );
     return updated.rowCount === 1;
   }
 
-  async updateCrawlProgress(
-    id: string,
-    completed: number,
-    total: number,
-  ): Promise<void> {
+  async updateCrawlProgress(id: string, completed: number): Promise<void> {
     const result = await this.pool.query(
-      `UPDATE jobs SET page_count = $2, page_total = $3, updated_at = now()
+      `UPDATE jobs SET page_count = $2, updated_at = now()
        WHERE id = $1 AND status = 'running'`,
-      [id, completed, total],
+      [id, completed],
     );
     if (result.rowCount !== 1)
       throw new Error(`Job ${id} is no longer running`);
@@ -228,7 +228,7 @@ export class JobsRepository {
       `UPDATE jobs
        SET status = 'failed', error = $2, finished_at = now(), updated_at = now()
        WHERE id = $1 AND status = 'running'`,
-      [id, error],
+      [id, capMessage(error)],
     );
     return result.rowCount === 1;
   }

@@ -36,8 +36,8 @@ test('website crawl enforces scope and filters unreadable, external and duplicat
       page('https://example.com/a?sort=new'),
     ]}};
   });
-  const result = await client.crawlMarkdown('https://example.com/', async (count,total) => {progress.push([count,total]);});
-  assert.deepEqual(progress,[[1,0],[2,0]]); assert.equal(result.pageCount,2); assert.equal(result.pageTotal,4);
+  const result = await client.crawlMarkdown('https://example.com/', async count => {progress.push(count);});
+  assert.deepEqual(progress,[1,2]); assert.equal(result.pageCount,2); assert.equal(result.pageTotal,4);
   assert.equal(headers.authorization, undefined);
   assert.match(result.markdown,/Source: https:\/\/example.com\/a/); assert.match(result.markdown,/Source: https:\/\/example.com\/b/);
   assert.ok(!result.markdown.includes('outside.example')); assert.ok(!result.markdown.includes('sort=new'));
