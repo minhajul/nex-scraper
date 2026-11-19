@@ -17,3 +17,6 @@ dist/
 # Local secret files
 *.local.yaml
 k8s/secrets.local.yaml
+
+# Screenshots and browser profile from ayna UI reviews
+.ayna/

@@ -28,16 +28,19 @@ import { UploadForm } from "./upload-form";
 const MODES = {
   scrape: {
     label: "Single page",
+    short: "Page",
     icon: "files",
     hint: "Grabs exactly the page you paste.",
   },
   crawl: {
     label: "Whole website",
+    short: "Website",
     icon: "globe",
     hint: "Follows links on the same site, up to 25 pages.",
   },
   upload: {
     label: "Upload files",
+    short: "Files",
     icon: "upload",
     hint: "Converts your documents to Markdown, up to 10 at a time.",
   },
@@ -139,10 +142,10 @@ export function Dashboard() {
         <Glow color="sky-100" className="-bottom-48 left-1/4 size-[28rem] opacity-70" />
         <div className="relative">
           <span className={pill}>
-            <Icon name="sparkles" size={13} /> Web pages in, clean Markdown out
+            <Icon name="sparkles" size={13} /> {mode === "upload" ? "Documents in" : "Web pages in"}, clean Markdown out
           </span>
           <h1 className="mt-4 max-w-[640px] text-4xl leading-[1.15] font-bold tracking-tight max-md:text-[28px]">
-            Turn any web page into{" "}
+            {mode === "upload" ? "Turn your documents into" : "Turn any web page into"}{" "}
             <span className="bg-linear-to-r from-brand-600 to-sky-500 bg-clip-text text-transparent">
               clean, AI-ready Markdown.
             </span>
@@ -156,11 +159,11 @@ export function Dashboard() {
           <div className="mt-8 max-w-[760px]">
             <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <legend className="sr-only">What should we collect?</legend>
-              <div className={segmented}>
+              <div className={`${segmented} max-sm:flex max-sm:w-full`}>
                 {modes.map((key) => (
                   <label
                     key={key}
-                    className={`${segment(mode === key)} cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-brand-400`}
+                    className={`${segment(mode === key)} cursor-pointer whitespace-nowrap has-focus-visible:outline-2 has-focus-visible:outline-brand-400 max-sm:flex-1 max-sm:px-2`}
                   >
                     <input
                       type="radio"
@@ -172,7 +175,9 @@ export function Dashboard() {
                       disabled={busy}
                     />
                     <Icon name={MODES[key].icon} size={15} />
-                    {MODES[key].label}
+                    {/* Short labels on phones keep the three options on one line. */}
+                    <span className="sm:hidden">{MODES[key].short}</span>
+                    <span className="max-sm:hidden">{MODES[key].label}</span>
                   </label>
                 ))}
               </div>
