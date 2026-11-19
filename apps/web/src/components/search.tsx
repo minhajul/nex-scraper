@@ -88,10 +88,10 @@ function SearchSetup() {
         <Icon name="sparkles" size={18} />
       </span>
       <div>
-        <h2 className={cardTitle}>AI search isn’t set up yet</h2>
+        <h2 className={cardTitle}>AI answers aren’t set up yet</h2>
         <p className="mt-1 max-w-[640px] text-[13px] leading-relaxed text-slate-500">
-          Add your AI search credentials to the{" "}
-          <code className={inlineCode}>ai-search-credentials</code> secret and
+          Add your Anthropic API key to the{" "}
+          <code className={inlineCode}>anthropic-credentials</code> secret and
           redeploy to get answers with sources from everything you’ve scraped.
         </p>
       </div>
@@ -186,7 +186,7 @@ function Search() {
               placeholder={
                 tab === "ask"
                   ? "Ask any question grounded in your scraped content…"
-                  : "Search indexed passages by keywords or meaning…"
+                  : "Search your scraped pages by keyword…"
               }
               maxLength={1000}
               value={query}
@@ -325,7 +325,7 @@ function Search() {
             <p className="mb-3 text-[13px] text-slate-500">
               {searchResponse.results.length
                 ? `Found ${searchResponse.results.length} relevant passages`
-                : "No matching passages yet. New scrapes can take a few minutes to be indexed, or try a different query."}
+                : "No matching passages. Try different keywords."}
             </p>
 
             <div className="flex flex-col gap-3">

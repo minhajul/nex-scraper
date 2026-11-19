@@ -79,12 +79,12 @@ export function Workspace({
             <Icon name="sparkles" size={16} />
           </span>
           <strong className="mt-3 block text-[13px] font-semibold text-slate-900">
-            {searchEnabled ? "Ask your scrapes" : "AI search is off"}
+            {searchEnabled ? "Ask your scrapes" : "AI answers are off"}
           </strong>
           <p className="mt-1 text-xs leading-relaxed text-slate-500">
             {searchEnabled
-              ? "Finished scrapes are indexed automatically, so you can ask questions and get answers with sources."
-              : "Connect an AI search provider to ask questions about your scrapes."}
+              ? "Finished scrapes are searchable right away, so you can ask questions and get answers with sources."
+              : "Add an Anthropic API key to ask questions about your scrapes."}
           </p>
         </div>
         <div className="flex min-w-0 items-center gap-3 rounded-xl md:border-t md:border-slate-200/70 md:px-1 md:pt-4 max-md:ml-auto">
@@ -128,14 +128,14 @@ export function Workspace({
               className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-xs text-slate-600 ring-1 ring-slate-200/80"
               title={
                 searchEnabled
-                  ? "Storage connected and AI search is on"
-                  : "Storage connected; AI search is not configured"
+                  ? "Storage connected and AI answers are on"
+                  : "Storage connected; AI answers are not configured"
               }
             >
               <span className="size-2 rounded-full bg-emerald-500 ring-3 ring-emerald-100" />
               Storage connected
               {searchEnabled && (
-                <span className="text-slate-400">· AI search on</span>
+                <span className="text-slate-400">· AI answers on</span>
               )}
             </span>
             {!onDashboard && (

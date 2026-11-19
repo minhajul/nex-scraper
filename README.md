@@ -298,15 +298,20 @@ API and worker fail fast at boot when a required variable is missing or malforme
 
 ### Search collected content
 
-The dashboard includes private search through Cloudflare AI Search and grounded Q&A answered by
-Claude. New owned scrapes save individual page documents for indexing. Normal scraping works with
-local storage; managed search requires real R2 and an AI Search instance.
+Every page of a user's scrape (one for a single page, up to 25 for a website crawl) is stored in
+the PostgreSQL `pages` table with a full-text index, in the same transaction that completes the
+job, so it is searchable as soon as the job finishes. No external search service is involved.
 
-Q&A finds the most relevant passages with AI Search, then asks Claude (`claude-opus-5-5` by
-default, through the Anthropic Messages API) to answer only from those passages, with `[n]`
-citations. Set `ANTHROPIC_API_KEY` in the `anthropic-credentials` secret (see
-`k8s/secrets.local.yaml.example`), then `make secrets && make restart`. `ANTHROPIC_MODEL` overrides
-the model. Without a key, search still works and Q&A reports that it is not configured. The
-Cloudflare API token only needs AI Search access; Workers AI is no longer used. If a safety
-classifier declines a question, the API retries it on a fallback model in the same call
-(`fallbacks: "default"`).
+- **Search** (`POST /api/search`) ranks the user's pages with Postgres full-text search. Query
+  words are stemmed (English) and combined with OR, so a page matching some of them still ranks;
+  words in other scripts, such as Bangla, match as written. Results include a short snippet.
+- **Ask** (`POST /api/ask`) sends the full Markdown of the best-matching pages (5 by default, up to
+  about 300,000 characters in total) to Claude as documents with citations enabled. Claude
+  (`claude-opus-5-5` by default, through the Anthropic Messages API) answers only from those pages;
+  the answer carries `[n]` markers, and each source shows the passage Claude quoted.
+- Set `ANTHROPIC_API_KEY` in the `anthropic-credentials` secret (see
+  `k8s/secrets.local.yaml.example`), then `make secrets && make restart`. `ANTHROPIC_MODEL`
+  overrides the model. Without a key, search still works and the Ask page explains how to enable it.
+- If a safety classifier declines a question, the API retries it on a fallback model in the same
+  call (`fallbacks: "default"`).
+- Scrapes completed before this change are copied from R2 into `pages` when the worker starts.
