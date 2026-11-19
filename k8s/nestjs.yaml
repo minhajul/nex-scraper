@@ -66,6 +66,8 @@ spec:
             - name: http
               containerPort: 3000
           envFrom:
+            - configMapRef:
+                name: nestjs-config
             - secretRef:
                 name: anthropic-credentials
                 optional: true
