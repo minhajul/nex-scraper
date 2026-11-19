@@ -106,3 +106,39 @@ test('a single-page scrape is stored as one page', async () => {
   assert.deepEqual(f.rows.get('first').pages, [{ url: 'https://example.com/', title: 'https://example.com/', markdown: '# Result' }]);
 });
 
+test('uploaded documents are converted through a signed link and stored under their file name', async () => {
+  const f = fixture();
+  Object.assign(f.rows.get('first'), { kind: 'upload', ownerId: 'alice', url: 'Q3.pdf', fileName: 'Q3.pdf', fileKey: 'uploads/alice/x/Q3.pdf', fileType: 'application/pdf' });
+  const signed = 'http://rustfs:9000/nex-uploads/uploads/alice/x/Q3.pdf?X-Amz-Signature=secret';
+  const processor = new ScrapeProcessor(f.repository, f.firecrawl, {
+    storage: { signedGetUrl: async key => { assert.equal(key, 'uploads/alice/x/Q3.pdf'); return signed; } },
+    converter: { scrapeMarkdown: async url => { assert.equal(url, signed); return { markdown: '# Revenue', title: '' }; } },
+  });
+  await processor.process('first');
+  const row = f.rows.get('first');
+  assert.equal(row.status, 'completed');
+  assert.equal(row.title, 'Q3.pdf');
+  assert.deepEqual(row.pages, [{ url: 'Q3.pdf', title: 'Q3.pdf', markdown: '# Revenue' }]);
+});
+
+test('uploaded text is stored as-is, and conversion errors never show the signed link', async () => {
+  const f = fixture();
+  Object.assign(f.rows.get('first'), { kind: 'upload', fileName: 'notes.md', fileKey: 'k1', fileType: 'text/markdown; charset=utf-8' });
+  Object.assign(f.rows.get('second'), { kind: 'upload', fileName: 'scan.pdf', fileKey: 'k2', fileType: 'application/pdf' });
+  const signed = 'http://rustfs:9000/b/k2?X-Amz-Signature=secret';
+  const processor = new ScrapeProcessor(f.repository, f.firecrawl, {
+    storage: { getText: async () => '# Notes', signedGetUrl: async () => signed },
+    converter: { scrapeMarkdown: async url => { throw new Error(`Firecrawl found no readable text on ${url}`); } },
+  });
+  await processor.process('first');
+  assert.equal(f.rows.get('first').markdown, '# Notes');
+  await assert.rejects(processor.process('second'));
+  assert.equal(f.rows.get('second').error, 'Firecrawl found no readable text on scan.pdf');
+});
+
+test('upload jobs fail clearly when the worker has no file conversion', async () => {
+  const f = fixture();
+  Object.assign(f.rows.get('first'), { kind: 'upload', fileName: 'a.pdf', fileKey: 'k', fileType: 'application/pdf' });
+  await assert.rejects(f.processor.process('first'));
+  assert.match(f.rows.get('first').error, /File conversion is not set up/);
+});

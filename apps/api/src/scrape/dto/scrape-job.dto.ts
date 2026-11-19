@@ -16,6 +16,9 @@ export interface ScrapeJobResponse {
   pageTotal: number;
   warning: string | null;
   title: string | null;
+  /** For uploads: the original file name and its size in bytes. */
+  fileName: string | null;
+  fileSize: number | null;
   sizeBytes: number | null;
   error: string | null;
   attempts: number;
@@ -34,6 +37,8 @@ export function toJobResponse(row: ScrapeJobRow): ScrapeJobResponse {
     pageTotal: row.pageTotal,
     warning: row.warning,
     title: row.title,
+    fileName: row.fileName,
+    fileSize: row.fileSize,
     sizeBytes: row.sizeBytes,
     error: row.error,
     attempts: row.attempts,

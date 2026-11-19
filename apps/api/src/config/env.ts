@@ -74,6 +74,8 @@ export interface WorkerEnv {
   FIRECRAWL_API_URL: string;
   /** Optional: only needed when Firecrawl Local runs with --token. */
   FIRECRAWL_API_KEY?: string;
+  /** Optional: the Firecrawl Local that converts uploaded files (allowed to reach RustFS). */
+  FIRECRAWL_CONVERT_URL?: string;
 }
 
 export function loadWorkerEnv(config: Record<string, unknown>): WorkerEnv {
@@ -82,5 +84,7 @@ export function loadWorkerEnv(config: Record<string, unknown>): WorkerEnv {
     DATABASE_URL: requirePostgresUrl(config, 'DATABASE_URL'),
     FIRECRAWL_API_URL: requireUrl(config, 'FIRECRAWL_API_URL'),
     FIRECRAWL_API_KEY: optionalString(config, 'FIRECRAWL_API_KEY'),
+    FIRECRAWL_CONVERT_URL: optionalString(config, 'FIRECRAWL_CONVERT_URL')
+      ? requireUrl(config, 'FIRECRAWL_CONVERT_URL') : undefined,
   };
 }

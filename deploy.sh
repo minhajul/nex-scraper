@@ -53,6 +53,10 @@ if ! kube get secret api-auth >/dev/null 2>&1; then
   printf 'API_KEY=%s\n' "$API_KEY" > "$TEMP_DIR/api.env"
   kube create secret generic api-auth --from-env-file="$TEMP_DIR/api.env"
 fi
+if ! kube get secret rustfs-credentials >/dev/null 2>&1; then
+  printf 'STORAGE_ACCESS_KEY=%s\nSTORAGE_SECRET_KEY=%s\n' "$(openssl rand -hex 12)" "$(openssl rand -hex 24)" > "$TEMP_DIR/rustfs.env"
+  kube create secret generic rustfs-credentials --from-env-file="$TEMP_DIR/rustfs.env"
+fi
 if ! kube get secret postgres-credentials >/dev/null 2>&1; then
   printf 'POSTGRES_USER=postgres\nPOSTGRES_DB=nex_scraper\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > "$TEMP_DIR/db.env"
   kube create secret generic postgres-credentials --from-env-file="$TEMP_DIR/db.env"
@@ -73,9 +77,11 @@ esac
 log "Applying network policies"
 kube apply -f k8s/network-policies.yaml
 
-log "Starting database"
+log "Starting database and file storage"
 without_secret k8s/postgres.yaml | kube apply -f -
+kube apply -f k8s/rustfs.yaml
 kube rollout status deployment/postgres --timeout=180s
+kube rollout status deployment/rustfs --timeout=180s
 
 log "Starting API, worker and Next.js"
 without_secret k8s/nestjs.yaml | sed "s|ghcr.io/your-org/nex-scraper-api:0.1.0|$IMAGE|g" | kube apply -f -
