@@ -49,9 +49,8 @@ function controller() {
   const stored = [];
   const queued = [];
   const jobs = { enqueueScrape: async (url, kind, owner, file) => { queued.push({ url, kind, owner, file }); return { id: `job-${queued.length}`, status: 'queued' }; } };
-  const config = { get: key => ({ STORAGE_ENDPOINT: 'http://rustfs:9000', STORAGE_ACCESS_KEY: 'ak', STORAGE_SECRET_KEY: 'sk' })[key] };
-  const uploads = new UploadsController(jobs, config);
-  uploads.storage = { put: async (key, body, type) => stored.push({ key, size: body.length, type }), close() {} };
+  const storage = { put: async (key, body, type) => stored.push({ key, size: body.length, type }) };
+  const uploads = new UploadsController(jobs, { get: () => storage });
   return { uploads, stored, queued };
 }
 

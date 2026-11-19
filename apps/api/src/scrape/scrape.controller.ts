@@ -1,6 +1,8 @@
 import {
   Body,
   ConflictException,
+  Delete,
+  Logger,
   Query,
   Req,
   Controller,
@@ -24,6 +26,7 @@ import {
   toJobResponse,
 } from "./dto/scrape-job.dto";
 import { JobsService } from "./jobs.service";
+import { StorageService } from "../storage/storage.service";
 
 class ListQuery {
   @Type(() => Number)
@@ -42,7 +45,39 @@ class ListQuery {
 @Controller("api")
 @UseGuards(ApiKeyGuard)
 export class ScrapeController {
-  constructor(private readonly jobs: JobsService) {}
+  private readonly logger = new Logger(ScrapeController.name);
+
+  constructor(
+    private readonly jobs: JobsService,
+    private readonly storage: StorageService,
+  ) {}
+
+  /**
+   * Deletes a scrape: its Markdown, search pages and any chats about it, and
+   * for an upload the stored file (unless a retry of it still uses the file).
+   * A running scrape can't be deleted until it finishes.
+   */
+  @Delete("scrape/:id")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async remove(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: AuthRequest,
+  ): Promise<void> {
+    const result = await this.jobs.deleteJob(id, request.user?.id);
+    if (!result) throw new NotFoundException("Scrape job not found");
+    if (!result.deleted) {
+      throw new ConflictException("This scrape is still running. Delete it once it has finished.");
+    }
+    if (result.fileKey && !result.fileInUse) {
+      // The scrape is already gone; a leftover file is logged, not an error for the user.
+      await this.storage
+        .get()
+        ?.delete(result.fileKey)
+        .catch((error: unknown) =>
+          this.logger.warn(`Could not delete ${result.fileKey}: ${error instanceof Error ? error.message : String(error)}`),
+        );
+    }
+  }
 
   @Get("scrape")
   @Header("Cache-Control", "no-store")

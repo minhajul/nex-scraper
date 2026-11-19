@@ -295,6 +295,45 @@ export class JobsRepository {
     }
   }
 
+  /**
+   * Deletes a job that isn't running, with its searchable pages and any chats
+   * about it (both by cascade). Returns null when there is no such job for the
+   * owner. `fileKey` is the job's uploaded file, `fileInUse` whether another
+   * job (a retry of the same upload) still points at it.
+   */
+  async deleteJob(id: string, ownerId?: string): Promise<null | { deleted: false; status: ScrapeJobStatus } | { deleted: true; fileKey: string | null; fileInUse: boolean }> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Locking the row keeps a worker from claiming the job while it is deleted.
+      const found = await client.query(
+        `SELECT status, file_key FROM jobs WHERE id = $1 AND ($2::uuid IS NULL OR owner_id = $2) FOR UPDATE`,
+        [id, ownerId ?? null],
+      );
+      const job = found.rows[0];
+      if (!job) {
+        await client.query('ROLLBACK');
+        return null;
+      }
+      if (job.status === 'running') {
+        await client.query('ROLLBACK');
+        return { deleted: false, status: job.status };
+      }
+      await client.query(`DELETE FROM jobs WHERE id = $1`, [id]);
+      const fileKey = (job.file_key as string | null) ?? null;
+      const inUse = fileKey
+        ? (await client.query(`SELECT EXISTS (SELECT 1 FROM jobs WHERE file_key = $1) AS used`, [fileKey])).rows[0].used === true
+        : false;
+      await client.query('COMMIT');
+      return { deleted: true, fileKey, fileInUse: inUse };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   /** The Markdown of a job, if it exists and belongs to the owner (when given). */
   async getMarkdown(id: string, ownerId?: string): Promise<{ status: ScrapeJobStatus; markdown: string | null } | null> {
     const result = await this.pool.query(
