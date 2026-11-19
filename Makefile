@@ -15,10 +15,12 @@ DEPLOYMENT_worker := scraper-worker
 DEPLOYMENT_firecrawl := $(DEPLOYMENT_worker)
 CONTAINER_firecrawl := firecrawl-local
 DEPLOYMENT_db := postgres
+DEPLOYMENT_storage := rustfs
 PORT_web := 3000
 PORT_api := 3000
 PORT_firecrawl := 3002
 PORT_db := 5432
+PORT_storage := 9000
 LOCAL_PORT ?= $(PORT_$(SERVICE))
 
 .DEFAULT_GOAL := help
@@ -45,8 +47,8 @@ help:
 	  '  make deploy              Deploy the stack to Kubernetes' \
 	  '' 'Operations (NAMESPACE=nex-scraper)' \
 	  '  make status / restart    Inspect / restart the application' \
-	  '  make logs SERVICE=web|api|worker|firecrawl|db' \
-	  '  make forward SERVICE=web|api|firecrawl|db [LOCAL_PORT=...]' \
+	  '  make logs SERVICE=web|api|worker|firecrawl|db|storage' \
+	  '  make forward SERVICE=web|api|firecrawl|db|storage [LOCAL_PORT=...]' \
 	  '  make psql                Open a database shell' \
 	  '  make destroy             Teardown Kubernetes namespace, secrets and volumes'
 
@@ -115,11 +117,11 @@ restart:
 	kubectl -n $(NAMESPACE) rollout status deployment/nex-web
 
 logs:
-	$(if $(DEPLOYMENT_$(SERVICE)),,$(error SERVICE must be web, api, worker, firecrawl or db))
+	$(if $(DEPLOYMENT_$(SERVICE)),,$(error SERVICE must be web, api, worker, firecrawl, db or storage))
 	kubectl -n $(NAMESPACE) logs -f deployment/$(DEPLOYMENT_$(SERVICE))$(if $(CONTAINER_$(SERVICE)), -c $(CONTAINER_$(SERVICE)))
 
 forward:
-	$(if $(PORT_$(SERVICE)),,$(error SERVICE must be web, api, firecrawl or db))
+	$(if $(PORT_$(SERVICE)),,$(error SERVICE must be web, api, firecrawl, db or storage))
 	kubectl -n $(NAMESPACE) port-forward deployment/$(DEPLOYMENT_$(SERVICE)) $(LOCAL_PORT):$(PORT_$(SERVICE))
 
 psql:

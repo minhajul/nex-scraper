@@ -2,8 +2,11 @@ export type Job = {
   id: string;
   url: string;
   status: "queued" | "running" | "completed" | "failed";
-  kind: "scrape" | "crawl";
+  kind: "scrape" | "crawl" | "upload";
   title: string | null;
+  /** For uploads: the original file name and size in bytes. */
+  fileName: string | null;
+  fileSize: number | null;
   pageCount: number;
   pageTotal: number;
   warning: string | null;
@@ -19,7 +22,8 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api/${path}`, {
     ...options,
     headers: {
-      ...(options?.body ? { "Content-Type": "application/json" } : {}),
+      // FormData (file uploads) sets its own multipart content type.
+      ...(typeof options?.body === "string" ? { "Content-Type": "application/json" } : {}),
       ...options?.headers,
     },
     cache: "no-store",
@@ -50,8 +54,19 @@ export const active = (job: Job) =>
 
 export type Capabilities = {
   search: { enabled: boolean; model: string | null };
+  uploads?: { enabled: boolean };
 };
 
 export const NO_CAPABILITIES: Capabilities = {
   search: { enabled: false, model: null },
+  uploads: { enabled: false },
 };
+
+/** Icon and label for a job's kind. */
+export const kindIcon = (kind: Job["kind"]) => (kind === "crawl" ? "globe" : kind === "upload" ? "upload" : "files");
+export const kindLabel = (kind: Job["kind"]) =>
+  kind === "crawl" ? "Website crawl" : kind === "upload" ? "Uploaded file" : "Single page";
+
+/** Size in KB or MB for display. */
+export const fileSize = (bytes: number) =>
+  bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;

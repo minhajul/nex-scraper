@@ -11,6 +11,7 @@ const paths = {
   retry: "M3 11a9 9 0 1 1 2 7M3 4v7h7",
   logout: "M9 21H4V3h5M9 12h12m-5-5 5 5-5 5",
   download: "M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4",
+  upload: "M12 15V3m-5 5 5-5 5 5M4 17v4h16v-4",
   copy: "M9 9h12v12H9zM5 15H3V3h12v2",
   globe:
     "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18",

@@ -8,7 +8,7 @@ async function proxy(
   const { path } = await context.params;
   const pathname = path.join("/");
   if (
-    !/^(search(?:\/ask)?|ask|chats(?:\/[a-f0-9-]+)?|auth\/(login|register|me|logout)|scrape(?:\/[a-f0-9-]+(?:\/(content|retry))?)?)$/.test(
+    !/^(search(?:\/ask)?|ask|chats(?:\/[a-f0-9-]+)?|uploads|auth\/(login|register|me|logout)|scrape(?:\/[a-f0-9-]+(?:\/(content|retry))?)?)$/.test(
       pathname,
     )
   ) {
@@ -35,9 +35,13 @@ async function proxy(
         { status: 403 },
       );
   }
-  const body = request.method === "GET" ? undefined : await request.text();
+  // File uploads stream through unchanged, keeping their multipart content type.
+  const upload = pathname === "uploads";
+  const body = request.method === "GET" ? undefined : upload ? request.body : await request.text();
   const headers = new Headers(
-    body ? { "Content-Type": "application/json" } : undefined,
+    upload
+      ? { "Content-Type": request.headers.get("content-type") ?? "" }
+      : body ? { "Content-Type": "application/json" } : undefined,
   );
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   if (bearer) headers.set("Authorization", bearer);
@@ -52,9 +56,14 @@ async function proxy(
         body: body || undefined,
         cache: "no-store",
         // Ask waits for Claude to read whole pages; the API's whole answer budget is 180s (ANSWER_BUDGET_MS).
-        signal: AbortSignal.timeout(pathname === "ask" || pathname === "search/ask" ? 200_000 : 40_000),
+        // Uploads send up to 10 files of 25 MB.
+        signal: AbortSignal.timeout(
+          pathname === "ask" || pathname === "search/ask" ? 200_000 : upload ? 120_000 : 40_000,
+        ),
         redirect: "error",
-      },
+        // Required by fetch to send a streamed request body.
+        ...(upload ? { duplex: "half" } : {}),
+      } as RequestInit,
     );
   } catch {
     return NextResponse.json(

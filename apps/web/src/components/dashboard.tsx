@@ -23,6 +23,7 @@ import {
 } from "./ui";
 import { Icon } from "./icon";
 import { JobList } from "./job-list";
+import { UploadForm } from "./upload-form";
 
 const MODES = {
   scrape: {
@@ -34,6 +35,11 @@ const MODES = {
     label: "Whole website",
     icon: "globe",
     hint: "Follows links on the same site, up to 25 pages.",
+  },
+  upload: {
+    label: "Upload files",
+    icon: "upload",
+    hint: "Converts your documents to Markdown, up to 10 at a time.",
   },
 } as const;
 
@@ -74,7 +80,9 @@ export function Dashboard() {
   const answersEnabled = capabilities.search.model !== null;
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
-  const [mode, setMode] = useState<"scrape" | "crawl">("scrape");
+  const [mode, setMode] = useState<keyof typeof MODES>("scrape");
+  const uploadsEnabled = capabilities.uploads?.enabled ?? false;
+  const modes = (Object.keys(MODES) as (keyof typeof MODES)[]).filter((key) => key !== "upload" || uploadsEnabled);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -105,7 +113,7 @@ export function Dashboard() {
   async function submit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const targetUrl = url.trim();
-    if (!targetUrl || busy) return;
+    if (!targetUrl || busy || mode === "upload") return;
 
     setBusy(true);
     setError("");
@@ -140,16 +148,16 @@ export function Dashboard() {
             </span>
           </h1>
           <p className="mt-3 max-w-[560px] text-[15px] leading-relaxed text-slate-500">
-            Paste a link to save one page or crawl a whole site. We strip the
+            Paste a link to save one page or crawl a whole site{uploadsEnabled ? ", or upload your own documents" : ""}. We strip the
             clutter and keep the content in your library
             {answersEnabled ? ", ready to read, download or ask questions about." : ", ready to read, download or search."}
           </p>
 
-          <form onSubmit={submit} className="mt-8 max-w-[760px]">
+          <div className="mt-8 max-w-[760px]">
             <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <legend className="sr-only">What should we collect?</legend>
               <div className={segmented}>
-                {(Object.keys(MODES) as (keyof typeof MODES)[]).map((key) => (
+                {modes.map((key) => (
                   <label
                     key={key}
                     className={`${segment(mode === key)} cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-brand-400`}
@@ -170,6 +178,11 @@ export function Dashboard() {
               </div>
               <span className="text-[13px] text-slate-500">{MODES[mode].hint}</span>
             </fieldset>
+
+            {mode === "upload" ? (
+              <UploadForm />
+            ) : (
+            <form onSubmit={submit}>
 
             <label htmlFor="url" className="sr-only">
               Website or page URL
@@ -227,7 +240,9 @@ export function Dashboard() {
             {error && (
               <Alert className="mt-4">{error}</Alert>
             )}
-          </form>
+            </form>
+            )}
+          </div>
         </div>
       </section>
 

@@ -19,6 +19,9 @@ metadata:
 data:
   NODE_ENV: "production"
   PORT: "3000"
+  # Uploaded files are stored in RustFS (k8s/rustfs.yaml).
+  STORAGE_ENDPOINT: "http://rustfs.nex-scraper.svc.cluster.local:9000"
+  STORAGE_BUCKET: "nex-uploads"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -63,8 +66,13 @@ spec:
             - name: http
               containerPort: 3000
           envFrom:
+            - configMapRef:
+                name: nestjs-config
             - secretRef:
                 name: anthropic-credentials
+                optional: true
+            - secretRef:
+                name: rustfs-credentials
                 optional: true
           env:
             - name: API_KEY
