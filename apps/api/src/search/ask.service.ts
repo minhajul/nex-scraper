@@ -92,9 +92,16 @@ export class AskService {
     const seen = new Set<string>();
     const earlierIds = history.map(turn => turn.sourceIds.filter(id => !seen.has(id) && seen.add(id)));
     const known = new Map((await this.searchService.pagesById(ownerId, [...seen])).map(page => [page.id, page]));
-    const earlier = earlierIds.map(ids => ids.flatMap(id => known.get(id) ?? []));
-    const attached = earlier.flat();
-    const used = attached.reduce((total, page) => total + bytes(page), 0);
+    // Replaying the budget turn by turn reproduces exactly the pages, and the
+    // cut of an oversized first page, that each earlier question was sent.
+    const attached: MatchedPage[] = [];
+    let used = 0;
+    const earlier = earlierIds.map(ids => {
+      const pages = withinBudget(ids.flatMap(id => known.get(id) ?? []), MAX_SOURCE_BYTES - used, attached.length);
+      attached.push(...pages);
+      used += pages.reduce((total, page) => total + bytes(page), 0);
+      return pages;
+    });
 
     // A follow-up such as "what about pricing?" is searched together with the
     // questions before it.

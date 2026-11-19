@@ -221,14 +221,26 @@ test('ask service keeps page text within its budget and marks a shortened page',
     await ask([big(7)], [big(6)], [{ question: 'q0', answer: 'a0', sourceIds: ['6'] }]);
     assert.deepEqual(seen[3], []);
   });
+  // An oversized page cut on the first question is sent with the same cut on follow-ups.
+  const turns = [];
+  await withFakeClaude(async ({ turns: sent }) => { turns.push(sent); return { text: 'ok', quotes: new Map() }; }, async () => {
+    const huge = page('9', 'z'.repeat(400_000));
+    const first = await new AskService(askConfig, { pagesById: async () => [], matchPages: async () => [huge] }).ask('q0', 'alice');
+    await new AskService(askConfig, { pagesById: async () => [huge], matchPages: async () => [page('10')] })
+      .ask('q1', 'alice', 5, [{ question: 'q0', answer: 'a0', sourceIds: first.sourceIds }]);
+    assert.equal(turns[1][0].sources[0].markdown, turns[0][0].sources[0].markdown);
+    assert.match(turns[1][0].sources[0].markdown, /was left out because it is too long/);
+    assert.deepEqual(turns[1][1].sources, []);
+  });
 });
 
 test('ask chat history is validated', async () => {
-  const valid = { question: 'q', history: [{ question: 'q0', answer: 'a0', sourceIds: ['12'] }] };
+  const valid = { question: 'q', history: [{ question: 'q0', answer: 'a'.repeat(30_000), sourceIds: ['12'] }] };
   assert.equal((await validate(plainToInstance(AskDto, valid))).length, 0);
   for (const history of [
     [{ question: 'q0', answer: 'a0', sourceIds: ['1; DROP TABLE'] }],
     [{ question: 'q0', answer: '', sourceIds: [] }],
+    [{ question: 'q0', answer: 'a'.repeat(64_001), sourceIds: [] }],
     Array.from({ length: 11 }, () => ({ question: 'q', answer: 'a', sourceIds: [] })),
   ]) {
     assert.ok((await validate(plainToInstance(AskDto, { question: 'q', history }))).length, JSON.stringify(history).slice(0, 60));

@@ -40,9 +40,10 @@ export class AskTurnDto {
   @MaxLength(1000)
   question!: string;
 
+  /** Up to max_tokens (16000) of answer text, plus citation markers. */
   @IsString()
   @MinLength(1)
-  @MaxLength(20000)
+  @MaxLength(64000)
   answer!: string;
 
   @IsArray()

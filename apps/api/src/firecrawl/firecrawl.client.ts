@@ -207,7 +207,19 @@ function collectPages(host: string, found: ReturnType<typeof readablePages>, err
   }
 
   const warnings: string[] = [];
-  const failedPages = Array.isArray(errors) ? errors.length : 0;
+  // Failed pages Firecrawl also returned as documents are already in `attempted`.
+  const failedPages = (Array.isArray(errors) ? errors : []).filter(error => {
+    const url = error && typeof error === 'object' ? (error as { url?: unknown }).url : undefined;
+    if (typeof url !== 'string') return true;
+    try {
+      const key = new URL(url);
+      key.hash = '';
+      key.search = '';
+      return !attempted.has(key.href);
+    } catch {
+      return true;
+    }
+  }).length;
   if (failedPages) warnings.push(`${failedPages} page(s) failed to scrape.`);
   const total = Math.max(pages.size, Math.min(CRAWL_PAGE_LIMIT, attempted.size + failedPages));
   if (pages.size < total) warnings.push(`${pages.size} of ${total} attempted pages had readable same-website content.`);

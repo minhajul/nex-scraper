@@ -218,10 +218,10 @@ export class JobsRepository {
         [
           id,
           withoutNul(result.markdown),
-          result.title ?? null,
+          result.title ? withoutNul(result.title) : null,
           result.pageCount ?? 1,
           result.pageTotal ?? 1,
-          result.warning ? capMessage(result.warning) : null,
+          result.warning ? capMessage(withoutNul(result.warning)) : null,
         ],
       );
       const ownerId = updated.rows[0]?.owner_id;
@@ -261,7 +261,7 @@ export class JobsRepository {
       `UPDATE jobs
        SET status = 'failed', error = $2, finished_at = now(), updated_at = now()
        WHERE id = $1 AND status = 'running'`,
-      [id, capMessage(error)],
+      [id, capMessage(withoutNul(error))],
     );
     return result.rowCount === 1;
   }
