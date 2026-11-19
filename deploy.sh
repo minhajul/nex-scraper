@@ -57,17 +57,6 @@ if ! kube get secret postgres-credentials >/dev/null 2>&1; then
   printf 'POSTGRES_USER=postgres\nPOSTGRES_DB=nex_scraper\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > "$TEMP_DIR/db.env"
   kube create secret generic postgres-credentials --from-env-file="$TEMP_DIR/db.env"
 fi
-kube get secret r2-credentials >/dev/null 2>&1 || \
-  die "R2 credentials are missing. Copy k8s/secrets.local.yaml.example to k8s/secrets.local.yaml and add your Cloudflare R2 keys."
-R2_CONFIG="$(kube get secret r2-credentials -o go-template='{{range $k, $v := .data}}{{$k}}={{$v | base64decode}}{{"\n"}}{{end}}')"
-ENDPOINT="$(printf '%s\n' "$R2_CONFIG" | sed -n 's/^S3_ENDPOINT=//p')"
-case "$ENDPOINT" in
-  https://*.r2.cloudflarestorage.com) ;;
-  *) die "S3_ENDPOINT in the r2-credentials secret must be a Cloudflare R2 endpoint (https://<account-id>.r2.cloudflarestorage.com), got: ${ENDPOINT:-<empty>}" ;;
-esac
-if printf '%s\n' "$R2_CONFIG" | grep -q 'YOUR_'; then
-  die "The r2-credentials secret still has placeholder values. Fill in k8s/secrets.local.yaml and run again."
-fi
 
 log "Building application for $CONTEXT"
 docker build -t "$IMAGE" apps/api
