@@ -3,7 +3,7 @@
 // Call sites only add layout (margin, width, responsive visibility); anything
 // that would conflict with a base utility belongs in a variant here instead.
 
-type Variant = "primary" | "secondary" | "ghost" | "inverse";
+type Variant = "primary" | "secondary" | "ghost" | "inverse" | "danger";
 type Size = "lg" | "md" | "sm" | "icon" | "toolbar";
 
 const variants: Record<Variant, string> = {
@@ -16,6 +16,9 @@ const variants: Record<Variant, string> = {
   // For use on brand-colored surfaces.
   inverse:
     "bg-white text-brand-700 shadow-soft not-disabled:hover:bg-brand-50",
+  // Destructive actions such as deleting.
+  danger:
+    "bg-white text-rose-600 shadow-soft ring-1 ring-rose-200 ring-inset not-disabled:hover:bg-rose-50 not-disabled:hover:text-rose-700",
 };
 
 const sizes: Record<Size, string> = {

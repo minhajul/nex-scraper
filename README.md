@@ -93,7 +93,7 @@ With `make run` running, open **http://localhost:3000**:
 - `/register` and `/login`: email/password authentication. Passwords require 10–128 characters.
 - `/dashboard`: submit a single page, a same-website crawl of up to 25 pages, or upload your own documents.
 - `/scrapes`: private history, paginated in groups of 25.
-- `/scrapes/:id`: live progress, metadata, errors and stored Markdown with Copy and Download.
+- `/scrapes/:id`: live progress, metadata, errors and stored Markdown with Copy, Download and Delete.
 - Failed scrapes have a **Retry scrape** button. Retry creates a new job; the failed attempt stays in history.
 
 The browser stays signed in with a seven-day HttpOnly, SameSite=Lax session cookie. Sign-out revokes the server session. Passwords use salted scrypt hashes; session tokens are stored as SHA-256 hashes in PostgreSQL. Cookie-based mutations require a matching request origin.
@@ -180,6 +180,10 @@ Poll for progress. `sizeBytes` is the size of the stored Markdown; fetch it from
 - The Markdown, the job's completion and its searchable pages are saved in one Postgres transaction, so a job is never completed without its content.
 - `404` for unknown job ids.
 - Jobs are processed by the worker entrypoint (`apps/api/src/worker.ts`, pg-boss queue in Postgres). Scale throughput with worker replicas — each processes one job at a time.
+
+### `DELETE /api/scrape/:id`
+
+Deletes a scrape and everything made from it: its Markdown, its searchable pages and any chats about it. For an upload, the stored file is removed from RustFS too, unless a retry of the same upload still uses it. Returns `204`, `404` for an unknown job, and `409` while the scrape is running (delete it once it has finished). In the web app, the **Delete** button is at the bottom of a scrape's page.
 
 ### `GET /health` and `GET /health/ready`
 

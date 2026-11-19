@@ -104,6 +104,10 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     return this.runtime.repository.listRecentJobs(ownerId, offset, limit);
   }
 
+  deleteJob(id: string, ownerId?: string) {
+    return this.runtime.repository.deleteJob(id, ownerId);
+  }
+
   async getContent(
     id: string,
     ownerId?: string,

@@ -1,5 +1,6 @@
 import {
   CreateBucketCommand,
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
   PutObjectCommand,
@@ -67,6 +68,12 @@ export class StorageClient {
       abortSignal: AbortSignal.timeout(60_000),
     });
     return (await response.Body?.transformToString('utf-8')) ?? '';
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.s3.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key: key }), {
+      abortSignal: AbortSignal.timeout(30_000),
+    });
   }
 
   /** A short-lived download link, for the converter to fetch the file. */
