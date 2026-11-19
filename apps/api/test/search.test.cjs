@@ -4,7 +4,7 @@ require('reflect-metadata');
 const { SearchService } = require('../dist/search/search.service');
 const { ClaudeAnswerClient } = require('../dist/search/llm.client');
 const { AskService } = require('../dist/search/ask.service');
-const { SearchController, SearchDto, AskDto, AskTurnDto } = require('../dist/search/search.controller');
+const { SearchController, SearchDto, AskDto } = require('../dist/search/search.controller');
 const { plainToInstance } = require('class-transformer');
 const { validate } = require('class-validator');
 
@@ -281,47 +281,33 @@ test('jobId must be a UUID', async () => {
   assert.ok((await validate(plainToInstance(AskDto, { question: 'q', jobId: '1 OR 1=1' }))).length);
 });
 
-test('ask chat history is validated', async () => {
-  // A cut-off answer can pass 64k characters; a scrape chat attaches up to 25 pages.
-  const valid = { question: 'q', history: [{ question: 'q0', answer: 'a'.repeat(70_000), sourceIds: Array.from({ length: 25 }, (_, i) => String(i + 1)) }] };
-  assert.equal((await validate(plainToInstance(AskDto, valid))).length, 0);
-  for (const history of [
-    [{ question: 'q0', answer: 'a0', sourceIds: ['1; DROP TABLE'] }],
-    [{ question: 'q0', answer: '', sourceIds: [] }],
-    [{ question: 'q0', answer: 'a'.repeat(100_001), sourceIds: [] }],
-    [{ question: 'q0', answer: 'a0', sourceIds: Array.from({ length: 26 }, (_, i) => String(i + 1)) }],
-    Array.from({ length: 11 }, () => ({ question: 'q', answer: 'a', sourceIds: [] })),
-  ]) {
-    assert.ok((await validate(plainToInstance(AskDto, { question: 'q', history }))).length, JSON.stringify(history).slice(0, 60));
-  }
+test('ask accepts a chat id or a scrape id, both as UUIDs', async () => {
+  const id = '0d6e6a3c-3f39-4f6b-9a40-3c1f0c7b2c11';
+  assert.equal((await validate(plainToInstance(AskDto, { question: 'q', chatId: id }))).length, 0);
+  assert.ok((await validate(plainToInstance(AskDto, { question: 'q', chatId: 'chat-1' }))).length);
 });
+
 
 test('ask service reports Q&A as unavailable without an Anthropic API key', async () => {
   const askService = new AskService({ get: () => undefined }, { pagesById: async () => assert.fail('no lookup'), matchPages: async () => assert.fail('search should not run') });
   await assert.rejects(askService.ask('q', 'alice'), e => e.getStatus() === 503 && /ANTHROPIC_API_KEY/.test(e.message));
 });
 
-test('ask controller supports authenticated user and operator with ownerId', async () => {
-  const mockAsk = {
-    ask: async (q, owner) => ({ question: q, answer: `Answer for ${owner}`, citations: [] }),
-  };
-  const mockSearch = {
-    search: async (q, owner) => ({ query: q, results: [] }),
-  };
+test('ask controller passes the owner and chat options to saved chats', async () => {
+  const calls = [];
+  const chats = { ask: async (q, owner, options) => { calls.push([q, owner, options]); return { answer: `Answer for ${owner}`, chatId: 'c1' }; } };
+  const controller = new SearchController({}, chats);
 
-  const controller = new SearchController(mockSearch, mockAsk);
-
-  // User session
-  const userRes = await controller.ask({ question: 'hello' }, { user: { id: 'user-123', email: 'u@ex.com' } });
+  const userRes = await controller.ask({ question: 'hello', chatId: 'c1' }, { user: { id: 'user-123', email: 'u@ex.com' } });
   assert.equal(userRes.answer, 'Answer for user-123');
-
-  // Operator with explicit ownerId
-  const opRes = await controller.ask({ question: 'hello', ownerId: 'op-target' }, { isOperator: true });
-  assert.equal(opRes.answer, 'Answer for op-target');
-
-  // Unauthenticated throws 401
+  await controller.ask({ question: 'hello', ownerId: 'op-target', jobId: 'j1' }, { isOperator: true });
+  assert.deepEqual(calls, [
+    ['hello', 'user-123', { chatId: 'c1', jobId: undefined, topK: undefined }],
+    ['hello', 'op-target', { chatId: undefined, jobId: 'j1', topK: undefined }],
+  ]);
   assert.throws(() => controller.ask({ question: 'hello' }, {}), (e) => e.getStatus() === 401);
 });
+
 
 test('ask dto validation checks length and empty strings', async () => {
   assert.equal(plainToInstance(AskDto, { question: '  what is this?  ' }).question, 'what is this?');

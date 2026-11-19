@@ -102,6 +102,26 @@ export const JOBS_TABLE_DDL = `
   );
   CREATE INDEX IF NOT EXISTS idx_pages_search ON pages USING GIN (search);
   CREATE INDEX IF NOT EXISTS idx_pages_owner ON pages (owner_id);
+  -- Saved Ask chats. job_id set: the chat is about that one scrape.
+  CREATE TABLE IF NOT EXISTS chats (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    job_id UUID REFERENCES jobs(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS idx_chats_owner_updated ON chats (owner_id, updated_at DESC);
+  CREATE TABLE IF NOT EXISTS chat_turns (
+    chat_id UUID NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    citations JSONB NOT NULL DEFAULT '[]',
+    source_ids TEXT[] NOT NULL DEFAULT '{}',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (chat_id, position)
+  );
 `;
 
 const SCHEMA_LOCK_KEY = "nex-scraper:schema";

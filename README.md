@@ -317,13 +317,17 @@ job, so it is searchable as soon as the job finishes. No external search service
   pages (5 by default) to Claude (`claude-opus-5-5` by default, through the Anthropic Messages API)
   as documents with citations enabled. Claude answers only from those pages; answers carry `[n]`
   markers, and each cited source shows the passage Claude quoted.
-  - Follow-ups send the earlier turns as `history: [{ question, answer, sourceIds }]`, where
-    `sourceIds` comes from each earlier response. The server keeps no chat state.
+  - Chats are saved in Postgres (`chats`, `chat_turns`). A question without `chatId` starts a new
+    chat, saved with its first answer, and the response includes its `chatId`. Send that `chatId`
+    with follow-ups; the server replays the saved turns. `GET /api/chats` lists your chats,
+    `GET /api/chats/:id` opens one with its questions, answers and sources, and
+    `DELETE /api/chats/:id` removes it. In the web app, chats appear beside the conversation and
+    open at `/ask?chat=<id>`.
   - Earlier pages are re-attached in their original order, so `[n]` numbers stay the same for the
     whole chat and prompt caching reuses them. New pages are searched using the last two questions
     as well, so short follow-ups such as "how long does that take?" still find the right pages.
-  - One chat holds up to 10 earlier turns and about 300 KB of page text in total.
-  - `jobId` limits a chat to one scrape: all its pages are used (matches first, then crawl order),
+  - One chat holds up to 10 questions and about 300 KB of text (pages plus earlier answers).
+  - `jobId` (when starting a chat) limits it to one scrape: all its pages are used (matches first, then crawl order),
     not only keyword matches. In the web app, **Chat with this scrape** on a scrape's page opens
     `/ask?scrape=<job id>`.
 - Set `ANTHROPIC_API_KEY` in the `anthropic-credentials` secret (see

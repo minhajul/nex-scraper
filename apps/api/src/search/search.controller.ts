@@ -1,18 +1,24 @@
 import {
   Body,
   Controller,
+  Delete,
+  Get,
   Headers,
   HttpCode,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
   Post,
+  Query,
   Req,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { ApiKeyGuard, AuthRequest } from '../auth/api-key.guard';
 import { SearchService } from './search.service';
-import { AskService, MAX_SCRAPE_PAGES } from './ask.service';
+import { ChatsService } from './chats.service';
 
 export class SearchDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -33,29 +39,6 @@ export class SearchDto {
   ownerId?: string;
 }
 
-/** An earlier question and answer of the chat, sent back by the client. */
-export class AskTurnDto {
-  @IsString()
-  @MinLength(1)
-  @MaxLength(1000)
-  question!: string;
-
-  /**
-   * Up to max_tokens (16000) of answer text, plus citation markers and the
-   * cut-off note, with room to spare so a long answer never blocks the chat.
-   */
-  @IsString()
-  @MinLength(1)
-  @MaxLength(100000)
-  answer!: string;
-
-  /** One turn attaches at most a whole scrape's pages. */
-  @IsArray()
-  @ArrayMaxSize(MAX_SCRAPE_PAGES)
-  @Matches(/^\d{1,18}$/, { each: true })
-  sourceIds!: string[];
-}
-
 export class AskDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
@@ -74,18 +57,34 @@ export class AskDto {
   @IsUUID()
   ownerId?: string;
 
-  /** Limit the chat to one scrape (job id). */
+  /** Continue this saved chat; without it a new chat is started. */
+  @IsOptional()
+  @IsUUID()
+  chatId?: string;
+
+  /** For a new chat: limit it to one scrape (job id). A saved chat keeps its own scope. */
   @IsOptional()
   @IsUUID()
   jobId?: string;
+}
 
-  /** Earlier turns of the chat, oldest first. */
+export class ListChatsDto {
   @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(10)
-  @ValidateNested({ each: true })
-  @Type(() => AskTurnDto)
-  history?: AskTurnDto[];
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  offset?: number;
+
+  @IsOptional()
+  @IsUUID()
+  ownerId?: string;
 }
 
 @Controller('api')
@@ -93,7 +92,7 @@ export class AskDto {
 export class SearchController {
   constructor(
     private readonly searchService: SearchService,
-    private readonly askService?: AskService,
+    private readonly chatsService: ChatsService,
   ) {}
 
   private resolveOwner(bodyOwner?: string, req?: AuthRequest, headerOwner?: string): string {
@@ -120,6 +119,7 @@ export class SearchController {
     return this.searchService.search(body.query, ownerId, body.limit);
   }
 
+  /** Ask a question in a saved chat; the answer includes the chat's id. */
   @Post('ask')
   @Post('search/ask')
   @HttpCode(200)
@@ -128,10 +128,39 @@ export class SearchController {
     @Req() request: AuthRequest,
     @Headers('x-owner-id') ownerHeader?: string,
   ) {
-    if (!this.askService) {
-      throw new UnauthorizedException('Ask service is not available');
-    }
     const ownerId = this.resolveOwner(body?.ownerId, request, ownerHeader);
-    return this.askService.ask(body.question, ownerId, body.topK, body.history, body.jobId);
+    return this.chatsService.ask(body.question, ownerId, { chatId: body.chatId, jobId: body.jobId, topK: body.topK });
+  }
+
+  /** The owner's saved chats, most recently used first. */
+  @Get('chats')
+  listChats(
+    @Query() query: ListChatsDto,
+    @Req() request: AuthRequest,
+    @Headers('x-owner-id') ownerHeader?: string,
+  ) {
+    const ownerId = this.resolveOwner(query?.ownerId, request, ownerHeader);
+    return this.chatsService.list(ownerId, query.limit, query.offset);
+  }
+
+  @Get('chats/:id')
+  async getChat(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() request: AuthRequest,
+    @Headers('x-owner-id') ownerHeader?: string,
+  ) {
+    const chat = await this.chatsService.get(this.resolveOwner(undefined, request, ownerHeader), id);
+    if (!chat) throw new NotFoundException('Chat not found');
+    return chat;
+  }
+
+  @Delete('chats/:id')
+  @HttpCode(204)
+  async deleteChat(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() request: AuthRequest,
+    @Headers('x-owner-id') ownerHeader?: string,
+  ) {
+    await this.chatsService.delete(this.resolveOwner(undefined, request, ownerHeader), id);
   }
 }
