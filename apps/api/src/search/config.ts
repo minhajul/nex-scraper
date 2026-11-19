@@ -6,7 +6,8 @@ const clean = (value?: string) => value?.trim().replace(/^["'“”‘’]+|["'�
 /** Claude settings for grounded Q&A answers. */
 export function readAnswerConfig(config: ConfigService) {
   return {
-    apiKey: clean(config.get<string>('ANTHROPIC_API_KEY')),
+    // The secrets template's placeholder counts as no key.
+    apiKey: clean(config.get<string>('ANTHROPIC_API_KEY'))?.replace(/^YOUR_.*/, '') || undefined,
     model: clean(config.get<string>('ANTHROPIC_MODEL')) || DEFAULT_ANSWER_MODEL,
   };
 }

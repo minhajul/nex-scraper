@@ -84,3 +84,16 @@ test('crawl request deadline bounds stalled provider requests and cancels the cr
   await assert.rejects(client.crawlMarkdown('https://example.com/',async()=>{}),/10-minute time budget/);
   assert.equal(cancelled,true);
 });
+
+test('a failed page reported both as a document and as an error is counted once', async t => {
+  const client = await fixture(t, async (method, path) => {
+    if (method === 'POST') return {body:{id:'dup-crawl'}};
+    return {body:{status:'completed', errors:[{url:'https://example.com/broken', error:'500'}], data:[
+      page('https://example.com/a'),
+      {markdown:'', metadata:{sourceURL:'https://example.com/broken', statusCode:500}},
+    ]}};
+  });
+  const result = await client.crawlMarkdown('https://example.com/', async()=>{});
+  assert.equal(result.pageTotal, 2);
+  assert.equal(result.warning, '1 of 2 attempted pages had readable same-website content.');
+});
