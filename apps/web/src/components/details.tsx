@@ -228,14 +228,19 @@ export function Details({ id }: { id: string }) {
               </div>
               {markdown !== null && (
                 <div className="flex gap-2">
-                  {searchEnabled && (
+                  {answersEnabled ? (
                     <Link
-                      href="/ask"
-                      className={btn("secondary", "toolbar")}
-                      title={answersEnabled ? "Ask questions about your scrapes" : "Search your scrapes"}
+                      href={`/ask?scrape=${id}`}
+                      className={btn("primary", "toolbar")}
+                      title="Ask questions about this scrape"
                     >
-                      <Icon name={answersEnabled ? "sparkles" : "search"} size={15} />
-                      <span className={toolbarLabel}>{answersEnabled ? "Ask AI" : "Search"}</span>
+                      <Icon name="sparkles" size={15} />
+                      <span className={toolbarLabel}>Chat with this scrape</span>
+                    </Link>
+                  ) : searchEnabled && (
+                    <Link href="/ask" className={btn("secondary", "toolbar")} title="Search your scrapes">
+                      <Icon name="search" size={15} />
+                      <span className={toolbarLabel}>Search</span>
                     </Link>
                   )}
                   <button className={btn("secondary", "toolbar")} onClick={copy} title="Copy Markdown">
