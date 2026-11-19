@@ -12,17 +12,22 @@ export async function backfillPages(
   onError: (message: string) => void,
 ): Promise<number> {
   let saved = 0;
-  for (const job of await repository.jobsMissingPages()) {
-    try {
-      const pages: StoredPage[] = job.documents.length
-        ? await Promise.all(job.documents.map(async document => ({
-          url: document.url, title: document.title, markdown: await storage.getText(job.bucket, document.key),
-        })))
-        : [{ url: job.url, title: job.title ?? job.url, markdown: await storage.getText(job.bucket, job.key) }];
-      await repository.savePages(job.id, job.ownerId, pages);
-      saved++;
-    } catch (error) {
-      onError(`Could not backfill pages for job ${job.id}: ${error instanceof Error ? error.message : String(error)}`);
+  // Every job tried in this run, so a failing job is not fetched again and the loop always ends.
+  const tried: string[] = [];
+  for (let batch = await repository.jobsMissingPages(tried); batch.length; batch = await repository.jobsMissingPages(tried)) {
+    for (const job of batch) {
+      tried.push(job.id);
+      try {
+        const pages: StoredPage[] = job.documents.length
+          ? await Promise.all(job.documents.map(async document => ({
+            url: document.url, title: document.title, markdown: await storage.getText(job.bucket, document.key),
+          })))
+          : [{ url: job.url, title: job.title ?? job.url, markdown: await storage.getText(job.bucket, job.key) }];
+        await repository.savePages(job.id, job.ownerId, pages);
+        saved++;
+      } catch (error) {
+        onError(`Could not backfill pages for job ${job.id}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
   }
   return saved;

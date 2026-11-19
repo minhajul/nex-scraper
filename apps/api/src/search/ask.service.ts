@@ -23,23 +23,29 @@ const SYSTEM_PROMPT = `You answer questions about web pages the user has scraped
 Answer only from those documents. If they do not contain the answer, say so plainly instead of guessing.
 Keep answers concise and well organized, and cite the passages you rely on.`;
 
-/** Most page text sent with one question (about 75-100k tokens). */
-const MAX_SOURCE_CHARS = 300_000;
+/**
+ * Most page text sent with one question, in UTF-8 bytes: about 75-100k tokens
+ * for English, and about 100k for CJK text, where a character is 3 bytes and
+ * roughly one token.
+ */
+const MAX_SOURCE_BYTES = 300_000;
 
 /**
- * Pages in relevance order until the character budget is used. A first page
- * larger than the budget is shortened, and the cut is marked in its text.
+ * Pages in relevance order until the byte budget is used. A first page larger
+ * than the budget is shortened, and the cut is marked in its text.
  */
 function withinBudget(pages: MatchedPage[]): MatchedPage[] {
   const chosen: MatchedPage[] = [];
   let used = 0;
   for (const page of pages) {
-    if (used + page.markdown.length <= MAX_SOURCE_CHARS) {
+    const size = Buffer.byteLength(page.markdown, 'utf8');
+    if (used + size <= MAX_SOURCE_BYTES) {
       chosen.push(page);
-      used += page.markdown.length;
+      used += size;
     } else if (!chosen.length) {
-      const omitted = page.markdown.length - MAX_SOURCE_CHARS;
-      chosen.push({ ...page, markdown: `${page.markdown.slice(0, MAX_SOURCE_CHARS)}\n\n[The rest of this page, ${omitted} characters, was left out because it is too long.]` });
+      const kept = Buffer.from(page.markdown, 'utf8').subarray(0, MAX_SOURCE_BYTES).toString('utf8').replace(/\uFFFD$/, '');
+      const omitted = page.markdown.length - kept.length;
+      chosen.push({ ...page, markdown: `${kept}\n\n[The rest of this page, ${omitted} characters, was left out because it is too long.]` });
       break;
     }
   }

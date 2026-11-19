@@ -72,7 +72,7 @@ export class FirecrawlClient {
 
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
-      let reason = detail;
+      let reason = detail.slice(0, 1_000);
       try {
         const error = JSON.parse(detail) as FirecrawlResponse<FirecrawlDocument>;
         if (typeof error.error === 'string') {
