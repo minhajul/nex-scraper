@@ -231,7 +231,9 @@ export class JobsRepository {
         ],
       );
       const ownerId = updated.rows[0]?.owner_id;
-      if (ownerId && result.pages?.length) await insertPages(client, id, ownerId, result.pages);
+      // Empty pages have nothing to search or cite, and Claude rejects empty documents.
+      const pages = result.pages?.filter(page => page.markdown.trim()) ?? [];
+      if (ownerId && pages.length) await insertPages(client, id, ownerId, pages);
       await client.query('COMMIT');
       return updated.rowCount === 1;
     } catch (error) {

@@ -74,3 +74,12 @@ test('Firecrawl rejects pages that returned an HTTP error', async t => {
   await assert.rejects(new FirecrawlClient({ baseUrl: endpoint }).scrapeMarkdown('https://example.com/missing'),
     error => error.message === 'Firecrawl could not scrape https://example.com/missing: the page returned HTTP 404');
 });
+
+test('Firecrawl rejects a page with no readable text', async t => {
+  const endpoint = await hangingServer(t, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ success: true, data: { markdown: '  \n', warning: 'This page builds its content with JavaScript.' } }));
+  });
+  await assert.rejects(new FirecrawlClient({ baseUrl: endpoint }).scrapeMarkdown('https://example.com/app'),
+    /no readable text on https:\/\/example.com\/app: This page builds its content with JavaScript/);
+});

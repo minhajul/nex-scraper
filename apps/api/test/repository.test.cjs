@@ -31,3 +31,13 @@ test('jobs without an owner store Markdown but no searchable pages', async () =>
   await new JobsRepository(pool).markCompleted('job', { markdown: '# A', pages: [{ url: 'u', title: 't', markdown: 'm' }] });
   assert.deepEqual(queries.map(([verb]) => verb), ['BEGIN', 'SET', 'UPDATE', 'COMMIT']);
 });
+
+test('empty pages are not stored for search', async () => {
+  const { queries, pool } = fakePool('alice');
+  await new JobsRepository(pool).markCompleted('job', { markdown: '# A', pages: [
+    { url: 'https://ex.com/a', title: 'A', markdown: 'text' },
+    { url: 'https://ex.com/empty', title: 'Empty', markdown: '  ' },
+  ] });
+  const insert = queries.find(([verb]) => verb === 'INSERT');
+  assert.deepEqual(insert[1].slice(2), [['https://ex.com/a'], ['A'], ['text']]);
+});

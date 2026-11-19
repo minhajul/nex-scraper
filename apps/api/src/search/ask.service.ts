@@ -37,7 +37,7 @@ Answer only from those documents. If they do not contain the answer, say so plai
 Questions can follow up on earlier answers in the conversation. Keep answers concise and well organized, and cite the passages you rely on.`;
 
 /**
- * Most page text sent in one chat, in UTF-8 bytes: about 75-100k tokens for
+ * Most text (pages plus earlier turns) sent in one chat, in UTF-8 bytes: about 75-100k tokens for
  * English, and about 100k for CJK text, where a character is 3 bytes and
  * roughly one token.
  */
@@ -106,12 +106,15 @@ export class AskService {
     const known = new Map((await this.searchService.pagesById(ownerId, [...seen])).map(page => [page.id, page]));
     // Replaying the budget turn by turn reproduces exactly the pages, and the
     // cut of an oversized first page, that each earlier question was sent.
+    // Earlier questions and answers are replayed too, so they count against the
+    // same budget, as they did when each turn was first asked.
     const attached: MatchedPage[] = [];
     let used = 0;
-    const earlier = earlierIds.map(ids => {
+    const earlier = earlierIds.map((ids, index) => {
       const pages = withinBudget(ids.map(id => known.get(id) ?? missingPage(id)), MAX_SOURCE_BYTES - used, attached.length);
       attached.push(...pages);
       used += pages.reduce((total, page) => total + bytes(page), 0);
+      used += Buffer.byteLength(history[index].question + history[index].answer, 'utf8');
       return pages;
     });
 

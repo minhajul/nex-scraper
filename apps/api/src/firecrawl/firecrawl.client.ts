@@ -93,6 +93,10 @@ export class FirecrawlClient {
     const { markdown, metadata, warning } = body.data;
     const pageError = pageFailure(metadata);
     if (pageError) throw new Error(`Firecrawl could not scrape ${url}: ${pageError}`);
+    if (!markdown.trim()) {
+      // e.g. a page that builds its content with JavaScript while Chrome is off.
+      throw new Error(`Firecrawl found no readable text on ${url}${typeof warning === 'string' && warning ? `: ${warning}` : ''}`);
+    }
     return {
       markdown, title: metadata?.title,
       pages: [{ url, markdown, title: metadata?.title }],
