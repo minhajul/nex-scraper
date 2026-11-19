@@ -21,6 +21,7 @@ test('search ranks the owner\'s completed pages with Postgres full-text search',
       assert.match(sql, /to_tsvector\('english', \$2\)/);
       assert.match(sql, /NOT \(p\.id::text = ANY\(\$4::text\[\]\)\)/);
       assert.match(sql, /ts_rank_cd\(p\.search, q\.query, 1 \| 32\)/);
+      assert.match(sql, /ORDER BY m\.score DESC, m\.id::bigint DESC/);
       assert.deepEqual(params, ['alice', 'pricing plans', 20, []]);
     },
   ));
@@ -220,6 +221,11 @@ test('ask service keeps page text within its budget and marks a shortened page',
     // Earlier pages use the budget first; a new page that doesn't fit is left out, not shortened.
     await ask([big(7)], [big(6)], [{ question: 'q0', answer: 'a0', sourceIds: ['6'] }]);
     assert.deepEqual(seen[3], []);
+    // Earlier answers count too: 200 KB of pages plus a 90 KB answer leave no room for a 20 KB page.
+    await ask([big(8, 'w'.repeat(20_000))], [big(6)], [{ question: 'q0', answer: 'v'.repeat(90_000), sourceIds: ['6'] }]);
+    assert.deepEqual(seen[4], []);
+    await ask([big(9, 'w'.repeat(20_000))], [big(6)], [{ question: 'q0', answer: 'short', sourceIds: ['6'] }]);
+    assert.equal(seen[5].length, 1);
   });
   // An oversized page cut on the first question is sent with the same cut on follow-ups.
   const turns = [];

@@ -61,7 +61,8 @@ const SCRAPE_SUGGESTIONS = [
 /** The Ask page: a chat about all scrapes, or about one when `scrapeId` is set. */
 export function Ask({ scrapeId }: { scrapeId?: string }) {
   const answersEnabled = useCapabilities().search.model !== null;
-  const scope = scrapeId && UUID.test(scrapeId) ? scrapeId : undefined;
+  // Lowercase: the web proxy only forwards lowercase ids.
+  const scope = scrapeId && UUID.test(scrapeId) ? scrapeId.toLowerCase() : undefined;
   return (
     <>
       {!answersEnabled && <AnswersSetup />}

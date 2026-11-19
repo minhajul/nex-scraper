@@ -53,7 +53,7 @@ export class SearchService {
     const rows = await this.run(
       `SELECT m.id, m.job_id, m.title, m.url, m.score,
               ts_headline('english', left(m.markdown, 150000), m.query, 'MaxFragments=2, MinWords=15, MaxWords=40, StartSel="", StopSel=""') AS text
-       FROM (${MATCH_SQL}) m ORDER BY m.score DESC, m.id DESC`,
+       FROM (${MATCH_SQL}) m ORDER BY m.score DESC, m.id::bigint DESC`,
       [ownerId, query, limit, []],
     );
     return { query, results: rows.map(row => toItem(row, row.text)) };
@@ -63,7 +63,7 @@ export class SearchService {
   async matchPages(query: string, ownerId: string, limit: number, excludeIds: string[] = []): Promise<MatchedPage[]> {
     const rows = await this.run(
       `SELECT m.*, ts_headline('english', left(m.markdown, 150000), m.query, 'MaxFragments=1, MinWords=15, MaxWords=35, StartSel="", StopSel=""') AS text
-       FROM (${MATCH_SQL}) m ORDER BY m.score DESC, m.id DESC`,
+       FROM (${MATCH_SQL}) m ORDER BY m.score DESC, m.id::bigint DESC`,
       [ownerId, query, limit, excludeIds],
     );
     return rows.map(row => ({ ...toItem(row, row.text), markdown: row.markdown as string }));
