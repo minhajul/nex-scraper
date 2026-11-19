@@ -304,9 +304,11 @@ job, so it is searchable as soon as the job finishes. No external search service
 
 - **Search** (`POST /api/search`) ranks the user's pages with Postgres full-text search. Query
   words are stemmed (English) and combined with OR, so a page matching some of them still ranks;
-  words in other scripts, such as Bangla, match as written. Results include a short snippet.
+  words in other scripts, such as Bangla, match as written. Results include a short snippet. The
+  first 150,000 characters of each page are indexed, which keeps the index under Postgres's
+  1 MB limit for text in any script; Ask still reads the whole page.
 - **Ask** (`POST /api/ask`) sends the full Markdown of the best-matching pages (5 by default, up to
-  about 300,000 characters in total) to Claude as documents with citations enabled. Claude
+  about 300 KB of text in total) to Claude as documents with citations enabled. Claude
   (`claude-opus-5-5` by default, through the Anthropic Messages API) answers only from those pages;
   the answer carries `[n]` markers, and each source shows the passage Claude quoted.
 - Set `ANTHROPIC_API_KEY` in the `anthropic-credentials` secret (see

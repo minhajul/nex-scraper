@@ -14,8 +14,8 @@ export class CapabilitiesController {
 
   @Get()
   get(): Capabilities {
-    // Search runs in Postgres; the Ask page needs Claude to write answers.
+    // Keyword search runs in Postgres and is always on; answers need a Claude model and key.
     const { apiKey, model } = readAnswerConfig(this.config);
-    return { search: { enabled: Boolean(apiKey), model: apiKey ? model : null } };
+    return { search: { enabled: true, model: apiKey ? model : null } };
   }
 }

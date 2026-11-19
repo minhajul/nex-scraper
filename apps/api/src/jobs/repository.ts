@@ -80,7 +80,9 @@ export const JOBS_TABLE_DDL = `
     markdown TEXT NOT NULL,
     search TSVECTOR GENERATED ALWAYS AS (
       setweight(to_tsvector('english', left(title, 1000)), 'A') ||
-      setweight(to_tsvector('english', left(markdown, 500000)), 'B')
+      -- A tsvector is capped at 1 MB. 150k characters of worst-case text (unique
+      -- 2-3 character CJK words) measured about 700 KB; English text is far smaller.
+      setweight(to_tsvector('english', left(markdown, 150000)), 'B')
     ) STORED,
     UNIQUE (job_id, position)
   );
@@ -244,13 +246,13 @@ export class JobsRepository {
   }
 
   /** Owned, completed jobs saved before their pages were stored in Postgres. */
-  async jobsMissingPages(limit = 50): Promise<Array<{ id: string; ownerId: string; url: string; title: string | null; bucket: string; key: string; documents: Array<{ key: string; url: string; title: string }> }>> {
+  async jobsMissingPages(skip: string[] = [], limit = 50): Promise<Array<{ id: string; ownerId: string; url: string; title: string | null; bucket: string; key: string; documents: Array<{ key: string; url: string; title: string }> }>> {
     const result = await this.pool.query(
       `SELECT j.id, j.owner_id, j.url, j.title, j.r2_bucket, j.r2_key, j.documents FROM jobs j
        WHERE j.owner_id IS NOT NULL AND j.status = 'completed' AND j.r2_bucket IS NOT NULL AND j.r2_key IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.job_id = j.id)
-       ORDER BY j.finished_at DESC LIMIT $1`,
-      [limit],
+         AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.job_id = j.id) AND j.id <> ALL($1::uuid[])
+       ORDER BY j.finished_at DESC LIMIT $2`,
+      [skip, limit],
     );
     return result.rows.map(row => ({
       id: row.id, ownerId: row.owner_id, url: row.url, title: row.title,
@@ -297,12 +299,15 @@ export class JobsRepository {
   }
 }
 
+/** Postgres text cannot hold NUL characters, which scraped binary content sometimes contains. */
+const withoutNul = (text: string): string => text.replace(/\u0000/g, '');
+
 async function insertPages(client: Pool | PoolClient, jobId: string, ownerId: string, pages: StoredPage[]): Promise<void> {
   await client.query(
     `INSERT INTO pages (job_id, owner_id, position, url, title, markdown)
      SELECT $1, $2, p.position, p.url, p.title, p.markdown
      FROM unnest($3::text[], $4::text[], $5::text[]) WITH ORDINALITY AS p(url, title, markdown, position)
      ON CONFLICT (job_id, position) DO NOTHING`,
-    [jobId, ownerId, pages.map(page => page.url), pages.map(page => page.title), pages.map(page => page.markdown)],
+    [jobId, ownerId, ...(['url', 'title', 'markdown'] as const).map(field => pages.map(page => withoutNul(page[field])))],
   );
 }

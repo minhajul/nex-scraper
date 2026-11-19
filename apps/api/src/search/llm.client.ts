@@ -37,7 +37,8 @@ export class ClaudeAnswerClient {
   ) {}
 
   static fromApiKey(apiKey: string, model?: string): ClaudeAnswerClient {
-    return new ClaudeAnswerClient(new Anthropic({ apiKey, timeout: 120_000, maxRetries: 2 }), model);
+    // Worst case 2 x 90s, inside the web proxy's 200s wait for Ask (apps/web/src/app/api/[...path]/route.ts).
+    return new ClaudeAnswerClient(new Anthropic({ apiKey, timeout: 90_000, maxRetries: 1 }), model);
   }
 
   async generate({ system, question, sources }: AnswerRequest): Promise<Answer> {

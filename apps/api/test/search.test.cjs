@@ -141,7 +141,14 @@ test('ask service keeps page text within its budget and marks a shortened page',
     await new AskService(config, { matchPages: async () => [huge] }).ask('q', 'alice');
     assert.equal(seen[1].length, 1);
     assert.ok(seen[1][0].markdown.startsWith('y'.repeat(300_000)));
-    assert.match(seen[1][0].markdown, /left out because it is too long/);
+    assert.match(seen[1][0].markdown, /100000 characters, was left out/);
+    // CJK text is 3 bytes per character, so 120k characters (360 KB) is over the budget.
+    const cjk = { ...big(4), markdown: '中'.repeat(120_000) };
+    await new AskService(config, { matchPages: async () => [cjk, big(5)] }).ask('q', 'alice');
+    assert.equal(seen[2].length, 1);
+    assert.ok(seen[2][0].markdown.startsWith('中'.repeat(100_000)));
+    assert.ok(!seen[2][0].markdown.includes('\uFFFD'));
+    assert.match(seen[2][0].markdown, /20000 characters, was left out/);
   } finally {
     ClaudeAnswerClient.prototype.generate = originalGenerate;
   }
