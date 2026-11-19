@@ -60,7 +60,7 @@ make run
 
 Requires Docker, `kubectl` and OpenSSL. The `make scrape` helper and local builds also use Node.js 22 or newer. The setup supports OrbStack (your current cluster), kind and minikube, with a default StorageClass. For kind, the `kind` CLI is also needed; for minikube, its CLI is needed. The selected Kubernetes context is printed before setup.
 
-This command builds the application and Firecrawl Local images, makes them available to the cluster, applies your R2 credentials, generates the remaining credentials, deploys PostgreSQL, starts Next.js, the API and the worker with its Firecrawl Local sidecar, and forwards the web app to **http://localhost:3000**. No `.env` file, manual image edits, or separate API-key generation is needed. The first startup downloads images and compiles Firecrawl Local, which can take several minutes; later builds reuse the Docker cache. A cluster that still runs the earlier Helm-based Firecrawl has that release removed (when `helm` is installed) once the new worker is ready.
+This command builds the application and Firecrawl Local images, makes them available to the cluster, applies your R2 credentials, generates the remaining credentials, deploys PostgreSQL, starts Next.js, the API and the worker with its Firecrawl Local sidecar, and forwards the web app to **http://localhost:3000**. No `.env` file, manual image edits, or separate API-key generation is needed. The first startup downloads images and compiles Firecrawl Local, which can take several minutes; later builds reuse the Docker cache.
 
 Open **http://localhost:3000** and create an email/password account. No API key is needed in the browser.
 

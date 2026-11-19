@@ -94,14 +94,6 @@ kube rollout status deployment/nex-web --timeout=300s
 kube rollout status deployment/nestjs-api --timeout=300s
 kube rollout status deployment/scraper-worker --timeout=300s
 
-# One-time cleanup of the previous Helm-based Firecrawl, now replaced by the worker's sidecar.
-if command -v helm >/dev/null && helm status firecrawl --kube-context "$CONTEXT" -n "$NAMESPACE" >/dev/null 2>&1; then
-  log "Removing the old Firecrawl Helm release"
-  helm uninstall firecrawl --kube-context "$CONTEXT" -n "$NAMESPACE" --wait
-fi
-kube delete networkpolicy firecrawl-api-ingress firecrawl-internal --ignore-not-found >/dev/null
-kube delete secret firecrawl-auth --ignore-not-found >/dev/null
-
 log "Ready. Use: make scrape URL=https://example.com"
 if [ "${1:-}" = run ]; then
   printf 'App: http://localhost:3000 — create an account to get started\nCtrl+C stops forwarding; the stack and data remain in Kubernetes.\n'
