@@ -50,9 +50,9 @@ test('crawl errors cancel the provider job and do not accept empty results', asy
   const client = await fixture(t, async (method,path) => {
     if (method === 'POST') return {body:{id:'empty-crawl'}};
     if (method === 'DELETE') { assert.equal(path,'/v2/crawl/empty-crawl'); cancelled=true; return {body:{success:true}}; }
-    return {body:{status:'completed',total:0,completed:0,data:[]}};
+    return {body:{status:'completed',total:0,completed:0,data:[],errors:[{url:'https://example.com/',error:'dns error'}]}};
   });
-  await assert.rejects(client.crawlMarkdown('https://example.com/', async()=>{}), /no readable pages/);
+  await assert.rejects(client.crawlMarkdown('https://example.com/', async()=>{}), /no readable pages: dns error/);
   assert.equal(cancelled,true);
 });
 

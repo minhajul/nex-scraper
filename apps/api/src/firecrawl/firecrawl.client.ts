@@ -188,7 +188,10 @@ function collectPages(host: string, documents: FirecrawlDocument[], errors: unkn
     if (typeof document.warning === 'string' && document.warning) pageWarnings.add(document.warning);
     if (pages.size >= CRAWL_PAGE_LIMIT) break;
   }
-  if (!pages.size) throw new Error('The website crawl returned no readable pages');
+  if (!pages.size) {
+    const reason = firstError(errors);
+    throw new Error(`The website crawl returned no readable pages${reason ? `: ${reason.slice(0, MAX_WARNING_LENGTH)}` : ''}`);
+  }
 
   const warnings: string[] = [];
   const failedPages = Array.isArray(errors) ? errors.length : 0;
