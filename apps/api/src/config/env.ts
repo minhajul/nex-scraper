@@ -65,7 +65,8 @@ export interface WorkerEnv {
   NODE_ENV: string;
   DATABASE_URL: string;
   FIRECRAWL_API_URL: string;
-  FIRECRAWL_API_KEY: string;
+  /** Optional: only needed when Firecrawl Local runs with --token. */
+  FIRECRAWL_API_KEY?: string;
   S3_ENDPOINT: string;
   S3_ACCESS_KEY_ID: string;
   S3_SECRET_ACCESS_KEY: string;
@@ -77,7 +78,8 @@ export function loadWorkerEnv(config: Record<string, unknown>): WorkerEnv {
     NODE_ENV: (config.NODE_ENV as string) ?? 'development',
     DATABASE_URL: requirePostgresUrl(config, 'DATABASE_URL'),
     FIRECRAWL_API_URL: requireUrl(config, 'FIRECRAWL_API_URL'),
-    FIRECRAWL_API_KEY: requireString(config, 'FIRECRAWL_API_KEY'),
+    FIRECRAWL_API_KEY: typeof config.FIRECRAWL_API_KEY === 'string' && config.FIRECRAWL_API_KEY.trim()
+      ? requireString(config, 'FIRECRAWL_API_KEY') : undefined,
     S3_ENDPOINT: requireUrl(config, 'S3_ENDPOINT'),
     S3_ACCESS_KEY_ID: requireString(config, 'S3_ACCESS_KEY_ID'),
     S3_SECRET_ACCESS_KEY: requireString(config, 'S3_SECRET_ACCESS_KEY'),

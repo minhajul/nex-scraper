@@ -70,18 +70,21 @@ test('object storage read budget also aborts a stalled response body', async t =
   await assert.rejects(storage.getText('test', 'scrapes/test.md'), /abort/i);
 });
 
-test('Firecrawl allows JavaScript content to render before extraction', async t => {
+test('Firecrawl requests v2 markdown and passes page warnings through', async t => {
   const endpoint = await hangingServer(t, (req, res) => {
     let body = '';
     req.on('data', chunk => { body += chunk; });
     req.on('end', () => {
-      assert.deepEqual(JSON.parse(body), { url: 'https://example.com/', formats: ['markdown'], waitFor: 3000 });
+      assert.equal(req.url, '/v2/scrape');
+      assert.equal(req.headers.authorization, 'Bearer test');
+      assert.deepEqual(JSON.parse(body), { url: 'https://example.com/', formats: ['markdown'] });
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ success: true, data: { markdown: '# Rendered content' } }));
+      res.end(JSON.stringify({ success: true, data: { markdown: '# Shell', warning: 'This page builds its content with JavaScript.', metadata: { title: 'App' } } }));
     });
   });
   assert.deepEqual(await new FirecrawlClient({ baseUrl: endpoint, apiKey: 'test' }).scrapeMarkdown('https://example.com/'),
-    { markdown: '# Rendered content', title: undefined, pages: [{ url: 'https://example.com/', markdown: '# Rendered content', title: undefined }] });
+    { markdown: '# Shell', title: 'App', warning: 'This page builds its content with JavaScript.',
+      pages: [{ url: 'https://example.com/', markdown: '# Shell', title: 'App' }] });
 });
 
 test('Firecrawl errors preserve the provider code and readable message', async t => {
