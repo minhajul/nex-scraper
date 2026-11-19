@@ -21,24 +21,35 @@ export interface SourcePage {
   markdown: string;
 }
 
-export interface AnswerRequest {
-  system: string;
+/** One question of a chat, with the pages attached for it and, for earlier turns, the answer. */
+export interface ChatTurn {
   question: string;
   sources: SourcePage[];
+  answer?: string;
+}
+
+export interface AnswerRequest {
+  system: string;
+  /** Earlier turns first; the last turn is the question to answer. */
+  turns: ChatTurn[];
 }
 
 export interface Answer {
-  /** Answer text with [n] markers pointing at `sources[n - 1]`. */
+  /** Answer text with [n] markers; n counts the sources of all turns in order, from 1. */
   text: string;
-  /** First passage Claude quoted from each source, keyed by source index. */
+  /** First passage Claude quoted from each source, keyed by the source's index across all turns. */
   quotes: Map<number, string>;
 }
 
 type MessagesClient = Pick<Anthropic, 'beta'>;
 
 /**
- * Answers a question from whole scraped pages with Claude. Each page is a
- * document with citations enabled, so the answer points at exact passages.
+ * Answers questions about whole scraped pages with Claude. Each page is a
+ * document with citations enabled, so answers point at exact passages.
+ *
+ * A chat is replayed append-only: earlier turns keep their pages and answers
+ * in the same order, so citation numbers stay stable across the chat and the
+ * cached prompt prefix is reused for follow-up questions.
  */
 export class ClaudeAnswerClient {
   constructor(
@@ -50,8 +61,25 @@ export class ClaudeAnswerClient {
     return new ClaudeAnswerClient(new Anthropic({ apiKey, maxRetries: 1 }), model);
   }
 
-  async generate({ system, question, sources }: AnswerRequest): Promise<Answer> {
+  async generate({ system, turns }: AnswerRequest): Promise<Answer> {
     const fallback = FALLBACK_MODELS.has(this.model);
+    const messages: Anthropic.Beta.Messages.BetaMessageParam[] = turns.flatMap(turn => [
+      {
+        role: 'user' as const,
+        content: [
+          ...turn.sources.map(source => ({
+            type: 'document' as const,
+            source: { type: 'text' as const, media_type: 'text/plain' as const, data: source.markdown },
+            title: source.title,
+            context: `URL: ${source.url}`,
+            citations: { enabled: true },
+          })),
+          { type: 'text' as const, text: turn.question },
+        ],
+      },
+      ...(turn.answer === undefined ? [] : [{ role: 'assistant' as const, content: turn.answer }]),
+    ]);
+
     // Streamed: a long answer over ~100k tokens of pages keeps the connection
     // busy instead of hitting a request timeout. One overall budget, no retry.
     const stream = this.client.beta.messages.stream({
@@ -60,20 +88,10 @@ export class ClaudeAnswerClient {
       ...(EFFORT_MODELS.test(this.model) ? { output_config: { effort: 'medium' as const } } : {}),
       // If a safety classifier declines, the API retries on a suitable model in the same call.
       ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+      // Caches the whole prompt; the next question in the chat reads the pages from cache.
+      cache_control: { type: 'ephemeral' },
       system,
-      messages: [{
-        role: 'user',
-        content: [
-          ...sources.map(source => ({
-            type: 'document' as const,
-            source: { type: 'text' as const, media_type: 'text/plain' as const, data: source.markdown },
-            title: source.title,
-            context: `URL: ${source.url}`,
-            citations: { enabled: true },
-          })),
-          { type: 'text' as const, text: question },
-        ],
-      }],
+      messages,
     }, { signal: AbortSignal.timeout(ANSWER_BUDGET_MS) });
     const response = await stream.finalMessage();
 

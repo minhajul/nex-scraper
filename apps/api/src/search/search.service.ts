@@ -27,14 +27,18 @@ export interface MatchedPage extends SearchResultItem {
 const QUERY_SQL = `(SELECT to_tsquery('simple', string_agg(quote_literal(lexeme), ' | '))
   FROM unnest(to_tsvector('english', $2)))`;
 
-/** Best-matching pages of the owner's completed jobs, most relevant first. */
+/**
+ * Best-matching pages of the owner's completed jobs, most relevant first,
+ * leaving out the page ids in $4. The score is scaled to 0-1 (rank / (rank + 1))
+ * after dividing by the page length's logarithm.
+ */
 const MATCH_SQL = `
   SELECT p.id::text, p.job_id, p.title, p.url, p.markdown,
-         ts_rank_cd(p.search, q.query, 1) AS score, q.query
+         ts_rank_cd(p.search, q.query, 1 | 32) AS score, q.query
   FROM pages p
   JOIN jobs j ON j.id = p.job_id AND j.status = 'completed'
   CROSS JOIN ${QUERY_SQL} AS q(query)
-  WHERE p.owner_id = $1 AND p.search @@ q.query
+  WHERE p.owner_id = $1 AND p.search @@ q.query AND NOT (p.id::text = ANY($4::text[]))
   ORDER BY score DESC, p.id DESC
   LIMIT $3`;
 
@@ -48,19 +52,31 @@ export class SearchService {
       `SELECT m.id, m.job_id, m.title, m.url, m.score,
               ts_headline('english', m.markdown, m.query, 'MaxFragments=2, MinWords=15, MaxWords=40, StartSel="", StopSel=""') AS text
        FROM (${MATCH_SQL}) m ORDER BY m.score DESC, m.id DESC`,
-      [ownerId, query, limit],
+      [ownerId, query, limit, []],
     );
     return { query, results: rows.map(row => toItem(row, row.text)) };
   }
 
   /** Full Markdown of the best-matching pages, for answering questions. */
-  async matchPages(query: string, ownerId: string, limit: number): Promise<MatchedPage[]> {
+  async matchPages(query: string, ownerId: string, limit: number, excludeIds: string[] = []): Promise<MatchedPage[]> {
     const rows = await this.run(
       `SELECT m.*, ts_headline('english', m.markdown, m.query, 'MaxFragments=1, MinWords=15, MaxWords=35, StartSel="", StopSel=""') AS text
        FROM (${MATCH_SQL}) m ORDER BY m.score DESC, m.id DESC`,
-      [ownerId, query, limit],
+      [ownerId, query, limit, excludeIds],
     );
     return rows.map(row => ({ ...toItem(row, row.text), markdown: row.markdown as string }));
+  }
+
+  /** The owner's pages with these ids, in the order given; unknown ids are skipped. */
+  async pagesById(ownerId: string, ids: string[]): Promise<MatchedPage[]> {
+    if (!ids.length) return [];
+    const rows = await this.run(
+      `SELECT p.id::text, p.job_id, p.title, p.url, p.markdown, 0 AS score, left(p.markdown, 300) AS text
+       FROM pages p WHERE p.owner_id = $1 AND p.id::text = ANY($2::text[])`,
+      [ownerId, ids],
+    );
+    const byId = new Map(rows.map(row => [row.id as string, { ...toItem(row, row.text), markdown: row.markdown as string }]));
+    return ids.flatMap(id => byId.get(id) ?? []);
   }
 
   private async run(sql: string, params: unknown[]): Promise<Record<string, unknown>[]> {
