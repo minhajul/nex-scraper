@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import { Alert } from "./feedback";
 import { useCapabilities } from "./capabilities";
@@ -42,6 +42,8 @@ type SearchResponse = {
 };
 
 type AskCitation = {
+  /** The [n] marker of this source in the chat's answers. */
+  number: number;
   id: string;
   jobId: string;
   title: string;
@@ -53,7 +55,12 @@ type AskResponse = {
   question: string;
   answer: string;
   citations: AskCitation[];
+  /** Pages attached for this question, sent back with follow-ups. */
+  sourceIds: string[];
 };
+
+/** The API accepts up to this many earlier turns in one chat. */
+const MAX_CHAT_TURNS = 10;
 
 const TABS = [
   ["ask", "sparkles", "Ask AI"],
@@ -107,10 +114,17 @@ function Search({ answersEnabled }: { answersEnabled: boolean }) {
   const tabs = TABS.filter(([key]) => answersEnabled || key !== "ask");
   const [query, setQuery] = useState("");
   const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
-  const [askResponse, setAskResponse] = useState<AskResponse | null>(null);
+  const [chat, setChat] = useState<AskResponse[]>([]);
+  const [pending, setPending] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<number | null>(null);
+  const chatEnd = useRef<HTMLDivElement>(null);
+  const chatFull = chat.length >= MAX_CHAT_TURNS;
+
+  useEffect(() => {
+    if (chat.length || pending) chatEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [chat.length, pending]);
 
   async function handleQuery(textToRun?: string) {
     const q = (textToRun ?? query).trim();
@@ -122,12 +136,17 @@ function Search({ answersEnabled }: { answersEnabled: boolean }) {
 
     try {
       if (tab === "ask") {
-        setAskResponse(null);
+        if (chatFull) return;
+        setPending(q);
         const res = await api<AskResponse>("ask", {
           method: "POST",
-          body: JSON.stringify({ question: q }),
+          body: JSON.stringify({
+            question: q,
+            history: chat.map(({ question, answer, sourceIds }) => ({ question, answer, sourceIds })),
+          }),
         });
-        setAskResponse(res);
+        setChat((turns) => [...turns, res]);
+        setQuery("");
       } else {
         setSearchResponse(null);
         const res = await api<SearchResponse>("search", {
@@ -140,7 +159,14 @@ function Search({ answersEnabled }: { answersEnabled: boolean }) {
       setError((err as Error).message);
     } finally {
       setBusy(false);
+      setPending(null);
     }
+  }
+
+  function newChat() {
+    setChat([]);
+    setError("");
+    setQuery("");
   }
 
   function submit(event: React.SubmitEvent<HTMLFormElement>) {
@@ -148,17 +174,17 @@ function Search({ answersEnabled }: { answersEnabled: boolean }) {
     void handleQuery();
   }
 
-  async function copyAnswer() {
-    if (!askResponse?.answer) return;
-    await navigator.clipboard.writeText(askResponse.answer);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  async function copyAnswer(index: number) {
+    await navigator.clipboard.writeText(chat[index].answer);
+    setCopied(index);
+    setTimeout(() => setCopied(null), 2000);
   }
 
   return (
     <section className={card}>
       <form onSubmit={submit} className="px-6 pt-5 pb-5 max-sm:px-4">
-        <div className={`${segmented} mb-4 max-sm:flex max-sm:w-full`} role="tablist">
+        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className={`${segmented} max-sm:flex max-sm:w-full`} role="tablist">
           {tabs.map(([key, icon, label]) => (
             <button
               key={key}
@@ -175,6 +201,12 @@ function Search({ answersEnabled }: { answersEnabled: boolean }) {
             </button>
           ))}
         </div>
+          {tab === "ask" && chat.length > 0 && (
+            <button type="button" className={`${btn("ghost", "sm")} shrink-0`} onClick={newChat} disabled={busy}>
+              <Icon name="sparkles" size={14} /> New chat
+            </button>
+          )}
+        </div>
 
         <div className="flex items-stretch gap-2 max-sm:flex-col">
           <div className="relative flex flex-1 items-center">
@@ -189,14 +221,18 @@ function Search({ answersEnabled }: { answersEnabled: boolean }) {
               className={`${field} h-10 pl-10`}
               placeholder={
                 tab === "ask"
-                  ? "Ask any question grounded in your scraped content…"
+                  ? chatFull
+                    ? "This chat is full. Start a new chat to keep asking."
+                    : chat.length
+                      ? "Ask a follow-up question…"
+                      : "Ask any question grounded in your scraped content…"
                   : "Search your scraped pages by keyword…"
               }
               maxLength={1000}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               required
-              disabled={busy}
+              disabled={busy || (tab === "ask" && chatFull)}
             />
           </div>
           <button
@@ -215,7 +251,7 @@ function Search({ answersEnabled }: { answersEnabled: boolean }) {
           </button>
         </div>
 
-        {tab === "ask" && (
+        {tab === "ask" && !chat.length && (
           <div className={`${chipRow} mt-3.5`}>
             <span className={chipRowLabel}>Try asking:</span>
             {SUGGESTIONS.map((item, idx) => (
@@ -238,89 +274,25 @@ function Search({ answersEnabled }: { answersEnabled: boolean }) {
           <Alert>{error}</Alert>
         )}
 
-        {tab === "ask" && askResponse && (
-          <div className="animate-fade-up">
-            <div className="rounded-2xl bg-linear-to-br from-brand-50 to-sky-50/60 p-px">
-              <div className="rounded-[15px] bg-white/85 px-6 py-5 max-sm:px-4">
-                <div className="mb-3 flex items-center justify-between">
-                  <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-brand-700">
-                    <span className="grid size-6 place-items-center rounded-md bg-brand-100 text-brand-600">
-                      <Icon name="sparkles" size={13} />
-                    </span>
-                    Answer
-                  </div>
-                  <button
-                    type="button"
-                    className={btn("ghost", "sm")}
-                    onClick={copyAnswer}
-                    title="Copy answer to clipboard"
-                  >
-                    <Icon name={copied ? "check" : "copy"} size={14} />
-                    {copied ? "Copied" : "Copy"}
-                  </button>
-                </div>
-
-                <div className="flex flex-col gap-3">
-                  {askResponse.answer.split("\n\n").map((para, i) => (
-                    <p key={i} className="text-[14.5px] leading-7 text-slate-700">
-                      {para}
-                    </p>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {askResponse.citations.length > 0 && (
-              <div className="mt-6">
-                <h3 className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-slate-700">
-                  <Icon name="files" size={15} className="text-slate-400" />
-                  Sources
-                  <span className="rounded-full bg-slate-100 px-2 text-xs font-medium text-slate-500">
-                    {askResponse.citations.length}
-                  </span>
-                </h3>
-
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
-                  {askResponse.citations.map((c, i) => (
-                    <article
-                      className={`${resultCard} flex flex-col gap-1.5 px-4 py-3.5`}
-                      key={`${c.id}-${i}`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="grid size-5 shrink-0 place-items-center rounded-md bg-brand-50 text-[11px] font-semibold text-brand-700 ring-1 ring-brand-100">
-                          {i + 1}
-                        </span>
-                        <h4
-                          className="flex-1 truncate text-[13px] font-semibold"
-                          title={c.title}
-                        >
-                          {c.title}
-                        </h4>
-                        <Link
-                          href={`/scrapes/${c.jobId}`}
-                          className="text-slate-400 transition-colors hover:text-brand-600"
-                          title="View scrape"
-                          aria-label={`View scrape ${c.title}`}
-                        >
-                          <Icon name="external" size={14} />
-                        </Link>
-                      </div>
-                      <a
-                        className="truncate text-xs text-slate-400 hover:text-brand-600"
-                        href={c.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {c.url}
-                      </a>
-                      <p className="line-clamp-3 text-[13px] leading-relaxed text-slate-600">
-                        {c.text}
-                      </p>
-                    </article>
-                  ))}
-                </div>
+        {tab === "ask" && (chat.length > 0 || pending) && (
+          <div className="flex flex-col gap-8">
+            {chat.map((turn, index) => (
+              <ChatAnswer
+                key={index}
+                turn={turn}
+                copied={copied === index}
+                onCopy={() => void copyAnswer(index)}
+              />
+            ))}
+            {pending && (
+              <div className="animate-fade-up">
+                <Question text={pending} />
+                <p className="mt-3 inline-flex items-center gap-2 text-[13px] text-slate-500">
+                  <span className={loader} /> Reading your pages…
+                </p>
               </div>
             )}
+            <div ref={chatEnd} />
           </div>
         )}
 
@@ -374,5 +346,91 @@ function Search({ answersEnabled }: { answersEnabled: boolean }) {
         )}
       </div>
     </section>
+  );
+}
+
+function Question({ text }: { text: string }) {
+  return (
+    <div className="flex justify-end">
+      <p className="max-w-[85%] rounded-2xl rounded-br-md bg-brand-600 px-4 py-2.5 text-[14px] leading-6 whitespace-pre-wrap wrap-anywhere text-white">
+        {text}
+      </p>
+    </div>
+  );
+}
+
+function ChatAnswer({ turn, copied, onCopy }: { turn: AskResponse; copied: boolean; onCopy: () => void }) {
+  return (
+    <div className="animate-fade-up">
+      <Question text={turn.question} />
+      <div className="mt-3 rounded-2xl bg-linear-to-br from-brand-50 to-sky-50/60 p-px">
+        <div className="rounded-[15px] bg-white/85 px-6 py-5 max-sm:px-4">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-brand-700">
+              <span className="grid size-6 place-items-center rounded-md bg-brand-100 text-brand-600">
+                <Icon name="sparkles" size={13} />
+              </span>
+              Answer
+            </div>
+            <button type="button" className={btn("ghost", "sm")} onClick={onCopy} title="Copy answer to clipboard">
+              <Icon name={copied ? "check" : "copy"} size={14} />
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+
+          <div className="flex flex-col gap-3">
+            {turn.answer.split("\n\n").map((para, i) => (
+              <p key={i} className="text-[14.5px] leading-7 whitespace-pre-wrap text-slate-700">
+                {para}
+              </p>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {turn.citations.length > 0 && (
+        <div className="mt-4">
+          <h3 className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-slate-700">
+            <Icon name="files" size={15} className="text-slate-400" />
+            Sources
+            <span className="rounded-full bg-slate-100 px-2 text-xs font-medium text-slate-500">
+              {turn.citations.length}
+            </span>
+          </h3>
+
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
+            {turn.citations.map((c) => (
+              <article className={`${resultCard} flex flex-col gap-1.5 px-4 py-3.5`} key={`${c.id}-${c.number}`}>
+                <div className="flex items-center gap-2">
+                  <span className="grid size-5 shrink-0 place-items-center rounded-md bg-brand-50 text-[11px] font-semibold text-brand-700 ring-1 ring-brand-100">
+                    {c.number}
+                  </span>
+                  <h4 className="flex-1 truncate text-[13px] font-semibold" title={c.title}>
+                    {c.title}
+                  </h4>
+                  <Link
+                    href={`/scrapes/${c.jobId}`}
+                    className="text-slate-400 transition-colors hover:text-brand-600"
+                    title="View scrape"
+                    aria-label={`View scrape ${c.title}`}
+                  >
+                    <Icon name="external" size={14} />
+                  </Link>
+                </div>
+                <a
+                  className="truncate text-xs text-slate-400 hover:text-brand-600"
+                  href={c.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {c.url}
+                </a>
+                <p className="line-clamp-3 text-[13px] leading-relaxed text-slate-600">{c.text}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
