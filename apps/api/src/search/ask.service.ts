@@ -46,6 +46,9 @@ const MAX_SOURCE_BYTES = 300_000;
 /** Earlier questions used, with the new one, to find pages for a follow-up. */
 const SEARCH_CONTEXT_TURNS = 2;
 
+/** A website crawl stores at most this many pages, so one scrape fits in this limit. */
+const MAX_SCRAPE_PAGES = 25;
+
 const bytes = (page: MatchedPage) => Buffer.byteLength(page.markdown, 'utf8');
 
 /**
@@ -80,7 +83,11 @@ export class AskService {
     private readonly searchService: SearchService,
   ) {}
 
-  async ask(question: string, ownerId: string, topK = 5, history: PreviousTurn[] = []): Promise<AskResponse> {
+  /**
+   * Answers a question about the owner's scraped pages. With `jobId`, the chat
+   * is about that one scrape: all its pages are candidates, not only matches.
+   */
+  async ask(question: string, ownerId: string, topK = 5, history: PreviousTurn[] = [], jobId?: string): Promise<AskResponse> {
     const { apiKey, model } = readAnswerConfig(this.config);
 
     if (!apiKey) {
@@ -106,13 +113,17 @@ export class AskService {
     // A follow-up such as "what about pricing?" is searched together with the
     // questions before it.
     const searchText = [...history.slice(-SEARCH_CONTEXT_TURNS).map(turn => turn.question), question].join('\n');
-    const matches = await this.searchService.matchPages(searchText, ownerId, topK, [...seen]);
+    const matches = jobId
+      ? await this.searchService.jobPages(searchText, ownerId, jobId, MAX_SCRAPE_PAGES, [...seen])
+      : await this.searchService.matchPages(searchText, ownerId, topK, [...seen]);
     const pages = withinBudget(matches, MAX_SOURCE_BYTES - used, attached.length);
 
     if (!attached.length && !pages.length) {
       return {
         question,
-        answer: "I couldn't find anything in your scraped pages that matches this question. Try different words, or scrape a page that covers it.",
+        answer: jobId
+          ? "This scrape has no pages to chat about. Only completed scrapes made while signed in can be used here."
+          : "I couldn't find anything in your scraped pages that matches this question. Try different words, or scrape a page that covers it.",
         citations: [],
         sourceIds: [],
       };

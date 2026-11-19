@@ -67,6 +67,29 @@ export class SearchService {
     return rows.map(row => ({ ...toItem(row, row.text), markdown: row.markdown as string }));
   }
 
+  /**
+   * Every page of one of the owner's completed jobs (up to `limit`), leaving
+   * out `excludeIds`. Pages matching the query come first, the rest follow in
+   * crawl order, so a chat about one scrape sees all of it when it fits.
+   */
+  async jobPages(query: string, ownerId: string, jobId: string, limit: number, excludeIds: string[] = []): Promise<MatchedPage[]> {
+    const rows = await this.run(
+      `SELECT p.id::text, p.job_id, p.title, p.url, p.markdown,
+              COALESCE(ts_rank_cd(p.search, q.query, 1 | 32), 0) AS score,
+              CASE WHEN p.search @@ q.query
+                THEN ts_headline('english', p.markdown, q.query, 'MaxFragments=1, MinWords=15, MaxWords=35, StartSel="", StopSel=""')
+                ELSE left(p.markdown, 300) END AS text
+       FROM pages p
+       JOIN jobs j ON j.id = p.job_id AND j.status = 'completed'
+       CROSS JOIN ${QUERY_SQL} AS q(query)
+       WHERE p.owner_id = $1 AND p.job_id = $3 AND NOT (p.id::text = ANY($5::text[]))
+       ORDER BY score DESC, p.position
+       LIMIT $4`,
+      [ownerId, query, jobId, limit, excludeIds],
+    );
+    return rows.map(row => ({ ...toItem(row, row.text), markdown: row.markdown as string }));
+  }
+
   /** The owner's pages with these ids, in the order given; unknown ids are skipped. */
   async pagesById(ownerId: string, ids: string[]): Promise<MatchedPage[]> {
     if (!ids.length) return [];
