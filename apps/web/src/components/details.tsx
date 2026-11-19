@@ -33,6 +33,24 @@ export function Details({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [version, setVersion] = useState(0);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
+  async function remove() {
+    if (!job) return;
+    const name = job.title || job.fileName || job.url;
+    const what = job.kind === "upload" ? "its Markdown, the uploaded file" : "its Markdown";
+    if (!window.confirm(`Delete “${name}”?\n\nThis removes ${what} and any chats about it. It can't be undone.`)) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await api(`scrape/${id}`, { method: "DELETE" });
+      router.push("/scrapes");
+    } catch (err) {
+      setDeleteError((err as Error).message);
+      setDeleting(false);
+    }
+  }
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -288,7 +306,7 @@ export function Details({ id }: { id: string }) {
             )}
           </section>
 
-          <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-400">
             <span>
               Job ID{" "}
               <code className={`${inlineCode} ml-1`}>
@@ -297,7 +315,19 @@ export function Details({ id }: { id: string }) {
             </span>
             <span>Attempts: {job.attempts}</span>
             {job.finishedAt && <span>Finished {date(job.finishedAt)}</span>}
+            {/* A running scrape can't be deleted until it finishes. */}
+            {job.status !== "running" && (
+              <button
+                type="button"
+                className={`${btn("danger", "sm")} ml-auto max-sm:ml-0`}
+                onClick={() => void remove()}
+                disabled={deleting}
+              >
+                <Icon name="trash" size={14} /> {deleting ? "Deleting…" : "Delete"}
+              </button>
+            )}
           </div>
+          {deleteError && <Alert className="mt-3">{deleteError}</Alert>}
         </>
       )}
     </>
