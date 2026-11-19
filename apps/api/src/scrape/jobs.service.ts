@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   ConflictException,
+  GoneException,
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
@@ -107,9 +108,15 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
   ): Promise<{ markdown: string }> {
     const job = await this.runtime.repository.getMarkdown(id, ownerId);
     if (!job) throw new NotFoundException("Scrape job not found");
-    if (job.status !== "completed" || job.markdown === null) {
+    if (job.status !== "completed") {
       throw new ConflictException(
         "Content is available after the job completes",
+      );
+    }
+    if (job.markdown === null) {
+      // Completed before Markdown moved into Postgres and never copied over.
+      throw new GoneException(
+        "The content of this scrape is no longer available. Scrape the page again to get it.",
       );
     }
     return { markdown: job.markdown };

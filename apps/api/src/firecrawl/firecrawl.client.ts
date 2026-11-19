@@ -76,7 +76,7 @@ export class FirecrawlClient {
       try {
         const error = JSON.parse(detail) as FirecrawlResponse<FirecrawlDocument>;
         if (typeof error.error === 'string') {
-          reason = `${typeof error.code === 'string' ? `${error.code}: ` : ''}${error.error}`;
+          reason = `${typeof error.code === 'string' ? `${error.code}: ` : ''}${error.error}`.slice(0, 1_000);
         }
       } catch {}
       throw new Error(
