@@ -8,7 +8,7 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { ApiKeyGuard, AuthRequest } from '../auth/api-key.guard';
 import { SearchService } from './search.service';
@@ -33,6 +33,24 @@ export class SearchDto {
   ownerId?: string;
 }
 
+/** An earlier question and answer of the chat, sent back by the client. */
+export class AskTurnDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1000)
+  question!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(20000)
+  answer!: string;
+
+  @IsArray()
+  @ArrayMaxSize(20)
+  @Matches(/^\d{1,18}$/, { each: true })
+  sourceIds!: string[];
+}
+
 export class AskDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
@@ -50,6 +68,14 @@ export class AskDto {
   @IsOptional()
   @IsUUID()
   ownerId?: string;
+
+  /** Earlier turns of the chat, oldest first. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => AskTurnDto)
+  history?: AskTurnDto[];
 }
 
 @Controller('api')
@@ -96,6 +122,6 @@ export class SearchController {
       throw new UnauthorizedException('Ask service is not available');
     }
     const ownerId = this.resolveOwner(body?.ownerId, request, ownerHeader);
-    return this.askService.ask(body.question, ownerId, body.topK);
+    return this.askService.ask(body.question, ownerId, body.topK, body.history);
   }
 }
