@@ -308,6 +308,9 @@ job, so it is searchable as soon as the job finishes. No external search service
     whole chat and prompt caching reuses them. New pages are searched using the last two questions
     as well, so short follow-ups such as "how long does that take?" still find the right pages.
   - One chat holds up to 10 earlier turns and about 300 KB of page text in total.
+  - `jobId` limits a chat to one scrape: all its pages are used (matches first, then crawl order),
+    not only keyword matches. In the web app, **Chat with this scrape** on a scrape's page opens
+    `/ask?scrape=<job id>`.
 - Set `ANTHROPIC_API_KEY` in the `anthropic-credentials` secret (see
   `k8s/secrets.local.yaml.example`), then `make secrets && make restart`. `ANTHROPIC_MODEL`
   overrides the model. Without a key, search still works and the Ask page explains how to enable it.
