@@ -51,7 +51,8 @@ async function proxy(
         headers,
         body: body || undefined,
         cache: "no-store",
-        signal: AbortSignal.timeout(40_000),
+        // Ask waits for Claude to read whole pages; the API's whole answer budget is 180s (ANSWER_BUDGET_MS).
+        signal: AbortSignal.timeout(pathname === "ask" || pathname === "search/ask" ? 200_000 : 40_000),
         redirect: "error",
       },
     );

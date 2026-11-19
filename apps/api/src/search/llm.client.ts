@@ -1,111 +1,122 @@
-export interface LlmMessage {
-  role: 'system' | 'user' | 'assistant';
-  content: string;
+import Anthropic from '@anthropic-ai/sdk';
+
+export const DEFAULT_ANSWER_MODEL = 'claude-opus-5-5';
+
+/** Models that accept the server-side refusal fallback (`fallbacks: "default"`). */
+const FALLBACK_MODELS = new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
+
+/** Models that accept `output_config.effort`; older ones (e.g. Sonnet 4.5, Haiku 4.5) reject it. */
+const EFFORT_MODELS = /^claude-(fable|mythos|opus-5|opus-4-[5-8]|sonnet-5|sonnet-4-6|haiku-5)/;
+
+/**
+ * Whole budget for one answer. It stays inside the web proxy's 200s wait for
+ * Ask (apps/web/src/app/api/[...path]/route.ts), so the browser never gives up
+ * on a request that is still running and billing.
+ */
+const ANSWER_BUDGET_MS = 180_000;
+
+export interface SourcePage {
+  title: string;
+  url: string;
+  markdown: string;
 }
 
-export class WorkersAiClient {
+/** One question of a chat, with the pages attached for it and, for earlier turns, the answer. */
+export interface ChatTurn {
+  question: string;
+  sources: SourcePage[];
+  answer?: string;
+}
+
+export interface AnswerRequest {
+  system: string;
+  /** Earlier turns first; the last turn is the question to answer. */
+  turns: ChatTurn[];
+}
+
+export interface Answer {
+  /** Answer text with [n] markers; n counts the sources of all turns in order, from 1. */
+  text: string;
+  /** First passage Claude quoted from each source, keyed by the source's index across all turns. */
+  quotes: Map<number, string>;
+}
+
+type MessagesClient = Pick<Anthropic, 'beta'>;
+
+/**
+ * Answers questions about whole scraped pages with Claude. Each page is a
+ * document with citations enabled, so answers point at exact passages.
+ *
+ * A chat is replayed append-only: earlier turns keep their pages and answers
+ * in the same order, so citation numbers stay stable across the chat and the
+ * cached prompt prefix is reused for follow-up questions.
+ */
+export class ClaudeAnswerClient {
   constructor(
-    private readonly account: string,
-    private readonly token: string,
-    private readonly model: string = '@cf/meta/llama-3.1-8b-instruct',
-    private readonly request: typeof fetch = fetch,
+    private readonly client: MessagesClient,
+    private readonly model: string = DEFAULT_ANSWER_MODEL,
   ) {}
 
-  async generate(messages: LlmMessage[]): Promise<string> {
-    const response = await this.request(
-      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(this.account)}/ai/run/${this.model}`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${this.token}`,
-          'Content-Type': 'application/json',
-        },
-        signal: AbortSignal.timeout(30_000),
-        body: JSON.stringify({
-          messages,
-          max_tokens: 1024,
-          temperature: 0.2,
-        }),
-      },
-    );
-
-    if (!response.ok) {
-      const errText = await response.text().catch(() => '');
-      let detail = errText;
-      try {
-        const parsed = JSON.parse(errText) as { errors?: Array<{ message: string }> };
-        if (Array.isArray(parsed.errors) && parsed.errors.length > 0) {
-          detail = parsed.errors.map(e => e.message).join('; ');
-        }
-      } catch {}
-      throw new Error(`Workers AI returned HTTP ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ''}`);
-    }
-
-    const body = (await response.json()) as {
-      success?: boolean;
-      result?: { response?: string; text?: string; description?: string };
-    };
-
-    if (body.success !== true && !body.result) {
-      throw new Error('Workers AI returned an invalid response');
-    }
-
-    const answer = body.result?.response ?? body.result?.text ?? body.result?.description;
-    if (typeof answer !== 'string') {
-      throw new Error('Workers AI response missing text content');
-    }
-
-    return answer.trim();
+  static fromApiKey(apiKey: string, model?: string): ClaudeAnswerClient {
+    return new ClaudeAnswerClient(new Anthropic({ apiKey, maxRetries: 1 }), model);
   }
-}
 
-export class AiSearchChatClient {
-  constructor(
-    private readonly account: string,
-    private readonly instance: string,
-    private readonly token: string,
-    private readonly namespace = 'default',
-    private readonly request: typeof fetch = fetch,
-  ) {}
-
-  async generate(messages: LlmMessage[]): Promise<string> {
-    const path = [this.account, this.namespace, this.instance].map(encodeURIComponent);
-    const response = await this.request(
-      `https://api.cloudflare.com/client/v4/accounts/${path[0]}/ai-search/namespaces/${path[1]}/instances/${path[2]}/chat/completions`,
+  async generate({ system, turns }: AnswerRequest): Promise<Answer> {
+    const fallback = FALLBACK_MODELS.has(this.model);
+    const messages: Anthropic.Beta.Messages.BetaMessageParam[] = turns.flatMap(turn => [
       {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${this.token}`,
-          'Content-Type': 'application/json',
-        },
-        signal: AbortSignal.timeout(30_000),
-        body: JSON.stringify({
-          messages,
-        }),
+        role: 'user' as const,
+        content: [
+          ...turn.sources.map(source => ({
+            type: 'document' as const,
+            source: { type: 'text' as const, media_type: 'text/plain' as const, data: source.markdown },
+            title: source.title,
+            context: `URL: ${source.url}`,
+            citations: { enabled: true },
+          })),
+          { type: 'text' as const, text: turn.question },
+        ],
       },
-    );
+      ...(turn.answer === undefined ? [] : [{ role: 'assistant' as const, content: turn.answer }]),
+    ]);
 
-    if (!response.ok) {
-      const errText = await response.text().catch(() => '');
-      let detail = errText;
-      try {
-        const parsed = JSON.parse(errText) as { errors?: Array<{ message: string }> };
-        if (Array.isArray(parsed.errors) && parsed.errors.length > 0) {
-          detail = parsed.errors.map(e => e.message).join('; ');
-        }
-      } catch {}
-      throw new Error(`AI Search chat returned HTTP ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ''}`);
+    // Streamed: a long answer over ~100k tokens of pages keeps the connection
+    // busy instead of hitting a request timeout. One overall budget, no retry.
+    const stream = this.client.beta.messages.stream({
+      model: this.model,
+      max_tokens: 16000,
+      ...(EFFORT_MODELS.test(this.model) ? { output_config: { effort: 'medium' as const } } : {}),
+      // If a safety classifier declines, the API retries on a suitable model in the same call.
+      ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+      // Caches the whole prompt; the next question in the chat reads the pages from cache.
+      cache_control: { type: 'ephemeral' },
+      system,
+      messages,
+    }, { signal: AbortSignal.timeout(ANSWER_BUDGET_MS) });
+    const response = await stream.finalMessage();
+
+    if (response.stop_reason === 'refusal') {
+      throw new Error('Claude declined to answer this question.');
     }
 
-    const body = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-
-    const answer = body.choices?.[0]?.message?.content;
-    if (typeof answer !== 'string') {
-      throw new Error('AI Search chat response missing message content');
+    const quotes = new Map<number, string>();
+    let text = '';
+    for (const block of response.content) {
+      if (block.type !== 'text') continue;
+      text += block.text;
+      const cited = new Set<number>();
+      for (const citation of block.citations ?? []) {
+        if (!('document_index' in citation)) continue;
+        cited.add(citation.document_index);
+        if (!quotes.has(citation.document_index)) quotes.set(citation.document_index, citation.cited_text.trim());
+      }
+      text += [...cited].sort((a, b) => a - b).map(index => `[${index + 1}]`).join('');
     }
-
-    return answer.trim();
+    text = text.trim();
+    if (!text) throw new Error('Claude returned no answer text.');
+    if (response.stop_reason === 'max_tokens') {
+      text += '\n\n(This answer was cut off because it reached the length limit. Try a narrower question.)';
+    }
+    return { text, quotes };
   }
 }

@@ -16,8 +16,6 @@ export interface ScrapeJobResponse {
   pageTotal: number;
   warning: string | null;
   title: string | null;
-  r2Bucket: string | null;
-  r2Key: string | null;
   sizeBytes: number | null;
   error: string | null;
   attempts: number;
@@ -36,8 +34,6 @@ export function toJobResponse(row: ScrapeJobRow): ScrapeJobResponse {
     pageTotal: row.pageTotal,
     warning: row.warning,
     title: row.title,
-    r2Bucket: row.r2Bucket,
-    r2Key: row.r2Key,
     sizeBytes: row.sizeBytes,
     error: row.error,
     attempts: row.attempts,

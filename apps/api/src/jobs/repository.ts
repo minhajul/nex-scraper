@@ -13,8 +13,6 @@ export interface ScrapeJobRow {
   pageCount: number;
   pageTotal: number;
   warning: string | null;
-  r2Bucket: string | null;
-  r2Key: string | null;
   title: string | null;
   sizeBytes: number | null;
   error: string | null;
@@ -47,8 +45,6 @@ export const JOBS_TABLE_DDL = `
     url TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'queued'
       CONSTRAINT jobs_status_check CHECK (status IN ('queued', 'running', 'completed', 'failed')),
-    r2_bucket TEXT,
-    r2_key TEXT,
     title TEXT,
     size_bytes INTEGER,
     error TEXT,
@@ -65,10 +61,30 @@ export const JOBS_TABLE_DDL = `
     ADD COLUMN IF NOT EXISTS page_total INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS warning TEXT,
     ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id),
-    ADD COLUMN IF NOT EXISTS documents JSONB NOT NULL DEFAULT '[]';
+    -- The scraped Markdown; all pages of a crawl combined.
+    ADD COLUMN IF NOT EXISTS markdown TEXT;
   CREATE INDEX IF NOT EXISTS idx_jobs_owner_created ON jobs(owner_id, created_at DESC, id DESC);
   UPDATE jobs SET page_count = 1, page_total = 1
     WHERE kind = 'scrape' AND status = 'completed' AND page_total = 0;
+  -- One row per scraped page of a user's job, searchable with Postgres full-text search.
+  CREATE TABLE IF NOT EXISTS pages (
+    id BIGSERIAL PRIMARY KEY,
+    job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    markdown TEXT NOT NULL,
+    search TSVECTOR GENERATED ALWAYS AS (
+      setweight(to_tsvector('english', left(title, 1000)), 'A') ||
+      -- A tsvector is capped at 1 MB. 150k characters of worst-case text (unique
+      -- 2-3 character CJK words) measured about 700 KB; English text is far smaller.
+      setweight(to_tsvector('english', left(markdown, 150000)), 'B')
+    ) STORED,
+    UNIQUE (job_id, position)
+  );
+  CREATE INDEX IF NOT EXISTS idx_pages_search ON pages USING GIN (search);
+  CREATE INDEX IF NOT EXISTS idx_pages_owner ON pages (owner_id);
 `;
 
 const SCHEMA_LOCK_KEY = "nex-scraper:schema";
@@ -92,7 +108,7 @@ export async function ensureSchema(pool: Pool): Promise<void> {
 }
 
 const COLUMNS =
-  "id, owner_id, url, status, kind, page_count, page_total, warning, r2_bucket, r2_key, title, size_bytes, error, attempts, created_at, updated_at, finished_at";
+  "id, owner_id, url, status, kind, page_count, page_total, warning, title, size_bytes, error, attempts, created_at, updated_at, finished_at";
 
 function mapRow(row: Record<string, unknown>): ScrapeJobRow {
   return {
@@ -104,8 +120,6 @@ function mapRow(row: Record<string, unknown>): ScrapeJobRow {
     pageCount: row.page_count as number,
     pageTotal: row.page_total as number,
     warning: (row.warning as string | null) ?? null,
-    r2Bucket: (row.r2_bucket as string | null) ?? null,
-    r2Key: (row.r2_key as string | null) ?? null,
     title: (row.title as string | null) ?? null,
     sizeBytes: (row.size_bytes as number | null) ?? null,
     error: (row.error as string | null) ?? null,
@@ -116,22 +130,29 @@ function mapRow(row: Record<string, unknown>): ScrapeJobRow {
   };
 }
 
-export interface SearchDocument {
-  key: string;
+export interface StoredPage {
   url: string;
   title: string;
+  markdown: string;
 }
 
 export interface CompletionResult {
-  documents?: SearchDocument[];
-  bucket: string;
-  key: string;
+  /** The scraped Markdown; all pages of a crawl combined. */
+  markdown: string;
+  /** Pages saved for search and Q&A when the job belongs to a user. */
+  pages?: StoredPage[];
   title?: string;
-  sizeBytes: number;
   pageCount?: number;
   pageTotal?: number;
   warning?: string;
 }
+
+/** Statement timeout while saving a completed job and its pages. */
+const COMPLETION_TIMEOUT = '60s';
+
+/** Longest warning or error text stored on a job. */
+const MAX_MESSAGE_LENGTH = 1_000;
+const capMessage = (text: string): string => text.slice(0, MAX_MESSAGE_LENGTH);
 
 export class JobsRepository {
   constructor(private readonly pool: Pool) {}
@@ -182,42 +203,62 @@ export class JobsRepository {
   }
 
   async markCompleted(id: string, result: CompletionResult): Promise<boolean> {
-    const updated = await this.pool.query(
-      `UPDATE jobs
-       SET status = 'completed',
-           r2_bucket = $2,
-           r2_key = $3,
-           title = $4,
-           size_bytes = $5,
-           page_count = $6, page_total = $7, warning = $8, documents = $9::jsonb,
-           error = NULL,
-           finished_at = now(),
-           updated_at = now()
-       WHERE id = $1 AND status = 'running'`,
-      [
-        id,
-        result.bucket,
-        result.key,
-        result.title ?? null,
-        result.sizeBytes,
-        result.pageCount ?? 1,
-        result.pageTotal ?? 1,
-        result.warning ?? null,
-        JSON.stringify(result.documents ?? []),
-      ],
-    );
-    return updated.rowCount === 1;
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Indexing up to 25 large pages can take longer than the pool's 5s
+      // statement timeout; failing here would discard a finished crawl.
+      await client.query(`SET LOCAL statement_timeout = '${COMPLETION_TIMEOUT}'`);
+      const updated = await client.query<{ owner_id: string | null }>(
+        `UPDATE jobs
+         SET status = 'completed',
+             markdown = $2,
+             size_bytes = octet_length($2),
+             title = $3,
+             page_count = $4, page_total = $5, warning = $6,
+             error = NULL,
+             finished_at = now(),
+             updated_at = now()
+         WHERE id = $1 AND status = 'running'
+         RETURNING owner_id`,
+        [
+          id,
+          withoutNul(result.markdown),
+          result.title ? withoutNul(result.title) : null,
+          result.pageCount ?? 1,
+          result.pageTotal ?? 1,
+          result.warning ? capMessage(withoutNul(result.warning)) : null,
+        ],
+      );
+      const ownerId = updated.rows[0]?.owner_id;
+      // Empty pages have nothing to search or cite, and Claude rejects empty documents.
+      const pages = result.pages?.filter(page => page.markdown.trim()) ?? [];
+      if (ownerId && pages.length) await insertPages(client, id, ownerId, pages);
+      await client.query('COMMIT');
+      return updated.rowCount === 1;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
-  async updateCrawlProgress(
-    id: string,
-    completed: number,
-    total: number,
-  ): Promise<void> {
+  /** The Markdown of a job, if it exists and belongs to the owner (when given). */
+  async getMarkdown(id: string, ownerId?: string): Promise<{ status: ScrapeJobStatus; markdown: string | null } | null> {
     const result = await this.pool.query(
-      `UPDATE jobs SET page_count = $2, page_total = $3, updated_at = now()
+      `SELECT status, markdown FROM jobs WHERE id = $1 AND ($2::uuid IS NULL OR owner_id = $2)`,
+      [id, ownerId ?? null],
+    );
+    const row = result.rows[0];
+    return row ? { status: row.status, markdown: row.markdown ?? null } : null;
+  }
+
+  async updateCrawlProgress(id: string, completed: number): Promise<void> {
+    const result = await this.pool.query(
+      `UPDATE jobs SET page_count = $2, updated_at = now()
        WHERE id = $1 AND status = 'running'`,
-      [id, completed, total],
+      [id, completed],
     );
     if (result.rowCount !== 1)
       throw new Error(`Job ${id} is no longer running`);
@@ -228,7 +269,7 @@ export class JobsRepository {
       `UPDATE jobs
        SET status = 'failed', error = $2, finished_at = now(), updated_at = now()
        WHERE id = $1 AND status = 'running'`,
-      [id, error],
+      [id, capMessage(withoutNul(error))],
     );
     return result.rowCount === 1;
   }
@@ -246,4 +287,17 @@ export class JobsRepository {
     );
     return result.rows.map((row) => row.id as string);
   }
+}
+
+/** Postgres text cannot hold NUL characters, which scraped binary content sometimes contains. */
+const withoutNul = (text: string): string => text.replace(/\u0000/g, '');
+
+async function insertPages(client: Pool | PoolClient, jobId: string, ownerId: string, pages: StoredPage[]): Promise<void> {
+  await client.query(
+    `INSERT INTO pages (job_id, owner_id, position, url, title, markdown)
+     SELECT $1, $2, p.position, p.url, p.title, p.markdown
+     FROM unnest($3::text[], $4::text[], $5::text[]) WITH ORDINALITY AS p(url, title, markdown, position)
+     ON CONFLICT (job_id, position) DO NOTHING`,
+    [jobId, ownerId, ...(['url', 'title', 'markdown'] as const).map(field => pages.map(page => withoutNul(page[field])))],
+  );
 }

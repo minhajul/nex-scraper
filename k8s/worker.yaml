@@ -7,7 +7,8 @@ metadata:
     app.kubernetes.io/part-of: nex-scraper
 data:
   NODE_ENV: "production"
-  FIRECRAWL_API_URL: "http://firecrawl-api.nex-scraper.svc.cluster.local:3002"
+  # Firecrawl Local runs as a sidecar in the same pod and listens on loopback only.
+  FIRECRAWL_API_URL: "http://127.0.0.1:3002"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -25,6 +26,8 @@ spec:
       app.kubernetes.io/name: scraper-worker
   template:
     metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: worker
       labels:
         app.kubernetes.io/name: scraper-worker
         app.kubernetes.io/component: worker
@@ -38,6 +41,39 @@ spec:
         runAsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        # Native sidecar: starts before the worker and stops after it drains.
+        - name: firecrawl-local
+          image: ghcr.io/your-org/nex-scraper-firecrawl:0.1.0
+          imagePullPolicy: IfNotPresent
+          restartPolicy: Always
+          # The image runs `serve` on 127.0.0.1:3002 with FIRECRAWL_CLOUD=off (see its Dockerfile).
+          startupProbe:
+            exec:
+              command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3002"]
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3002"]
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: firecrawl-tmp
+              mountPath: /tmp
       containers:
         - name: worker
           image: ghcr.io/your-org/nex-scraper-api:0.1.0
@@ -46,10 +82,6 @@ spec:
           envFrom:
             - configMapRef:
                 name: worker-config
-            - secretRef:
-                name: firecrawl-auth
-            - secretRef:
-                name: r2-credentials
           env:
             - name: POSTGRES_USER
               valueFrom:
@@ -96,4 +128,6 @@ spec:
               mountPath: /tmp
       volumes:
         - name: tmp
+          emptyDir: {}
+        - name: firecrawl-tmp
           emptyDir: {}

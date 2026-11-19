@@ -2,7 +2,6 @@ import 'dotenv/config';
 import { loadWorkerEnv } from './config/env';
 import { openJobsRuntime } from './jobs/runtime';
 import { FirecrawlClient } from './firecrawl/firecrawl.client';
-import { R2Storage } from './storage/r2.storage';
 import { ScrapeProcessor } from './processor';
 import { logger } from './logger';
 import { writeFile } from 'node:fs/promises';
@@ -19,12 +18,6 @@ async function main(): Promise<void> {
     const processor = new ScrapeProcessor(
       repository,
       new FirecrawlClient({ baseUrl: env.FIRECRAWL_API_URL, apiKey: env.FIRECRAWL_API_KEY }),
-      new R2Storage({
-        endpoint: env.S3_ENDPOINT,
-        accessKeyId: env.S3_ACCESS_KEY_ID,
-        secretAccessKey: env.S3_SECRET_ACCESS_KEY,
-        bucket: env.S3_BUCKET_NAME,
-      }),
     );
 
     await boss.work<{ jobId: string }>(SCRAPE_QUEUE, { batchSize: 1 }, async (jobs) => {
