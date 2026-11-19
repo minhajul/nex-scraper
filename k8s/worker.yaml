@@ -47,12 +47,7 @@ spec:
           image: ghcr.io/your-org/nex-scraper-firecrawl:0.1.0
           imagePullPolicy: IfNotPresent
           restartPolicy: Always
-          args: ["serve", "--host", "127.0.0.1", "--port", "3002"]
-          env:
-            - name: FIRECRAWL_CLOUD
-              value: "off"
-            - name: FIRECRAWL_LOCAL_BROWSER
-              value: "auto"
+          # The image runs `serve` on 127.0.0.1:3002 with FIRECRAWL_CLOUD=off (see its Dockerfile).
           startupProbe:
             exec:
               command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3002"]

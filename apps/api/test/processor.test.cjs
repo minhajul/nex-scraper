@@ -72,11 +72,11 @@ test('a late completion cannot overwrite a job already failed by recovery', asyn
 test('website jobs record progress and save combined content with page details', async () => {
   const f = fixture();
   f.rows.get('first').kind = 'crawl';
-  f.repository.updateCrawlProgress = async (id, completed, total) => {
-    assert.equal(id, 'first'); assert.deepEqual([completed,total],[2,3]);
+  f.repository.updateCrawlProgress = async (id, completed) => {
+    assert.equal(id, 'first'); assert.equal(completed, 2);
   };
   f.firecrawl.crawlMarkdown = async (url, progress) => {
-    await progress(2,3);
+    await progress(2);
     return {markdown:'# Page one\n\n---\n\n# Page two',title:'Website',pageCount:2,pageTotal:3,warning:'One page failed'};
   };
   await f.processor.process('first');
