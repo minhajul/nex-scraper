@@ -5,6 +5,16 @@ export const DEFAULT_ANSWER_MODEL = 'claude-opus-5-5';
 /** Models that accept the server-side refusal fallback (`fallbacks: "default"`). */
 const FALLBACK_MODELS = new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
 
+/** Models that accept `output_config.effort`; older ones (e.g. Sonnet 4.5, Haiku 4.5) reject it. */
+const EFFORT_MODELS = /^claude-(fable|mythos|opus-5|opus-4-[5-8]|sonnet-5|sonnet-4-6|haiku-5)/;
+
+/**
+ * Whole budget for one answer. It stays inside the web proxy's 200s wait for
+ * Ask (apps/web/src/app/api/[...path]/route.ts), so the browser never gives up
+ * on a request that is still running and billing.
+ */
+const ANSWER_BUDGET_MS = 180_000;
+
 export interface SourcePage {
   title: string;
   url: string;
@@ -37,16 +47,17 @@ export class ClaudeAnswerClient {
   ) {}
 
   static fromApiKey(apiKey: string, model?: string): ClaudeAnswerClient {
-    // Worst case 2 x 90s, inside the web proxy's 200s wait for Ask (apps/web/src/app/api/[...path]/route.ts).
-    return new ClaudeAnswerClient(new Anthropic({ apiKey, timeout: 90_000, maxRetries: 1 }), model);
+    return new ClaudeAnswerClient(new Anthropic({ apiKey, maxRetries: 1 }), model);
   }
 
   async generate({ system, question, sources }: AnswerRequest): Promise<Answer> {
     const fallback = FALLBACK_MODELS.has(this.model);
-    const response = await this.client.beta.messages.create({
+    // Streamed: a long answer over ~100k tokens of pages keeps the connection
+    // busy instead of hitting a request timeout. One overall budget, no retry.
+    const stream = this.client.beta.messages.stream({
       model: this.model,
       max_tokens: 16000,
-      output_config: { effort: 'medium' },
+      ...(EFFORT_MODELS.test(this.model) ? { output_config: { effort: 'medium' as const } } : {}),
       // If a safety classifier declines, the API retries on a suitable model in the same call.
       ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
       system,
@@ -63,7 +74,8 @@ export class ClaudeAnswerClient {
           { type: 'text' as const, text: question },
         ],
       }],
-    });
+    }, { signal: AbortSignal.timeout(ANSWER_BUDGET_MS) });
+    const response = await stream.finalMessage();
 
     if (response.stop_reason === 'refusal') {
       throw new Error('Claude declined to answer this question.');
@@ -84,6 +96,9 @@ export class ClaudeAnswerClient {
     }
     text = text.trim();
     if (!text) throw new Error('Claude returned no answer text.');
+    if (response.stop_reason === 'max_tokens') {
+      text += '\n\n(This answer was cut off because it reached the length limit. Try a narrower question.)';
+    }
     return { text, quotes };
   }
 }

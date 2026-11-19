@@ -16,7 +16,9 @@ test('content requires an existing completed job of the owner', async () => {
   for (const status of ['queued', 'running', 'failed']) {
     await assert.rejects(service({ status, markdown: null }).getContent('test', 'alice'), error => error.getStatus() === 409);
   }
-  await assert.rejects(service({ status: 'completed', markdown: null }).getContent('test', 'alice'), error => error.getStatus() === 409);
+  // Completed before Markdown moved into Postgres and never copied over.
+  await assert.rejects(service({ status: 'completed', markdown: null }).getContent('test', 'alice'),
+    error => error.getStatus() === 410 && /no longer available/.test(error.message));
 });
 
 test('content returns the stored Markdown literally', async () => {

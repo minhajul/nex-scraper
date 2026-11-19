@@ -41,7 +41,10 @@ test('query validation trims input and rejects blank, long and non-string querie
 });
 
 function fakeAnthropic(handler) {
-  return { beta: { messages: { create: async params => handler(params) } } };
+  return { beta: { messages: { stream: (params, options) => {
+    assert.ok(options.signal instanceof AbortSignal);
+    return { finalMessage: async () => handler(params) };
+  } } } };
 }
 
 const SOURCES = [
@@ -83,6 +86,25 @@ test('claude answer client only requests fallbacks on models that support them',
   assert.equal(sent.model, 'claude-haiku-5-5');
   assert.equal(sent.fallbacks, undefined);
   assert.equal(sent.betas, undefined);
+  assert.deepEqual(sent.output_config, { effort: 'medium' });
+});
+
+test('claude answer client leaves out effort for models that reject it', async () => {
+  for (const model of ['claude-haiku-4-5', 'claude-sonnet-4-5']) {
+    let sent;
+    await new ClaudeAnswerClient(fakeAnthropic(params => {
+      sent = params;
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] };
+    }), model).generate({ system: 's', question: 'q', sources: SOURCES });
+    assert.equal(sent.output_config, undefined, model);
+  }
+});
+
+test('claude answer client marks an answer cut off at the length limit', async () => {
+  const answer = await new ClaudeAnswerClient(fakeAnthropic(() => ({
+    stop_reason: 'max_tokens', content: [{ type: 'text', text: 'The first part' }],
+  }))).generate({ system: 's', question: 'q', sources: SOURCES });
+  assert.match(answer.text, /^The first part\n\n\(This answer was cut off/);
 });
 
 test('claude answer client rejects refusals and empty answers', async () => {
