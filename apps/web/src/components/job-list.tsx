@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { Job, date } from "@/lib/client";
+import { Job, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
 import { Icon } from "./icon";
 import { EmptyState, Loading } from "./feedback";
 import { link, statusDot, statusPill } from "./ui";
@@ -73,14 +73,14 @@ export function JobList({ jobs, loading }: { jobs: Job[]; loading: boolean }) {
                   href={`/scrapes/${job.id}`}
                 >
                   <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-500 transition-colors group-hover:bg-white group-hover:text-brand-600 group-hover:ring-1 group-hover:ring-brand-100 max-md:hidden">
-                    <Icon name={job.kind === "crawl" ? "globe" : "files"} size={17} />
+                    <Icon name={kindIcon(job.kind)} size={17} />
                   </span>
                   <span className="min-w-0">
                     <strong className="block max-w-[280px] truncate text-[13px] font-medium text-slate-900 max-md:max-w-[150px]">
-                      {job.title || safeHostname(job.url)}
+                      {job.title || job.fileName || safeHostname(job.url)}
                     </strong>
                     <small className="block max-w-[280px] truncate text-xs text-slate-400 max-md:max-w-[150px]">
-                      {job.url}
+                      {job.kind === "upload" && job.fileSize !== null ? `${job.fileName} · ${fileSize(job.fileSize)}` : job.url}
                     </small>
                   </span>
                 </Link>
@@ -89,7 +89,7 @@ export function JobList({ jobs, loading }: { jobs: Job[]; loading: boolean }) {
                 <Status status={job.status} />
               </td>
               <td className={`${bodyCell} ${hideOnMobile} text-slate-500`}>
-                {job.kind === "crawl" ? "Website crawl" : "Single page"}
+                {kindLabel(job.kind)}
               </td>
               <td className={`${bodyCell} ${hideOnMobile} text-slate-500`}>
                 {date(job.createdAt)}

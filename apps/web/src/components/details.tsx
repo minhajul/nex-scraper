@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, Job, active, date } from "@/lib/client";
+import { api, Job, active, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
 import { useCapabilities } from "./capabilities";
 import { Icon } from "./icon";
 import { Status } from "./job-list";
@@ -109,9 +109,14 @@ export function Details({ id }: { id: string }) {
       <div className="mb-8 flex items-start justify-between gap-6 max-sm:flex-col max-sm:gap-3">
         <div className="min-w-0">
           <h1 className={`${pageTitle} wrap-anywhere`}>
-            {job?.title || "Scrape details"}
+            {job?.title || job?.fileName || "Scrape details"}
           </h1>
-          {job?.url && (
+          {job?.kind === "upload" ? (
+            <p className="mt-2 inline-flex items-center gap-1.5 text-sm wrap-anywhere text-slate-500">
+              <Icon name="upload" size={14} /> {job.fileName}
+              {job.fileSize !== null && <span className="text-slate-400">· {fileSize(job.fileSize)}</span>}
+            </p>
+          ) : job?.url && (
             <a
               className="mt-2 inline-flex items-center gap-1.5 text-sm wrap-anywhere text-slate-500 transition-colors hover:text-brand-600"
               href={job.url}
@@ -142,7 +147,7 @@ export function Details({ id }: { id: string }) {
           <dl className="mb-6 grid grid-cols-4 gap-4 max-lg:grid-cols-2 max-md:gap-3">
             {(
               [
-                [job.kind === "crawl" ? "globe" : "files", "Collection type", job.kind === "crawl" ? "Website crawl" : "Single page"],
+                [kindIcon(job.kind), "Collection type", kindLabel(job.kind)],
                 ["files", "Pages collected", (
                   <>
                     {job.pageCount}
