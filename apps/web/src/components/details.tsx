@@ -176,7 +176,7 @@ export function Details({ id }: { id: string }) {
                 </strong>
                 <p className="mt-0.5 text-xs text-brand-700/80">
                   This page updates on its own. The Markdown is saved to your
-                  library{searchEnabled && " and indexed for AI search"} when
+                  library{searchEnabled && " and ready for questions"} when
                   it’s ready.
                 </p>
               </div>
