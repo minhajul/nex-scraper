@@ -7,8 +7,8 @@ import { AppModule } from './app.module';
 
 async function bootstrap(): Promise<void> {
 
-  // 4 MiB: an Ask chat sends up to 10 earlier answers back (64k characters each, more bytes in non-Latin scripts).
-  const app = await NestFactory.create(AppModule, new FastifyAdapter({ bodyLimit: 4 * 1024 * 1024 }));
+  // 8 MiB: an Ask chat sends up to 10 earlier answers back (100k characters each, up to 3 bytes per character).
+  const app = await NestFactory.create(AppModule, new FastifyAdapter({ bodyLimit: 8 * 1024 * 1024 }));
 
   app.useGlobalPipes(
     new ValidationPipe({

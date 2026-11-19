@@ -164,6 +164,22 @@ function firstError(errors: unknown[] | undefined): string | undefined {
   return undefined;
 }
 
+/** Query parameters that only track visits and never change the page. */
+const TRACKING_PARAM = /^(utm_.+|gclid|fbclid|msclkid|yclid|mc_cid|mc_eid|_ga|_gl|ref|ref_src)$/i;
+
+/**
+ * A page's URL without its fragment and tracking parameters. Other query
+ * parameters stay: `?id=1` and `?id=2` are different pages.
+ */
+function pageKey(url: URL): string {
+  const key = new URL(url);
+  key.hash = '';
+  for (const name of [...key.searchParams.keys()]) {
+    if (TRACKING_PARAM.test(name)) key.searchParams.delete(name);
+  }
+  return key.href;
+}
+
 /** Why a scraped page is unusable (HTTP error or provider error), if it is. */
 function pageFailure(metadata: FirecrawlDocument['metadata']): string | undefined {
   if (typeof metadata?.error === 'string' && metadata.error) return metadata.error;
@@ -173,8 +189,8 @@ function pageFailure(metadata: FirecrawlDocument['metadata']): string | undefine
 }
 
 /**
- * Same-website pages of a crawl, keyed by URL without fragment or query
- * string, so variants of one page count once. `attempted` holds every
+ * Same-website pages of a crawl, keyed by URL without fragment or tracking
+ * parameters (see pageKey), so tracking variants of one page count once. `attempted` holds every
  * same-website URL the crawler returned, readable or not.
  */
 function readablePages(host: string, documents: FirecrawlDocument[]) {
@@ -187,9 +203,7 @@ function readablePages(host: string, documents: FirecrawlDocument[]) {
     let sourceUrl: URL;
     try { sourceUrl = new URL(source); } catch { continue; }
     if (!['http:', 'https:'].includes(sourceUrl.protocol) || sourceUrl.hostname !== host || sourceUrl.username || sourceUrl.password) continue;
-    sourceUrl.hash = '';
-    sourceUrl.search = '';
-    const key = sourceUrl.href;
+    const key = pageKey(sourceUrl);
     attempted.add(key);
     if (pages.has(key) || pages.size >= CRAWL_PAGE_LIMIT) continue;
     if (typeof document.markdown !== 'string' || !document.markdown.trim() || pageFailure(document.metadata)) continue;
@@ -212,10 +226,7 @@ function collectPages(host: string, found: ReturnType<typeof readablePages>, err
     const url = error && typeof error === 'object' ? (error as { url?: unknown }).url : undefined;
     if (typeof url !== 'string') return true;
     try {
-      const key = new URL(url);
-      key.hash = '';
-      key.search = '';
-      return !attempted.has(key.href);
+      return !attempted.has(pageKey(new URL(url)));
     } catch {
       return true;
     }

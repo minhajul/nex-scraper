@@ -12,7 +12,7 @@ import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, IsUUID, Matches, Ma
 import { Transform, Type } from 'class-transformer';
 import { ApiKeyGuard, AuthRequest } from '../auth/api-key.guard';
 import { SearchService } from './search.service';
-import { AskService } from './ask.service';
+import { AskService, MAX_SCRAPE_PAGES } from './ask.service';
 
 export class SearchDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -40,14 +40,18 @@ export class AskTurnDto {
   @MaxLength(1000)
   question!: string;
 
-  /** Up to max_tokens (16000) of answer text, plus citation markers. */
+  /**
+   * Up to max_tokens (16000) of answer text, plus citation markers and the
+   * cut-off note, with room to spare so a long answer never blocks the chat.
+   */
   @IsString()
   @MinLength(1)
-  @MaxLength(64000)
+  @MaxLength(100000)
   answer!: string;
 
+  /** One turn attaches at most a whole scrape's pages. */
   @IsArray()
-  @ArrayMaxSize(20)
+  @ArrayMaxSize(MAX_SCRAPE_PAGES)
   @Matches(/^\d{1,18}$/, { each: true })
   sourceIds!: string[];
 }
