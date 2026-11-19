@@ -47,9 +47,14 @@ const MAX_SOURCE_BYTES = 300_000;
 const SEARCH_CONTEXT_TURNS = 2;
 
 /** A website crawl stores at most this many pages, so one scrape fits in this limit. */
-const MAX_SCRAPE_PAGES = 25;
+export const MAX_SCRAPE_PAGES = 25;
 
 const bytes = (page: MatchedPage) => Buffer.byteLength(page.markdown, 'utf8');
+
+/** Stands in for a page deleted since an earlier turn, keeping later [n] numbers in place. */
+function missingPage(id: string): MatchedPage {
+  return { id, jobId: '', title: 'Page no longer available', url: '', text: '', score: 0, markdown: 'This page was deleted after it was used earlier in this chat.' };
+}
 
 /**
  * Pages in relevance order while they fit in `budget` bytes. When nothing has
@@ -104,7 +109,7 @@ export class AskService {
     const attached: MatchedPage[] = [];
     let used = 0;
     const earlier = earlierIds.map(ids => {
-      const pages = withinBudget(ids.flatMap(id => known.get(id) ?? []), MAX_SOURCE_BYTES - used, attached.length);
+      const pages = withinBudget(ids.map(id => known.get(id) ?? missingPage(id)), MAX_SOURCE_BYTES - used, attached.length);
       attached.push(...pages);
       used += pages.reduce((total, page) => total + bytes(page), 0);
       return pages;
@@ -140,7 +145,7 @@ export class AskService {
       const sources = [...attached, ...pages];
       const citations: AskCitation[] = [...answer.quotes].sort(([a], [b]) => a - b).flatMap(([index, quote]) => {
         const page = sources[index];
-        return page ? [{ number: index + 1, id: page.id, jobId: page.jobId, title: page.title, url: page.url, text: quote || page.text }] : [];
+        return page?.jobId ? [{ number: index + 1, id: page.id, jobId: page.jobId, title: page.title, url: page.url, text: quote || page.text }] : [];
       });
       return { question, answer: answer.text, citations, sourceIds: pages.map(page => page.id) };
     } catch (error) {

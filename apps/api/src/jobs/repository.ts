@@ -147,6 +147,9 @@ export interface CompletionResult {
   warning?: string;
 }
 
+/** Statement timeout while saving a completed job and its pages. */
+const COMPLETION_TIMEOUT = '60s';
+
 /** Longest warning or error text stored on a job. */
 const MAX_MESSAGE_LENGTH = 1_000;
 const capMessage = (text: string): string => text.slice(0, MAX_MESSAGE_LENGTH);
@@ -203,6 +206,9 @@ export class JobsRepository {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      // Indexing up to 25 large pages can take longer than the pool's 5s
+      // statement timeout; failing here would discard a finished crawl.
+      await client.query(`SET LOCAL statement_timeout = '${COMPLETION_TIMEOUT}'`);
       const updated = await client.query<{ owner_id: string | null }>(
         `UPDATE jobs
          SET status = 'completed',

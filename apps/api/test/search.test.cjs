@@ -256,18 +256,34 @@ test('a chat about one scrape uses that scrape\'s pages, not the whole library',
   assert.match(empty.answer, /no pages to chat about/);
 });
 
+test('a page deleted since an earlier turn keeps its place so citation numbers stay right', async () => {
+  const askService = new AskService(askConfig, {
+    pagesById: async () => [page('2')],
+    matchPages: async () => [page('3')],
+  });
+  await withFakeClaude(async ({ turns }) => {
+    assert.deepEqual(turns[0].sources.map(p => p.title), ['Page no longer available', 'T2']);
+    return { text: 'See [2] and [3].', quotes: new Map([[0, 'gone'], [1, 'Page 2'], [2, 'Page 3']]) };
+  }, async () => {
+    const res = await askService.ask('q1', 'alice', 5, [{ question: 'q0', answer: 'a0', sourceIds: ['1', '2'] }]);
+    assert.deepEqual(res.citations.map(c => [c.number, c.id]), [[2, '2'], [3, '3']]);
+  });
+});
+
 test('jobId must be a UUID', async () => {
   assert.equal((await validate(plainToInstance(AskDto, { question: 'q', jobId: '0d6e6a3c-3f39-4f6b-9a40-3c1f0c7b2c11' }))).length, 0);
   assert.ok((await validate(plainToInstance(AskDto, { question: 'q', jobId: '1 OR 1=1' }))).length);
 });
 
 test('ask chat history is validated', async () => {
-  const valid = { question: 'q', history: [{ question: 'q0', answer: 'a'.repeat(30_000), sourceIds: ['12'] }] };
+  // A cut-off answer can pass 64k characters; a scrape chat attaches up to 25 pages.
+  const valid = { question: 'q', history: [{ question: 'q0', answer: 'a'.repeat(70_000), sourceIds: Array.from({ length: 25 }, (_, i) => String(i + 1)) }] };
   assert.equal((await validate(plainToInstance(AskDto, valid))).length, 0);
   for (const history of [
     [{ question: 'q0', answer: 'a0', sourceIds: ['1; DROP TABLE'] }],
     [{ question: 'q0', answer: '', sourceIds: [] }],
-    [{ question: 'q0', answer: 'a'.repeat(64_001), sourceIds: [] }],
+    [{ question: 'q0', answer: 'a'.repeat(100_001), sourceIds: [] }],
+    [{ question: 'q0', answer: 'a0', sourceIds: Array.from({ length: 26 }, (_, i) => String(i + 1)) }],
     Array.from({ length: 11 }, () => ({ question: 'q', answer: 'a', sourceIds: [] })),
   ]) {
     assert.ok((await validate(plainToInstance(AskDto, { question: 'q', history }))).length, JSON.stringify(history).slice(0, 60));

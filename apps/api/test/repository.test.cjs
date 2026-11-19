@@ -21,13 +21,13 @@ test('completion stores the Markdown and the owner\'s pages in one transaction, 
     pages: [{ url: 'https://ex.com/\u0000', title: 'T\u0000itle', markdown: 'a\u0000b' }],
   });
   assert.equal(done, true);
-  assert.deepEqual(queries.map(([verb]) => verb), ['BEGIN', 'UPDATE', 'INSERT', 'COMMIT']);
-  assert.deepEqual(queries[1][1], ['job', '# AB', 'Site', 1, 1, 'w']);
-  assert.deepEqual(queries[2][1], ['job', 'alice', ['https://ex.com/'], ['Title'], ['ab']]);
+  assert.deepEqual(queries.map(([verb]) => verb), ['BEGIN', 'SET', 'UPDATE', 'INSERT', 'COMMIT']);
+  assert.deepEqual(queries[2][1], ['job', '# AB', 'Site', 1, 1, 'w']);
+  assert.deepEqual(queries[3][1], ['job', 'alice', ['https://ex.com/'], ['Title'], ['ab']]);
 });
 
 test('jobs without an owner store Markdown but no searchable pages', async () => {
   const { queries, pool } = fakePool(null);
   await new JobsRepository(pool).markCompleted('job', { markdown: '# A', pages: [{ url: 'u', title: 't', markdown: 'm' }] });
-  assert.deepEqual(queries.map(([verb]) => verb), ['BEGIN', 'UPDATE', 'COMMIT']);
+  assert.deepEqual(queries.map(([verb]) => verb), ['BEGIN', 'SET', 'UPDATE', 'COMMIT']);
 });

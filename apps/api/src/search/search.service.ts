@@ -24,6 +24,8 @@ export interface MatchedPage extends SearchResultItem {
  * matching some of them still ranks. Pages store an English tsvector; words in
  * other scripts pass through unchanged.
  */
+// Snippets (ts_headline) read only the first 150k characters, the part that is
+// indexed, so a query stays fast on multi-megabyte pages.
 const QUERY_SQL = `(SELECT to_tsquery('simple', string_agg(quote_literal(lexeme), ' | '))
   FROM unnest(to_tsvector('english', $2)))`;
 
@@ -50,7 +52,7 @@ export class SearchService {
   async search(query: string, ownerId: string, limit = 20): Promise<SearchResponse> {
     const rows = await this.run(
       `SELECT m.id, m.job_id, m.title, m.url, m.score,
-              ts_headline('english', m.markdown, m.query, 'MaxFragments=2, MinWords=15, MaxWords=40, StartSel="", StopSel=""') AS text
+              ts_headline('english', left(m.markdown, 150000), m.query, 'MaxFragments=2, MinWords=15, MaxWords=40, StartSel="", StopSel=""') AS text
        FROM (${MATCH_SQL}) m ORDER BY m.score DESC, m.id DESC`,
       [ownerId, query, limit, []],
     );
@@ -60,7 +62,7 @@ export class SearchService {
   /** Full Markdown of the best-matching pages, for answering questions. */
   async matchPages(query: string, ownerId: string, limit: number, excludeIds: string[] = []): Promise<MatchedPage[]> {
     const rows = await this.run(
-      `SELECT m.*, ts_headline('english', m.markdown, m.query, 'MaxFragments=1, MinWords=15, MaxWords=35, StartSel="", StopSel=""') AS text
+      `SELECT m.*, ts_headline('english', left(m.markdown, 150000), m.query, 'MaxFragments=1, MinWords=15, MaxWords=35, StartSel="", StopSel=""') AS text
        FROM (${MATCH_SQL}) m ORDER BY m.score DESC, m.id DESC`,
       [ownerId, query, limit, excludeIds],
     );
@@ -77,7 +79,7 @@ export class SearchService {
       `SELECT p.id::text, p.job_id, p.title, p.url, p.markdown,
               COALESCE(ts_rank_cd(p.search, q.query, 1 | 32), 0) AS score,
               CASE WHEN p.search @@ q.query
-                THEN ts_headline('english', p.markdown, q.query, 'MaxFragments=1, MinWords=15, MaxWords=35, StartSel="", StopSel=""')
+                THEN ts_headline('english', left(p.markdown, 150000), q.query, 'MaxFragments=1, MinWords=15, MaxWords=35, StartSel="", StopSel=""')
                 ELSE left(p.markdown, 300) END AS text
        FROM pages p
        JOIN jobs j ON j.id = p.job_id AND j.status = 'completed'
