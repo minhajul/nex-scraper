@@ -1,6 +1,6 @@
 # NexScraper
 
-Self-hosted data-scraping platform with a **Next.js frontend** for email/password accounts, URL submission and private scrape history: a **NestJS API gateway** that accepts scrape requests and queues them, a **worker** that drives **Firecrawl Local** (a single Rust binary running beside it) and stores the raw **Markdown** in **Cloudflare R2**, backed by **PostgreSQL** for job state and queue delivery.
+Self-hosted data-scraping platform with a **Next.js frontend** for email/password accounts, URL submission and private scrape history: a **NestJS API gateway** that accepts scrape requests and queues them, a **worker** that drives **Firecrawl Local** (a single Rust binary running beside it) and stores the **Markdown** in **PostgreSQL**, which also holds job state, the queue and the search index.
 
 ## Architecture
 
@@ -23,30 +23,26 @@ Self-hosted data-scraping platform with a **Next.js frontend** for email/passwor
      │ │  apps/api:worker  │ loopback │ sidecar  :3002   │ │
      │ └─────────┬─────────┘          └──────────────────┘ │
      └───────────┼─────────────────────────────────────────┘
-                 │  upload .md
+                 │  save Markdown + pages (one transaction)
                  ▼
-     ┌───────────────────┐
-     │  Cloudflare R2    │
-     │  (Markdown files) │
-     └───────────────────┘
+          Postgres (jobs, pages + full-text index)
 ```
 
 | Component | Role | In-cluster DNS |
 |---|---|---|
 | Next.js (`apps/web`) | Landing, authentication, dashboard, history and content pages; same-origin API proxy | `nex-web:3000` |
 | NestJS API (`apps/api`) | JSON endpoints, accounts, sessions, job ownership and queue publication | `nestjs-api.nex-scraper.svc.cluster.local:3000` |
-| Scraper worker (entrypoint of `apps/api`) | Consumes the queue: Firecrawl scrape → R2 upload → job update | `deployment/scraper-worker` (no HTTP) |
+| Scraper worker (entrypoint of `apps/api`) | Consumes the queue: Firecrawl scrape → Markdown and pages saved in Postgres | `deployment/scraper-worker` (no HTTP) |
 | [Firecrawl Local](https://docs.firecrawl.dev/quickstarts/firecrawl-local) (`apps/firecrawl-local`) | Scrapes and crawls external sites into Markdown; v2 API, no database or queue | Sidecar of `scraper-worker`, `127.0.0.1:3002` inside the pod only |
-| Cloudflare R2 | Raw `.md` files; one bucket you create in Cloudflare | `https://<account-id>.r2.cloudflarestorage.com` |
-| PostgreSQL 16 | Accounts, sessions, `jobs` table + pg-boss queue | `postgres.nex-scraper.svc.cluster.local:5432` |
+| PostgreSQL 16 | Accounts, sessions, `jobs` (with the scraped Markdown), `pages` (searchable pages) and the pg-boss queue | `postgres.nex-scraper.svc.cluster.local:5432` |
 
 The existing Kubernetes manifests retain the pgvector-capable PostgreSQL image, but the application does not enable or require the vector extension. Schema startup uses an advisory lock; versioned migrations can be added when changes require data backfills or rollbacks.
 
-Everything runs in the `nex-scraper` namespace. Scraped Markdown is stored in Cloudflare R2 only; `deploy.sh` stops before building anything if R2 credentials are missing or still placeholders.
+Everything runs in the `nex-scraper` namespace, and all data lives in its PostgreSQL volume. No external storage or Cloudflare account is needed.
 
 ## Quick start
 
-Create an R2 bucket and an R2 API token in Cloudflare, then copy the credentials template and fill it in:
+Optionally, to get AI answers on the Ask page, copy the credentials template and add your Anthropic API key (scraping and search work without it):
 
 ```bash
 cp k8s/secrets.local.yaml.example k8s/secrets.local.yaml
@@ -60,7 +56,7 @@ make run
 
 Requires Docker, `kubectl`, OpenSSL and Kubernetes 1.29 or newer (the worker uses a native sidecar container; `deploy.sh` checks this). The `make scrape` helper and local builds also use Node.js 22 or newer. The setup supports OrbStack (your current cluster), kind and minikube, with a default StorageClass. For kind, the `kind` CLI is also needed; for minikube, its CLI is needed. The selected Kubernetes context is printed before setup.
 
-This command builds the application and Firecrawl Local images, makes them available to the cluster, applies your R2 credentials, generates the remaining credentials, deploys PostgreSQL, starts Next.js, the API and the worker with its Firecrawl Local sidecar, and forwards the web app to **http://localhost:3000**. No `.env` file, manual image edits, or separate API-key generation is needed. The first startup downloads images and compiles Firecrawl Local, which can take several minutes; later builds reuse the Docker cache.
+This command builds the application and Firecrawl Local images, makes them available to the cluster, applies your optional Anthropic key, generates the remaining credentials, deploys PostgreSQL, starts Next.js, the API and the worker with its Firecrawl Local sidecar, and forwards the web app to **http://localhost:3000**. No `.env` file, manual image edits, or separate API-key generation is needed. The first startup downloads images and compiles Firecrawl Local, which can take several minutes; later builds reuse the Docker cache.
 
 Open **http://localhost:3000** and create an email/password account. No API key is needed in the browser.
 
@@ -101,7 +97,7 @@ With `make run` running, open **http://localhost:3000**:
 
 The browser stays signed in with a seven-day HttpOnly, SameSite=Lax session cookie. Sign-out revokes the server session. Passwords use salted scrypt hashes; session tokens are stored as SHA-256 hashes in PostgreSQL. Cookie-based mutations require a matching request origin.
 
-`apps/api` serves JSON only. Next.js forwards same-origin `/api/*` requests to NestJS; API keys and database/storage credentials are never injected into frontend bundles. Each email account only sees its own jobs, including content and retries. Existing jobs and API-key submissions remain accessible through the trusted operator API key, which can access all jobs. No old jobs are assigned to new accounts.
+`apps/api` serves JSON only. Next.js forwards same-origin `/api/*` requests to NestJS; API keys and database credentials are never injected into frontend bundles. Each email account only sees its own jobs, including content and retries. Existing jobs and API-key submissions remain accessible through the trusted operator API key, which can access all jobs. No old jobs are assigned to new accounts.
 
 This POC supports registration and sign-in, without email verification, password reset, social login, or team management. Keep it on your local cluster. For HTTPS hosting, set `COOKIE_SECURE=true` on Next.js; local HTTP uses `false`.
 
@@ -160,7 +156,7 @@ A response can be lost after a successful commit, so submitting again may create
 
 ### `GET /api/scrape/:id`
 
-Poll for progress and the stored object key. The `r2Bucket` and `r2Key` fields identify the object in R2:
+Poll for progress. `sizeBytes` is the size of the stored Markdown; fetch it from `GET /api/scrape/:id/content`:
 
 ```json
 {
@@ -168,8 +164,6 @@ Poll for progress and the stored object key. The `r2Bucket` and `r2Key` fields i
   "url": "https://example.com/article",
   "status": "completed",
   "title": "Example Article",
-  "r2Bucket": "nex-scraper-raw",
-  "r2Key": "scrapes/abe37f95-9950-4bfc-a477-f227de4b788d.md",
   "sizeBytes": 107,
   "error": null,
   "attempts": 1,
@@ -179,10 +173,10 @@ Poll for progress and the stored object key. The `r2Bucket` and `r2Key` fields i
 }
 ```
 
-- Job lifecycle: `queued` → `running` → `completed` | `failed` (errors are persisted on the row). Failed jobs stay failed: automatic queue and upload retries are disabled; use the retry endpoint or submit a new job.
-- Processing budgets: Firecrawl 90s, R2 upload 30s, application database queries 5s. Single-page queue expiry is 180s; website jobs use 660s. Interrupted running jobs are failed after 210s by a reaper every 60s when a worker is available. Worker shutdown drains for up to 150s, within a 180s Kubernetes grace period. Settings live in `apps/api/src/jobs/policy.ts`.
+- Job lifecycle: `queued` → `running` → `completed` | `failed` (errors are persisted on the row). Failed jobs stay failed: automatic queue retries are disabled; use the retry endpoint or submit a new job.
+- Processing budgets: Firecrawl 90s, application database queries 5s. Single-page queue expiry is 180s; website jobs use 660s. Interrupted running jobs are failed after 210s by a reaper every 60s when a worker is available. Worker shutdown drains for up to 150s, within a 180s Kubernetes grace period. Settings live in `apps/api/src/jobs/policy.ts`.
 - Startup updates existing queue defaults. Messages published before the update retain their original queue options; terminal job guards prevent them from scraping completed or failed jobs again.
-- Object key layout: `scrapes/<jobId>.md` for new jobs; existing job keys remain unchanged.
+- The Markdown, the job's completion and its searchable pages are saved in one Postgres transaction, so a job is never completed without its content.
 - `404` for unknown job ids.
 - Jobs are processed by the worker entrypoint (`apps/api/src/worker.ts`, pg-boss queue in Postgres). Scale throughput with worker replicas — each processes one job at a time.
 
@@ -197,7 +191,7 @@ cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env.local
 ```
 
-Edit `apps/api/.env` with your database and API key. For the worker, also supply `FIRECRAWL_API_URL` and S3 settings. The API requires only `DATABASE_URL` and `API_KEY` (`PORT` defaults to 3000); it can run without any worker credentials.
+Edit `apps/api/.env` with your database and API key. For the worker, also supply `FIRECRAWL_API_URL`. The API requires only `DATABASE_URL` and `API_KEY` (`PORT` defaults to 3000); it can run without any worker credentials.
 
 To use dependencies from your existing cluster, run these in separate terminals:
 
@@ -264,7 +258,7 @@ No application code changes are needed:
 | Variable | Purpose |
 |---|---|
 | `PORT` | HTTP port (default `3000`) |
-| `DATABASE_URL` | Postgres DSN — holds the `jobs` table and the pg-boss queue; composed from the `postgres-credentials` Secret |
+| `DATABASE_URL` | Postgres DSN — holds the jobs with their Markdown, the pages and the pg-boss queue; composed from the `postgres-credentials` Secret |
 | `API_KEY` | Shared secret for the scrape endpoints (from the `api-auth` Secret) |
 | `ANTHROPIC_API_KEY` | Optional; enables Q&A answers by Claude (from the `anthropic-credentials` Secret) |
 | `ANTHROPIC_MODEL` | Optional Q&A model override (default `claude-opus-5-5`) |
@@ -276,9 +270,6 @@ No application code changes are needed:
 | `DATABASE_URL` | Same Postgres DSN as the API | from the `postgres-credentials` Secret |
 | `FIRECRAWL_API_URL` | Firecrawl Local base URL | `http://127.0.0.1:3002` (sidecar) |
 | `FIRECRAWL_API_KEY` | Optional bearer token, only when Firecrawl Local runs with `--token` | not set |
-| `S3_ENDPOINT` | Cloudflare R2 endpoint | `https://<account-id>.r2.cloudflarestorage.com` |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | R2 credentials | from the `r2-credentials` Secret |
-| `S3_BUCKET_NAME` | Bucket for raw markdown | `nex-scraper-raw` |
 
 API and worker fail fast at boot when a required variable is missing or malformed.
 
@@ -316,4 +307,3 @@ job, so it is searchable as soon as the job finishes. No external search service
   overrides the model. Without a key, search still works and the Ask page explains how to enable it.
 - If a safety classifier declines a question, the API retries it on a fallback model in the same
   call (`fallbacks: "default"`).
-- Scrapes completed before this change are copied from R2 into `pages` when the worker starts.

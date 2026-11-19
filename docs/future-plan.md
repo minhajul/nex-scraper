@@ -10,21 +10,23 @@ scrape today: progress, Markdown in the library, Copy/Download, retry, search an
 ### Approach
 
 The job pipeline stays the same; only the first step changes from "fetch a URL" to "convert the
-uploaded file to Markdown". Storage in `scrapes/`, the `pages` table, history and the
+uploaded file to Markdown". The Markdown and the `pages` table in Postgres, history and the
 details page are reused as-is.
 
 1. **One job per file.** Each file gets its own status, retry and details page, so one bad file
    doesn't fail the batch. An optional `batch_id` can group them in the UI.
-2. **Upload directly to R2.** The API returns presigned R2 PUT URLs; the browser uploads each file
-   to `uploads/<ownerId>/<jobId>/<filename>`, then the API queues the jobs. Large files never pass
+2. **Upload directly to object storage.** Original files are binary and can be large, so they
+   belong in an S3-compatible store rather than Postgres: add a self-hosted RustFS deployment
+   (Apache 2.0, 1.0 GA) to the cluster. The API returns presigned PUT URLs; the browser uploads
+   each file to `uploads/<ownerId>/<jobId>/<filename>`, then the API queues the jobs. Large files never pass
    through the Next.js proxy (`apps/web/src/app/api/[...path]/route.ts`) or the API, which today
    only handle small JSON bodies. Keeping the original lets retry convert it again.
-3. **Convert to Markdown in the worker.** Workers AI "to Markdown" conversion, called over the
-   Cloudflare REST API with the existing account and token, is the likely fit (PDF, Word, Excel,
-   CSV, HTML, images). Check the current supported formats, limits and pricing before building.
-   Firecrawl can't help here: it only parses files it fetches from a URL.
+3. **Convert to Markdown in the worker.** Firecrawl Local parses PDFs and Office documents
+   locally, but only from a URL it fetches, and it refuses private addresses by default; check
+   whether a short-lived presigned RustFS URL works with `--allow-private` scoped safely, or use a
+   local converter in the worker. Images need OCR or a vision model (Claude can read them).
 4. **Database.** Add `upload` to the `jobs.kind` check constraint, plus columns for the original
-   file name and its R2 key (used where `url` is today).
+   file name and its object key (used where `url` is today).
 5. **UI.** A third mode, "Upload files", next to Single page / Whole website on the dashboard, with
    a multi-file drop zone. The scrapes list and details page show the file name and a file icon.
 
@@ -37,5 +39,4 @@ details page are reused as-is.
 
 ### Deployment
 
-- The worker will call `api.cloudflare.com` for conversion. Check that `k8s/network-policies.yaml`
-  allows that egress from the worker (today only the API calls Cloudflare).
+- RustFS needs a volume and network policies allowing only the API and worker to reach it.

@@ -82,8 +82,6 @@ spec:
           envFrom:
             - configMapRef:
                 name: worker-config
-            - secretRef:
-                name: r2-credentials
           env:
             - name: POSTGRES_USER
               valueFrom:
