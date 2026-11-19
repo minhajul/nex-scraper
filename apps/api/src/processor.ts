@@ -1,12 +1,44 @@
 import { logger } from './logger';
-import { FirecrawlClient } from './firecrawl/firecrawl.client';
-import { JobsRepository } from './jobs/repository';
+import { FirecrawlClient, ScrapeResult } from './firecrawl/firecrawl.client';
+import { JobsRepository, ScrapeJobRow } from './jobs/repository';
+import { StorageClient } from './storage/storage.client';
+
+/** What converting uploads needs: the stored files and a Firecrawl Local allowed to fetch them. */
+export interface UploadConversion {
+  storage: Pick<StorageClient, 'getText' | 'signedGetUrl'>;
+  converter: Pick<FirecrawlClient, 'scrapeMarkdown'>;
+}
 
 export class ScrapeProcessor {
   constructor(
     private readonly repository: JobsRepository,
     private readonly firecrawl: FirecrawlClient,
+    private readonly uploads?: UploadConversion,
   ) {}
+
+  /** Markdown of an uploaded file: text as-is, documents through the converter. */
+  private async convertUpload(job: ScrapeJobRow): Promise<ScrapeResult> {
+    if (!this.uploads) throw new Error('File conversion is not set up for this worker');
+    if (!job.fileKey || !job.fileName || !job.fileType) throw new Error('The uploaded file is missing');
+    const fileName = job.fileName;
+    let result: ScrapeResult;
+    if (job.fileType.startsWith('text/')) {
+      const markdown = await this.uploads.storage.getText(job.fileKey);
+      if (!markdown.trim()) throw new Error(`${fileName} has no text`);
+      result = { markdown };
+    } else {
+      const url = await this.uploads.storage.signedGetUrl(job.fileKey);
+      try {
+        result = await this.uploads.converter.scrapeMarkdown(url);
+      } catch (error) {
+        // Errors mention the URL; show the file name instead of the signed link.
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(reason.split(url).join(fileName));
+      }
+    }
+    const title = result.title?.trim() || fileName;
+    return { markdown: result.markdown, title, warning: result.warning, pages: [{ url: fileName, title, markdown: result.markdown }] };
+  }
 
   async process(jobId: string): Promise<void> {
     const job = await this.repository.claimJob(jobId);
@@ -20,7 +52,9 @@ export class ScrapeProcessor {
     try {
       const result = job.kind === 'crawl'
         ? await this.firecrawl.crawlMarkdown(job.url, completed => this.repository.updateCrawlProgress(jobId, completed))
-        : await this.firecrawl.scrapeMarkdown(job.url);
+        : job.kind === 'upload'
+          ? await this.convertUpload(job)
+          : await this.firecrawl.scrapeMarkdown(job.url);
       const { markdown, title } = result;
       const pages = (result.pages ?? [{ url: job.url, title, markdown }])
         .map(page => ({ url: page.url, title: page.title ?? page.url, markdown: page.markdown }));

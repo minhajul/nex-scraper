@@ -97,10 +97,15 @@ export class ScrapeController {
     if (!previous) throw new NotFoundException("Scrape job not found");
     if (previous.status !== "failed")
       throw new ConflictException("Only failed scrapes can be retried");
+    // An upload is converted again from the file already in storage.
+    const file = previous.fileKey && previous.fileName && previous.fileType
+      ? { name: previous.fileName, key: previous.fileKey, size: previous.fileSize ?? 0, type: previous.fileType }
+      : undefined;
     const job = await this.jobs.enqueueScrape(
       previous.url,
       previous.kind,
       request.user?.id,
+      file,
     );
     return {
       id: job.id,
