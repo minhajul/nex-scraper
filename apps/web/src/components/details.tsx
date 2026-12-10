@@ -127,7 +127,10 @@ export function Details({ id, initialJob }: { id: string; initialJob?: JobRespon
 
       <div className="mb-8 flex items-start justify-between gap-6 max-sm:flex-col max-sm:gap-3">
         <div className="min-w-0">
-          <h1 className={`${pageTitle} wrap-anywhere`}>{job ? jobName(job) : "Scrape details"}</h1>
+          <h1 className={`${pageTitle} wrap-anywhere`}>
+            {/* The URL is shown just below, so an untitled scrape keeps a generic heading. */}
+            {job?.title || job?.fileName || "Scrape details"}
+          </h1>
           {job?.kind === "upload" ? (
             <p className="mt-2 inline-flex items-center gap-1.5 text-sm wrap-anywhere text-slate-500">
               <Icon name="upload" size={14} />
