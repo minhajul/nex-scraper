@@ -4,8 +4,9 @@ WEB_NPM := npm --prefix $(WEB_DIR)
 WEB_IMAGE ?= nex-scraper-web:0.1.0
 NPM := npm --prefix $(APP_DIR)
 NAMESPACE ?= nex-scraper
-# kubectl targets run only against a local cluster (see cluster-guard); CONTEXT=... picks another
-# than the current one. Both are expanded when used, so targets without kubectl never call it.
+# kubectl targets, and deploy.sh through make run/deploy, run only against a local cluster (see
+# cluster-guard); CONTEXT=... picks another than the current one. Both are expanded when used, so
+# targets without kubectl never call it.
 CONTEXT ?= $(shell kubectl config current-context 2>/dev/null)
 KUBECTL = kubectl --context $(CONTEXT) -n $(NAMESPACE)
 IMAGE ?= nex-scraper-api:0.1.0
@@ -61,12 +62,9 @@ help:
 	  '                           Restore a backup (asks first; CONFIRM=yes skips)' \
 	  '  make destroy             Delete the namespace, secrets and volumes (asks first)'
 
-# A prerequisite of every target that runs kubectl: the same allow-list as deploy.sh.
+# A prerequisite of every target that runs kubectl: deploy.sh holds the allow-list of clusters.
 cluster-guard:
-	@case '$(CONTEXT)' in \
-	  orbstack|kind-*|minikube) ;; \
-	  *) printf 'Error: kubectl context "%s" is not a local cluster (orbstack, kind-*, minikube).\nSelect one with kubectl config use-context, or pass CONTEXT=...\n' '$(CONTEXT)' >&2; exit 1 ;; \
-	esac
+	@CONTEXT='$(CONTEXT)' ./deploy.sh check-context
 
 install:
 	$(NPM) ci
@@ -123,7 +121,7 @@ image:
 	docker build -t $(WEB_IMAGE) -f $(WEB_DIR)/Dockerfile .
 
 run:
-	./deploy.sh run
+	CONTEXT='$(CONTEXT)' ./deploy.sh run
 
 secrets: cluster-guard
 	@if [ ! -f k8s/secrets.local.yaml ]; then \
@@ -134,7 +132,7 @@ secrets: cluster-guard
 	@printf '==> Secrets applied from k8s/secrets.local.yaml\n'
 
 deploy:
-	./deploy.sh
+	CONTEXT='$(CONTEXT)' ./deploy.sh
 
 status: cluster-guard
 	@printf 'Context: %s\n' '$(CONTEXT)'
