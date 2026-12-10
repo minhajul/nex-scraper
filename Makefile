@@ -5,9 +5,10 @@ WEB_IMAGE ?= nex-scraper-web:0.1.0
 NPM := npm --prefix $(APP_DIR)
 NAMESPACE ?= nex-scraper
 # kubectl targets, and deploy.sh through make run/deploy, run only against a local cluster (see
-# cluster-guard); CONTEXT=... picks another than the current one. Both are expanded when used, so
-# targets without kubectl never call it.
-CONTEXT ?= $(shell kubectl config current-context 2>/dev/null)
+# cluster-guard); CONTEXT=... picks another than the current one. The current context is read on
+# first use and kept, so targets without kubectl never call it and the guard and the commands that
+# follow see the same context.
+CONTEXT ?= $(eval CONTEXT := $$(shell kubectl config current-context 2>/dev/null))$(CONTEXT)
 KUBECTL = kubectl --context $(CONTEXT) -n $(NAMESPACE)
 IMAGE ?= nex-scraper-api:0.1.0
 SERVICE ?= web
