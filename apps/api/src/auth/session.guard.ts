@@ -3,13 +3,11 @@ import type { User } from '@nex/shared';
 import { AuthService } from './auth.service';
 import { sessionToken } from './session-cookie';
 
-/** A request that passed SessionGuard: `user` is the signed-in account. */
 export interface AuthRequest {
   headers: { cookie?: string };
   user: User;
 }
 
-/** Requires the session cookie set at sign-in; every route it guards acts for that user. */
 @Injectable()
 export class SessionGuard implements CanActivate {
   constructor(private readonly auth: AuthService) {}

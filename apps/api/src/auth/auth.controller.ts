@@ -66,7 +66,6 @@ export class AuthController {
     return request.user;
   }
 
-  /** Ends the session if there is one and always clears the cookie. */
   @Post('logout')
   @HttpCode(204)
   async logout(@Req() request: { headers: { cookie?: string } }, @Res({ passthrough: true }) reply: FastifyReply) {

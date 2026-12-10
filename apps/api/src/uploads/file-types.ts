@@ -1,14 +1,8 @@
-/** Largest file accepted, in bytes. */
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
-/** Most files in one upload request. */
 export const MAX_UPLOAD_FILES = 10;
 
-/**
- * Bytes read from the start of a file before it is stored, to judge its type.
- * Document signatures fit in the first 8 bytes; text is checked here and then
- * through to its end while it is stored (see TextCheck).
- */
+/** Document signatures fit in 8 bytes; text is checked here, then to its end as it is stored (see TextCheck). */
 export const SNIFF_BYTES = 4096;
 
 export interface UploadType {
@@ -59,12 +53,9 @@ export function extensionOf(fileName: string): string {
 }
 
 /**
- * The file's type, judged from its content and checked against its extension,
- * or undefined when it isn't a supported document. A renamed file (say, an
- * executable called report.pdf) is refused.
- *
- * `body` may be only the start of the file (`complete` false): text is then
- * judged on that part, and the rest must pass a TextCheck as it streams.
+ * Judged from the content and checked against the extension, so a renamed file (say, an
+ * executable called report.pdf) is refused. With `complete` false `body` is only the start
+ * of the file, and the rest of a text file must pass a TextCheck as it streams.
  */
 export function detectUploadType(fileName: string, body: Buffer, complete = true): UploadType | undefined {
   const extension = extensionOf(fileName);
@@ -97,14 +88,10 @@ export function detectUploadType(fileName: string, body: Buffer, complete = true
   return undefined;
 }
 
-/**
- * Checks text piece by piece: it must be UTF-8 without NUL bytes, which binary
- * files almost always contain. A character split between pieces is fine.
- */
+/** UTF-8 without NUL bytes, which binary files almost always contain; a character split between pieces is fine. */
 export class TextCheck {
   private readonly decoder = new TextDecoder('utf-8', { fatal: true });
 
-  /** False once the text so far isn't valid. */
   push(chunk: Buffer): boolean {
     if (chunk.includes(0)) return false;
     try {

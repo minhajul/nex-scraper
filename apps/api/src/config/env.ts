@@ -66,7 +66,6 @@ export interface ApiEnv {
   DATABASE_URL: string;
   /** Mark the session cookie Secure; set it when the app is served over HTTPS. */
   COOKIE_SECURE: boolean;
-  /** Whether new accounts can register; "false" closes POST /api/auth/register. */
   ALLOW_REGISTRATION: boolean;
 }
 

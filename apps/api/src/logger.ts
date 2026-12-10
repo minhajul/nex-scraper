@@ -8,5 +8,4 @@ export const logger = {
   error: (message: string): void => console.error(format('error', message)),
 };
 
-/** The message of a thrown value, whatever was thrown. */
 export const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));

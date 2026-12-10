@@ -7,7 +7,7 @@ import { hashPassword, verifyPassword } from './password';
 
 export const SESSION_SECONDS = 7 * 24 * 60 * 60;
 
-/** A new sign-in: the token for the session cookie, its account and lifetime in seconds. */
+/** `expiresIn` is in seconds. */
 export interface Session {
   token: string;
   user: User;
@@ -23,7 +23,6 @@ const rateLimited = () => new HttpException('Too many sign-in attempts. Try agai
 export const EMAIL_FAILURE_LIMIT = 10;
 /** Refused sign-ins and registrations allowed per minute in all, across every email (see limitFailures). */
 export const TOTAL_FAILURE_LIMIT = 100;
-/** Both sign-in buckets reset a minute after their first count. */
 const RATE_LIMIT_WINDOW = { windowSeconds: 60 };
 const dummyHash = `00000000000000000000000000000000:${'00'.repeat(64)}`;
 
