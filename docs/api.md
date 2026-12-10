@@ -15,7 +15,8 @@ curl -c jar -H 'Origin: http://localhost:3000' -H 'content-type: application/jso
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/api/auth/register` | `{ "email", "password" }` → account, signed in |
+| POST | `/api/auth/register` | `{ "email", "password" }` → account, signed in; `403` "Registration is closed." when `ALLOW_REGISTRATION=false` |
+| GET | `/api/auth/registration` | `{ "open": true }`, or `false` when registration is closed; no session needed |
 | POST | `/api/auth/login` | Same credentials → signed in |
 | GET | `/api/auth/me` | Current account |
 | POST | `/api/auth/logout` | Revoke the current session and clear the cookie |
