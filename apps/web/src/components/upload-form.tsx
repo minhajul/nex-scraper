@@ -48,7 +48,9 @@ export function UploadForm() {
     try {
       const form = new FormData();
       for (const file of files) form.append("files", file, file.name);
-      const res = await api<UploadResponse>("uploads", { method: "POST", body: form });
+      // Up to 10 files of 25 MB each can take a while to send on a slow connection, so there is no
+      // fixed deadline: the proxy's timeout only closes a connection that has gone idle.
+      const res = await api<UploadResponse>("uploads", { method: "POST", body: form, timeout: null });
       setFiles([]);
       if (res.accepted.length === 1 && !res.rejected.length) {
         router.push(`/scrapes/${res.accepted[0].id}`);

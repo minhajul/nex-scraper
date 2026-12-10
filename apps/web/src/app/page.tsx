@@ -3,6 +3,7 @@ import { Glow } from "@/components/feedback";
 import { Brand, Icon } from "@/components/icon";
 import { Status } from "@/components/job-list";
 import { btn, card, iconTile, link, pill } from "@/components/ui";
+import { currentUser } from "@/lib/server";
 
 const STEPS = [
   {
@@ -22,7 +23,10 @@ const STEPS = [
   },
 ] as const;
 
-export default function Home() {
+export default async function Home() {
+  // Signed-in visitors get a way back to their workspace instead of sign-in and sign-up links.
+  const signedIn = (await currentUser()) !== null;
+  const start = signedIn ? "/dashboard" : "/register";
   return (
     <div className="relative overflow-hidden">
       <div className="absolute inset-x-0 top-0 -z-10 h-[760px]">
@@ -40,12 +44,20 @@ export default function Home() {
             <a className={`${btn("ghost", "sm")} max-sm:hidden`} href="#how-it-works">
               How it works
             </a>
-            <Link className={btn("ghost", "sm")} href="/login">
-              Sign in
-            </Link>
-            <Link className={btn("primary", "sm")} href="/register">
-              Get started <Icon name="arrow" size={15} />
-            </Link>
+            {signedIn ? (
+              <Link className={btn("primary", "sm")} href="/dashboard">
+                Open dashboard <Icon name="arrow" size={15} />
+              </Link>
+            ) : (
+              <>
+                <Link className={btn("ghost", "sm")} href="/login">
+                  Sign in
+                </Link>
+                <Link className={btn("primary", "sm")} href="/register">
+                  Get started <Icon name="arrow" size={15} />
+                </Link>
+              </>
+            )}
           </nav>
         </div>
       </header>
@@ -67,7 +79,7 @@ export default function Home() {
               content in one calm workspace.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link className={btn("primary", "lg")} href="/register">
+              <Link className={btn("primary", "lg")} href={start}>
                 Start scraping <Icon name="arrow" size={17} />
               </Link>
               <a className={btn("secondary", "lg")} href="#how-it-works">
@@ -171,8 +183,8 @@ export default function Home() {
               </h2>
               <p className="mt-2 text-brand-100">Keep the collection simple. Keep the content close.</p>
             </div>
-            <Link className={`${btn("inverse", "lg")} relative`} href="/register">
-              Create your account <Icon name="arrow" size={17} />
+            <Link className={`${btn("inverse", "lg")} relative`} href={start}>
+              {signedIn ? "Open your workspace" : "Create your account"} <Icon name="arrow" size={17} />
             </Link>
           </div>
         </section>
@@ -182,7 +194,7 @@ export default function Home() {
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-8 text-[13px] text-slate-500 max-sm:flex-col max-sm:items-start">
           <Brand size="sm" />
           <span className="max-md:hidden">Built for a simpler scraping workflow.</span>
-          <Link className={link} href="/login">
+          <Link className={link} href={signedIn ? "/dashboard" : "/login"}>
             Open your workspace <Icon name="arrow" size={15} />
           </Link>
         </div>
