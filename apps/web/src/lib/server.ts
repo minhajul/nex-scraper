@@ -1,21 +1,29 @@
 import "server-only";
-import { cookies } from "next/headers";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { API_URL } from "./api-url";
 import { Capabilities, NO_CAPABILITIES } from "./client";
 
-export const SESSION_COOKIE = "nex_session";
-export const apiUrl = () => process.env.API_URL || "http://localhost:3001";
+/** The browser's cookies, to pass its session on to the API. Reading request headers
+ * also marks the page as rendered per request, so call this outside any try/catch. */
+async function browserCookies(): Promise<string> {
+  return (await headers()).get("cookie") ?? "";
+}
+
+/** A GET to the API on behalf of the browser. */
+function apiGet(path: string, cookie: string, timeoutMs: number): Promise<Response> {
+  return fetch(`${API_URL}/api/${path}`, {
+    headers: { cookie },
+    cache: "no-store",
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+}
 
 export async function requireUser(): Promise<{ id: string; email: string }> {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  if (!token) redirect("/login");
+  const cookie = await browserCookies();
   let response: Response;
   try {
-    response = await fetch(`${apiUrl()}/api/auth/me`, {
-      headers: { Cookie: `${SESSION_COOKIE}=${token}` },
-      cache: "no-store",
-      signal: AbortSignal.timeout(10_000),
-    });
+    response = await apiGet("auth/me", cookie, 10_000);
   } catch {
     throw new Error("The API is unavailable. Please try again shortly.");
   }
@@ -26,14 +34,9 @@ export async function requireUser(): Promise<{ id: string; email: string }> {
 }
 
 export async function getCapabilities(): Promise<Capabilities> {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  if (!token) return NO_CAPABILITIES;
+  const cookie = await browserCookies();
   try {
-    const response = await fetch(`${apiUrl()}/api/capabilities`, {
-      headers: { Cookie: `${SESSION_COOKIE}=${token}` },
-      cache: "no-store",
-      signal: AbortSignal.timeout(5_000),
-    });
+    const response = await apiGet("capabilities", cookie, 5_000);
     return response.ok ? await response.json() : NO_CAPABILITIES;
   } catch {
     return NO_CAPABILITIES;

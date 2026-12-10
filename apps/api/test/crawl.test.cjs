@@ -38,7 +38,7 @@ test('website crawl enforces scope and filters unreadable, external and duplicat
     ]}};
   });
   const result = await client.crawlMarkdown('https://example.com/', async count => {progress.push(count);});
-  assert.deepEqual(progress,[1,3]); assert.equal(result.pageCount,3); assert.equal(result.pageTotal,5);
+  assert.deepEqual(progress,[1,3]); assert.equal(result.pages.length,3); assert.equal(result.pageTotal,5);
   assert.equal(headers.authorization, undefined);
   // External pages and tracking variants are dropped; real query parameters identify different pages and are kept.
   assert.deepEqual(result.pages.map(p => p.url), ['https://example.com/a', 'https://example.com/b', 'https://example.com/view?id=2']);

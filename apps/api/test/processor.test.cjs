@@ -14,10 +14,10 @@ function fixture() {
       row.status = 'running';
       return row;
     },
-    async markCompleted(id, result) {
+    async markCompleted(id, ownerId, result) {
       const row = rows.get(id);
       if (row.status !== 'running') return false;
-      Object.assign(row, result, { status: 'completed' });
+      Object.assign(row, result, { status: 'completed', storedFor: ownerId });
       completions.push(id);
       return true;
     },
@@ -93,24 +93,30 @@ test('website jobs record progress and save combined content with page details',
   };
   await f.processor.processNext();
   assert.equal(f.scrapes,0);
-  assert.equal(f.rows.get('first').pageCount,2);
+  assert.equal(f.rows.get('first').pages.length,2);
   assert.equal(f.rows.get('first').warning,'One page failed');
   const combined = '# Page one\n\nSource: https://example.com/\n\nOne\n\n---\n\n# Page two\n\nSource: https://example.com/2\n\nTwo';
   assert.equal(f.rows.get('first').sizeBytes, Buffer.byteLength(combined));
 });
 
-test('crawl pages are passed to the repository to store for search', async () => {
+test('crawl pages are stored for their owner, without empty pages', async () => {
   const f = fixture();
   Object.assign(f.rows.get('first'), { kind: 'crawl', ownerId: 'alice' });
   f.firecrawl.crawlMarkdown = async () => ({ pages: [
     { url: 'https://example.com/', title: 'Home', markdown: 'Home content' },
+    { url: 'https://example.com/empty', title: 'Empty', markdown: '  ' },
     { url: 'https://example.com/about', markdown: 'About content' },
   ] });
   await f.processor.processNext();
-  assert.deepEqual(f.rows.get('first').pages, [
+  const row = f.rows.get('first');
+  assert.equal(row.storedFor, 'alice');
+  // Empty pages are dropped before the size is measured, so it matches the stored content.
+  assert.deepEqual(row.pages, [
     { url: 'https://example.com/', title: 'Home', markdown: 'Home content' },
     { url: 'https://example.com/about', title: 'https://example.com/about', markdown: 'About content' },
   ]);
+  assert.equal(row.sizeBytes, Buffer.byteLength(
+    '# Home\n\nSource: https://example.com/\n\nHome content\n\n---\n\n# https://example.com/about\n\nSource: https://example.com/about\n\nAbout content'));
 });
 
 test('a single-page scrape is stored as one page', async () => {

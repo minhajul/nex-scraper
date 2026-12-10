@@ -12,9 +12,9 @@ import {
 import { ConfigService } from "@nestjs/config";
 import type { FastifyReply } from "fastify";
 import { IsEmail, IsString, MaxLength, MinLength } from "class-validator";
-import { AuthService } from "./auth.service";
+import { AuthService, Session } from "./auth.service";
 import { SessionGuard, AuthRequest } from "./session.guard";
-import { sessionCookie, sessionToken } from "./session-cookie";
+import { readCookieSecure, sessionCookie, sessionToken } from "./session-cookie";
 
 class CredentialsDto {
   @IsEmail()
@@ -34,13 +34,9 @@ export class AuthController {
     private readonly config: ConfigService,
   ) {}
 
-  private get secure(): boolean {
-    return this.config.get<boolean>("COOKIE_SECURE") === true;
-  }
-
   /** Signs the browser in: the session token goes only into an HttpOnly cookie. */
-  private signIn(reply: FastifyReply, session: { token: string; user: AuthRequest["user"]; expiresIn: number }) {
-    reply.header("set-cookie", sessionCookie(session.token, session.expiresIn, this.secure));
+  private signIn(reply: FastifyReply, session: Session) {
+    reply.header("set-cookie", sessionCookie(session.token, session.expiresIn, readCookieSecure(this.config)));
     return { user: session.user };
   }
 
@@ -83,6 +79,6 @@ export class AuthController {
   ) {
     const token = sessionToken(request.headers.cookie);
     if (token) await this.auth.logout(token);
-    reply.header("set-cookie", sessionCookie("", 0, this.secure));
+    reply.header("set-cookie", sessionCookie("", 0, readCookieSecure(this.config)));
   }
 }
