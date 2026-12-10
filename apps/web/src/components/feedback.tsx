@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Icon } from "./icon";
-import { type AlertVariant, alert, iconTile, pageLoader } from "./ui";
+import { type AlertVariant, alert, btn, iconTile, pageLoader } from "./ui";
 
 export function Alert({
   variant = "error",
@@ -42,6 +42,33 @@ export function EmptyState({ title, children }: { title?: string; children: Reac
       </span>
       {title && <h3 className="mt-4 text-[15px] font-semibold">{title}</h3>}
       <div className={`${title ? "mt-1" : "mt-4"} text-[13px] text-slate-500`}>{children}</div>
+    </div>
+  );
+}
+
+/** Stands in for content that failed to load, with a way to try again. */
+export function ErrorState({
+  title,
+  onRetry,
+  retrying = false,
+  children,
+}: {
+  title: string;
+  onRetry: () => void;
+  retrying?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center px-6 py-14 text-center" role="alert">
+      <span className={iconTile("lg", "danger")}>
+        <Icon name="alert" size={22} />
+      </span>
+      <h3 className="mt-4 text-[15px] font-semibold">{title}</h3>
+      <div className="mt-1 max-w-md text-[13px] text-slate-500">{children}</div>
+      <button type="button" className={`${btn("secondary", "sm")} mt-5`} onClick={onRetry} disabled={retrying}>
+        <Icon name="retry" size={14} className={retrying ? "animate-spin motion-reduce:animate-none" : ""} />
+        {retrying ? "Trying again…" : "Try again"}
+      </button>
     </div>
   );
 }

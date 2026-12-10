@@ -222,7 +222,7 @@ export function Dashboard() {
                   ))}
                 </div>
 
-                {(error || recent.error) && <Alert className="mt-4">{error || recent.error}</Alert>}
+                {error && <Alert className="mt-4">{error}</Alert>}
               </form>
             )}
           </div>
@@ -263,7 +263,7 @@ export function Dashboard() {
             View all <Icon name="arrow" size={15} />
           </Link>
         </div>
-        <JobList jobs={jobs} loading={recent.loading} />
+        <JobList jobs={jobs} loading={recent.loading} error={recent.error} onRetry={recent.retry} />
       </section>
     </>
   );

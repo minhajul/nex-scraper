@@ -2,7 +2,7 @@
 import type { Answer, AskResponse, JobKind, JobResponse, SavedChat, SearchResponse } from "@nex/shared";
 import Link from "next/link";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { api } from "@/lib/client";
+import { api, LONG_TIMEOUT_MS } from "@/lib/client";
 import { Alert } from "../feedback";
 import { Icon } from "../icon";
 import { btn, loader, segment, segmented } from "../ui";
@@ -113,6 +113,8 @@ export function Chat({
           method: "POST",
           body: JSON.stringify({ question: q, ...(chatId ? { chatId } : scope ? { jobId: scope } : {}) }),
           signal,
+          // Claude can take minutes to read whole pages.
+          timeout: LONG_TIMEOUT_MS,
         });
         if (signal.aborted) return;
         setTurns((all) => [...all, res]);
