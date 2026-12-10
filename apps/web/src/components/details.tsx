@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { active, api, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
 import { usePolled } from "@/lib/use-polled";
+import { MarkdownDocument } from "./ask/markdown";
 import { useCapabilities } from "./capabilities";
 import { ConfirmDialog } from "./confirm-dialog";
 import { Alert, EmptyState, Loading } from "./feedback";
@@ -22,6 +23,8 @@ import {
   inlineCode,
   pageLoader,
   pageTitle,
+  segment,
+  segmented,
 } from "./ui";
 
 /** A scrape's page. `initialJob` is the job as the server loaded it, when it could. */
@@ -54,6 +57,8 @@ export function Details({ id, initialJob }: { id: string; initialJob?: JobRespon
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
+  // Scraped Markdown, rendered or as plain text.
+  const [view, setView] = useState<"preview" | "raw">("preview");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -237,7 +242,21 @@ export function Details({ id, initialJob }: { id: string; initialJob?: JobRespon
                 </p>
               </div>
               {markdown !== null && (
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <fieldset className={segmented}>
+                    <legend className="sr-only">Show the Markdown</legend>
+                    {(["preview", "raw"] as const).map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        aria-pressed={view === option}
+                        className={segment(view === option)}
+                        onClick={() => setView(option)}
+                      >
+                        {option === "preview" ? "Preview" : "Raw"}
+                      </button>
+                    ))}
+                  </fieldset>
                   {answersEnabled ? (
                     <Link
                       href={`/ask?scrape=${id}`}
@@ -285,7 +304,11 @@ export function Details({ id, initialJob }: { id: string; initialJob?: JobRespon
               </div>
             )}
 
-            {markdown !== null ? (
+            {markdown !== null && view === "preview" ? (
+              <div className="max-h-[650px] overflow-auto px-6 py-5 max-md:px-4">
+                <MarkdownDocument text={markdown} />
+              </div>
+            ) : markdown !== null ? (
               <pre className="max-h-[650px] overflow-auto bg-slate-50/60 px-6 py-5 font-mono text-[12.5px] leading-[1.8] whitespace-pre-wrap wrap-anywhere text-slate-700 max-md:px-4 max-md:text-xs">
                 {markdown}
               </pre>
