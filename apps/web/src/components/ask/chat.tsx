@@ -100,9 +100,8 @@ export function Chat({
   async function send(text?: string) {
     const q = (text ?? input).trim();
     if (!q || busy || loadingChat || (chatting && chatFull)) return;
-    const controller = new AbortController();
-    sending.current = controller;
-    const { signal } = controller;
+    sending.current = new AbortController();
+    const { signal } = sending.current;
     setBusy(true);
     setError("");
     try {
@@ -116,6 +115,7 @@ export function Chat({
           // Claude can take minutes to read whole pages.
           timeout: LONG_TIMEOUT_MS,
         });
+        // This chat was closed while waiting: don't point the URL and sidebar back at it.
         if (signal.aborted) return;
         setTurns((all) => [...all, res]);
         setChatId(res.chatId);
@@ -127,20 +127,18 @@ export function Chat({
           body: JSON.stringify({ query: q }),
           signal,
         });
-        if (!signal.aborted) setSearchResponse(res);
+        setSearchResponse(res);
       }
     } catch (err) {
       // Aborted because this chat was closed: there is nothing to show.
-      if (signal.aborted) return;
-      setError((err as Error).message);
-      if (chatting) setInput(q);
-    } finally {
-      if (sending.current === controller) sending.current = null;
       if (!signal.aborted) {
-        setBusy(false);
-        setPending(null);
-        textarea.current?.focus();
+        setError((err as Error).message);
+        if (chatting) setInput(q);
       }
+    } finally {
+      setBusy(false);
+      setPending(null);
+      textarea.current?.focus();
     }
   }
 
