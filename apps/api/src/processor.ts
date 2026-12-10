@@ -17,7 +17,6 @@ export class ScrapeProcessor {
     private readonly uploads?: UploadConversion,
   ) {}
 
-  /** An uploaded file as one page under its file name: text as-is, documents through the converter. */
   private async convertUpload(job: ScrapeJobRow): Promise<ScrapeResult> {
     if (!this.uploads) throw new Error('File conversion is not set up for this worker');
     if (!job.fileKey || !job.fileName || !job.fileType) throw new Error('The uploaded file is missing');
@@ -39,11 +38,7 @@ export class ScrapeProcessor {
     return { ...converted, title, pages: converted.pages.map((page) => ({ ...page, url: fileName, title })) };
   }
 
-  /**
-   * Claims the next queued job (see claimNextJob) and runs it to completion or failure.
-   * Returns false when no job was queued. A job's own failure is recorded on it and
-   * logged here; only errors claiming a job (such as a database outage) are thrown.
-   */
+  /** False when no job was queued. A job's own failure is recorded on it; only errors claiming one are thrown. */
   async processNext(): Promise<boolean> {
     const job = await this.repository.claimNextJob();
     if (!job) return false;

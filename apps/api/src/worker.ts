@@ -24,7 +24,6 @@ async function main(): Promise<void> {
   const { repository } = runtime;
 
   try {
-    // Uploads need both the file storage and the converter; without them upload jobs fail with a clear error.
     const storageConfig = readStorageConfig(process.env);
     const storage = storageConfig ? new StorageClient(storageConfig) : undefined;
     const uploads =
@@ -38,8 +37,6 @@ async function main(): Promise<void> {
       uploads,
     );
 
-    // One job at a time: claim the next queued job, and pause briefly when there is none.
-    // Aborting `stopping` ends the loop, and any idle pause at once.
     const stopping = new AbortController();
     const loop = (async () => {
       while (!stopping.signal.aborted) {
@@ -63,7 +60,6 @@ async function main(): Promise<void> {
           if (failed.length) logger.warn(`Failed ${failed.length} job(s) interrupted again: ${failed.join(', ')}`);
         })
         .catch((error: unknown) => logger.error(`Reaper failed: ${errorMessage(error)}`));
-      // Sign-in and Ask limits leave a row per bucket; expired ones are cleared here.
       deleteExpiredRateLimits(runtime.pool).catch((error: unknown) =>
         logger.error(`Clearing expired rate limits failed: ${errorMessage(error)}`),
       );

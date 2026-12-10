@@ -9,10 +9,7 @@ import {
 import { Upload } from '@aws-sdk/lib-storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
-/**
- * Longest one file may take to store. A file streams in at the uploader's
- * speed, so this is generous: 25 MB over a slow connection.
- */
+/** Generous: a file streams in at the uploader's speed, and 25 MB can be slow to arrive. */
 const PUT_TIMEOUT_MS = 10 * 60_000;
 
 export interface StorageConfig {
@@ -28,7 +25,6 @@ const clean = (value?: string) =>
     .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
     .trim() || undefined;
 
-/** RustFS settings from the environment, or undefined when uploads aren't set up. */
 export function readStorageConfig(env: Record<string, unknown>): StorageConfig | undefined {
   const get = (key: string) => clean(typeof env[key] === 'string' ? (env[key] as string) : undefined);
   const endpoint = get('STORAGE_ENDPOINT');
@@ -43,7 +39,6 @@ export function readStorageConfig(env: Record<string, unknown>): StorageConfig |
   };
 }
 
-/** Uploaded files in RustFS (S3-compatible), one bucket. */
 export class StorageClient {
   private readonly s3: S3Client;
   private bucketReady?: Promise<void>;
@@ -58,7 +53,6 @@ export class StorageClient {
     });
   }
 
-  /** Creates the bucket on first use if it doesn't exist yet. */
   private ensureBucket(): Promise<void> {
     this.bucketReady ??= this.s3
       .send(new HeadBucketCommand({ Bucket: this.config.bucket }))
@@ -71,11 +65,7 @@ export class StorageClient {
     return this.bucketReady;
   }
 
-  /**
-   * Stores a file as it arrives, without holding it all in memory: up to one
-   * 5 MB part is buffered at a time. If the body fails (an error, or the
-   * caller destroys it), nothing is left stored.
-   */
+  /** Buffers at most one 5 MB part at a time; if the body fails, nothing is left stored. */
   async put(key: string, body: Readable | Buffer, contentType: string): Promise<void> {
     await this.ensureBucket();
     const upload = new Upload({
@@ -105,7 +95,6 @@ export class StorageClient {
     });
   }
 
-  /** A short-lived download link, for the converter to fetch the file. */
   signedGetUrl(key: string, expiresInSeconds = 600): Promise<string> {
     return getSignedUrl(this.s3, new GetObjectCommand({ Bucket: this.config.bucket, Key: key }), {
       expiresIn: expiresInSeconds,

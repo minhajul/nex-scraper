@@ -2,7 +2,6 @@ import { Injectable, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { readStorageConfig, StorageClient } from './storage.client';
 
-/** The API's connection to RustFS, shared by uploads and deletes; undefined when not configured. */
 @Injectable()
 export class StorageService implements OnApplicationShutdown {
   private client?: StorageClient | null;

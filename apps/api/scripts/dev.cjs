@@ -1,9 +1,6 @@
 // Watch mode for the API and the worker: `node scripts/dev.cjs dist/main.js`.
-//
-// Compiles with tsc, not tsx/esbuild: Nest injects every provider by its constructor
-// parameter types, and only tsc emits them (design:paramtypes). Runs `tsc --watch` and,
-// once its first compile is done, `node --watch` on the compiled entry, which restarts
-// whenever tsc rewrites a file it loaded.
+// Uses tsc, not tsx/esbuild: Nest injects providers by constructor parameter types, which
+// only tsc emits (design:paramtypes). node --watch restarts the entry when tsc rewrites it.
 const { spawn } = require('node:child_process');
 const { rmSync } = require('node:fs');
 const path = require('node:path');

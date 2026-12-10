@@ -1,14 +1,10 @@
 import { CRAWL_PAGE_LIMIT, CRAWL_TIMEOUT_MS, SCRAPE_TIMEOUT_MS } from '../jobs/policy';
 import { errorMessage } from '../logger';
 
-/** The crawl budget in minutes, as messages to the user give it. */
 const CRAWL_MINUTES = Math.round(CRAWL_TIMEOUT_MS / 60_000);
 
-// Client for the Firecrawl v2 API as served by Firecrawl Local
-// (https://docs.firecrawl.dev/quickstarts/firecrawl-local), which runs as a
-// sidecar of the worker. JavaScript rendering is decided by Firecrawl Local:
-// with FIRECRAWL_LOCAL_BROWSER=auto it renders only when Chrome is installed
-// and a page needs it, and otherwise returns the plain fetch with a warning.
+// JavaScript rendering is up to Firecrawl Local: with FIRECRAWL_LOCAL_BROWSER=auto it renders only
+// when Chrome is installed and a page needs it, and otherwise returns the plain fetch with a warning.
 
 export interface FirecrawlClientOptions {
   baseUrl: string;
@@ -37,7 +33,6 @@ interface FirecrawlDocument {
   metadata?: { title?: string; sourceURL?: string; statusCode?: number; error?: string };
 }
 
-/** Shape of every Firecrawl v2 response used here; `data` is one document or a list. */
 interface FirecrawlResponse<T> {
   success?: boolean;
   error?: string;
@@ -147,8 +142,7 @@ export class FirecrawlClient {
       while (true) {
         signal.throwIfAborted();
         const status = await request(path);
-        // Firecrawl Local only knows the pages found so far, not the final
-        // total, which is recorded when the crawl completes.
+        // Firecrawl Local only knows the pages found so far; the final total is recorded on completion.
         const found = readablePages(host, Array.isArray(status.data) ? status.data : []);
         latest = { found, errors: status.errors };
         await onProgress(found.pages.size);
@@ -199,10 +193,7 @@ function firstError(errors: unknown[] | undefined): string | undefined {
 /** Query parameters that only track visits and never change the page. */
 const TRACKING_PARAM = /^(utm_.+|gclid|fbclid|msclkid|yclid|mc_cid|mc_eid|_ga|_gl|ref|ref_src)$/i;
 
-/**
- * A page's URL without its fragment and tracking parameters. Other query
- * parameters stay: `?id=1` and `?id=2` are different pages.
- */
+/** Other query parameters stay: `?id=1` and `?id=2` are different pages. */
 function pageKey(url: URL): string {
   const key = new URL(url);
   key.hash = '';
@@ -212,7 +203,6 @@ function pageKey(url: URL): string {
   return key.href;
 }
 
-/** Why a scraped page is unusable (HTTP error or provider error), if it is. */
 function pageFailure(metadata: FirecrawlDocument['metadata']): string | undefined {
   if (typeof metadata?.error === 'string' && metadata.error) return metadata.error;
   const code = metadata?.statusCode;
@@ -220,11 +210,7 @@ function pageFailure(metadata: FirecrawlDocument['metadata']): string | undefine
   return undefined;
 }
 
-/**
- * Same-website pages of a crawl, keyed by URL without fragment or tracking
- * parameters (see pageKey), so tracking variants of one page count once. `attempted` holds every
- * same-website URL the crawler returned, readable or not.
- */
+/** `attempted` holds every same-website URL the crawler returned, readable or not. */
 function readablePages(host: string, documents: FirecrawlDocument[]) {
   const pages = new Map<string, { title: string; markdown: string }>();
   const attempted = new Set<string>();
@@ -262,7 +248,7 @@ function collectPages(
   host: string,
   found: ReturnType<typeof readablePages>,
   errors: unknown[] | undefined,
-  /** The crawl ran out of time: these are the pages it collected before then. */
+  /** The crawl ran out of time. */
   stopped = false,
 ): ScrapeResult {
   const { pages, attempted, warnings: pageWarnings } = found;

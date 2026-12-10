@@ -29,7 +29,7 @@ async function bootstrap(): Promise<void> {
     AppModule,
     new FastifyAdapter({ bodyLimit: 8 * 1024 * 1024 }),
   );
-  // File uploads (POST /api/uploads); per-file and per-request limits are set where files are read.
+  // Per-file and per-request upload limits are set where files are read.
   await app.register(multipart);
 
   app.useGlobalPipes(

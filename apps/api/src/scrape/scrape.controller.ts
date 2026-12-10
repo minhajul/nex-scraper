@@ -54,11 +54,7 @@ export class ScrapeController {
     private readonly storage: StorageService,
   ) {}
 
-  /**
-   * Deletes a scrape: its Markdown, search pages and any chats about it, and
-   * for an upload the stored file (unless a retry of it still uses the file).
-   * A running scrape can't be deleted until it finishes.
-   */
+  /** Also deletes the scrape's chats; an upload's file is kept while a retry of it still uses it. */
   @Delete('scrape/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(@Param('id', ParseUUIDPipe) id: string, @Req() request: AuthRequest): Promise<void> {
@@ -82,7 +78,6 @@ export class ScrapeController {
     return (await this.jobs.listRecentJobs(request.user.id, query.offset, query.limit)).map(toJobResponse);
   }
 
-  /** The job's Markdown as JSON, or with ?download=1 as a .md file. */
   @Get('scrape/:id/content')
   @Header('Cache-Control', 'no-store')
   async content(
@@ -113,7 +108,6 @@ export class ScrapeController {
     const previous = await this.jobs.getJob(id, request.user.id);
     if (!previous) throw new NotFoundException('Scrape job not found');
     if (previous.status !== 'failed') throw new ConflictException('Only failed scrapes can be retried');
-    // An upload is converted again from the file already in storage.
     const file =
       previous.fileKey && previous.fileName && previous.fileType
         ? { name: previous.fileName, key: previous.fileKey, size: previous.fileSize ?? 0, type: previous.fileType }

@@ -17,7 +17,6 @@ import { ScrapeJobKind, ScrapeJobRow, UploadedFile } from '../jobs/repository';
 import { JobsRuntime, openJobsRuntime } from '../jobs/runtime';
 import { errorMessage } from '../logger';
 
-/** Why a new job is refused once the owner has `active` jobs waiting (see MAX_ACTIVE_JOBS_PER_USER). */
 export const tooManyWaiting = (active: number) => `You have ${active} scrapes waiting. Let some finish first.`;
 
 @Injectable()
@@ -33,7 +32,6 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     this.runtime = await openJobsRuntime(connectionString, (message) => this.logger.error(message));
   }
 
-  /** How many jobs the owner has queued or running; 502 when they can't be counted. */
   async countActiveJobs(ownerId: string): Promise<number> {
     try {
       return await this.runtime.repository.countActiveJobs(ownerId);
@@ -44,10 +42,8 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
-   * Refuses with 429 when the owner already has MAX_ACTIVE_JOBS_PER_USER jobs
-   * queued or running. Call it before a new scrape or retry (uploads count
-   * once per request instead). Two requests at the same moment can each pass,
-   * so the limit can be overshot by a job or two.
+   * Not atomic: two requests at the same moment can each pass, so the limit can be
+   * overshot by a job or two. Uploads count once per request instead.
    */
   async assertCanQueue(ownerId: string): Promise<void> {
     const active = await this.countActiveJobs(ownerId);
@@ -55,7 +51,6 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
       throw new HttpException(tooManyWaiting(active), HttpStatus.TOO_MANY_REQUESTS);
   }
 
-  /** Saves a queued job; a worker picks it up from the jobs table. */
   async enqueueScrape(url: string, kind: ScrapeJobKind, ownerId: string, file?: UploadedFile): Promise<ScrapeJobRow> {
     try {
       const job = await this.runtime.repository.createJob(url, kind, ownerId, file);
