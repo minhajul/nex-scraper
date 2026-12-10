@@ -33,7 +33,7 @@ metadata:
     app.kubernetes.io/component: api-gateway
     app.kubernetes.io/part-of: nex-scraper
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: nestjs-api
@@ -54,13 +54,6 @@ spec:
         runAsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
-      topologySpreadConstraints:
-        - maxSkew: 1
-          topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
-          labelSelector:
-            matchLabels:
-              app.kubernetes.io/name: nestjs-api
       containers:
         - name: nestjs-api
           image: ghcr.io/your-org/nex-scraper-api:0.1.0
@@ -152,18 +145,3 @@ spec:
     - name: http
       port: 3000
       targetPort: http
----
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: nestjs-api
-  namespace: nex-scraper
-  labels:
-    app.kubernetes.io/name: nestjs-api
-    app.kubernetes.io/component: api-gateway
-    app.kubernetes.io/part-of: nex-scraper
-spec:
-  minAvailable: 1
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: nestjs-api
