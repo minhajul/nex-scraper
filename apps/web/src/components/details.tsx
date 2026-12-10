@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, Job, active, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
+import { usePolled } from "@/lib/use-polled";
 import { useCapabilities } from "./capabilities";
 import { Icon } from "./icon";
 import { Status } from "./job-list";
@@ -26,13 +27,13 @@ export function Details({ id }: { id: string }) {
   const capabilities = useCapabilities();
   const searchEnabled = capabilities.search.enabled;
   const answersEnabled = capabilities.search.model !== null;
-  const [job, setJob] = useState<Job | null>(null);
+  const [version, setVersion] = useState(0);
+  const { data: job, error: loadError } = usePolled(() => api<Job>(`scrape/${id}`), active, [id, version]);
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [contentError, setContentError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [version, setVersion] = useState(0);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
@@ -51,40 +52,20 @@ export function Details({ id }: { id: string }) {
       setDeleting(false);
     }
   }
+  // The Markdown, once the job has completed.
+  const completed = job?.status === "completed";
   useEffect(() => {
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    setError("");
-    setJob(null);
     setMarkdown(null);
     setContentError("");
-    async function load() {
-      try {
-        const result = await api<Job>(`scrape/${id}`);
-        if (cancelled) return;
-        setJob(result);
-        setError("");
-        if (active(result)) timer = setTimeout(load, 2500);
-        if (result.status === "completed") {
-          try {
-            const content = await api<{ markdown: string }>(
-              `scrape/${id}/content`,
-            );
-            if (!cancelled) setMarkdown(content.markdown);
-          } catch (error) {
-            if (!cancelled) setContentError((error as Error).message);
-          }
-        }
-      } catch (error) {
-        if (!cancelled) setError((error as Error).message);
-      }
-    }
-    void load();
+    if (!completed) return;
+    let cancelled = false;
+    api<{ markdown: string }>(`scrape/${id}/content`)
+      .then((content) => !cancelled && setMarkdown(content.markdown))
+      .catch((err: Error) => !cancelled && setContentError(err.message));
     return () => {
       cancelled = true;
-      clearTimeout(timer);
     };
-  }, [id, version]);
+  }, [id, version, completed]);
   async function retry() {
     setBusy(true);
     setError("");
@@ -151,13 +132,13 @@ export function Details({ id }: { id: string }) {
         {job && <Status status={job.status} className="mt-1.5" />}
       </div>
 
-      {error && (
+      {(error || loadError) && (
         <Alert className="mb-6" action={reload}>
-          {error}
+          {error || loadError}
         </Alert>
       )}
 
-      {!job && !error && (
+      {!job && !error && !loadError && (
         <div className={card}>
           <Loading label="Loading scrape details…" />
         </div>

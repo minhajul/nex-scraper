@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, Job, active } from "@/lib/client";
+import { usePolled } from "@/lib/use-polled";
 import { useCapabilities } from "./capabilities";
 import { Alert, Glow } from "./feedback";
 import {
@@ -81,37 +82,14 @@ export function Dashboard() {
   const capabilities = useCapabilities();
   const searchEnabled = capabilities.search.enabled;
   const answersEnabled = capabilities.search.model !== null;
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [loading, setLoading] = useState(true);
+  const recent = usePolled(() => api<Job[]>("scrape?limit=5"), (result) => result.some(active), []);
+  const jobs = recent.data ?? [];
   const [mode, setMode] = useState<keyof typeof MODES>("scrape");
   const uploadsEnabled = capabilities.uploads?.enabled ?? false;
   const modes = (Object.keys(MODES) as (keyof typeof MODES)[]).filter((key) => key !== "upload" || uploadsEnabled);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    async function load() {
-      try {
-        const result = await api<Job[]>("scrape?limit=5");
-        if (!cancelled) {
-          setJobs(result);
-          if (result.some(active)) timer = setTimeout(load, 2500);
-        }
-      } catch (error) {
-        if (!cancelled) setError((error as Error).message);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    void load();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, []);
 
   async function submit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -242,8 +220,8 @@ export function Dashboard() {
               ))}
             </div>
 
-            {error && (
-              <Alert className="mt-4">{error}</Alert>
+            {(error || recent.error) && (
+              <Alert className="mt-4">{error || recent.error}</Alert>
             )}
             </form>
             )}
@@ -290,7 +268,7 @@ export function Dashboard() {
             View all <Icon name="arrow" size={15} />
           </Link>
         </div>
-        <JobList jobs={jobs} loading={loading} />
+        <JobList jobs={jobs} loading={recent.loading} />
       </section>
     </>
   );
