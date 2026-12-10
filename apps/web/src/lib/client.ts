@@ -10,6 +10,9 @@ const UNAVAILABLE_MESSAGE = "The API is unavailable. Please try again shortly.";
  * to show. Fails after `timeout` ms (30s by default; `null` for no deadline of its own). Aborting
  * the caller's `signal` rejects with the fetch's own AbortError, so the caller can tell it apart
  * from a failure and ignore it.
+ *
+ * A 401 means the session ended: the browser goes to sign in, coming back here afterwards, and
+ * the returned promise never settles, so the page shows no error while it navigates away.
  */
 export async function api<T>(
   path: string,
@@ -44,7 +47,11 @@ export async function api<T>(
   }
   if (response.status === 204) return undefined as T;
   if (!response.ok) {
-    if (response.status === 401 && !path.startsWith("auth/")) window.location.assign("/login");
+    if (response.status === 401 && !path.startsWith("auth/")) {
+      const here = window.location.pathname + window.location.search;
+      window.location.assign(`/login?next=${encodeURIComponent(here)}`);
+      return new Promise<T>(() => {});
+    }
     const { message } = (body ?? {}) as { message?: string | string[] };
     throw new Error(Array.isArray(message) ? message.join(". ") : message || "Something went wrong. Try again.");
   }

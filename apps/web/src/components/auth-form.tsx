@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/client";
+import { safeNextPath } from "@/lib/next-path";
 import { Alert, Glow } from "./feedback";
 import { Brand, Icon } from "./icon";
 import { backLink, btn, field, fieldLabel, iconTile, link, loader, pill } from "./ui";
@@ -13,8 +14,10 @@ const FEATURES = [
   ["sparkles", "Ask questions with cited answers"],
 ] as const;
 
-export function AuthForm({ register = false }: { register?: boolean }) {
+/** `next`: the path to open after signing in, if it is on this site; the dashboard otherwise. */
+export function AuthForm({ register = false, next: nextParam }: { register?: boolean; next?: string }) {
   const router = useRouter();
+  const next = safeNextPath(nextParam);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: React.SubmitEvent<HTMLFormElement>) {
@@ -30,7 +33,7 @@ export function AuthForm({ register = false }: { register?: boolean }) {
           password: form.get("password"),
         }),
       });
-      router.replace("/dashboard");
+      router.replace(next ?? "/dashboard");
       router.refresh();
     } catch (error) {
       setError((error as Error).message);
@@ -137,7 +140,10 @@ export function AuthForm({ register = false }: { register?: boolean }) {
           </form>
           <p className="mt-8 text-center text-sm text-slate-500">
             {register ? "Already have an account?" : "New to Nex Scraper?"}{" "}
-            <Link className={link} href={register ? "/login" : "/register"}>
+            <Link
+              className={link}
+              href={`${register ? "/login" : "/register"}${next ? `?next=${encodeURIComponent(next)}` : ""}`}
+            >
               {register ? "Sign in" : "Create an account"}
             </Link>
           </p>
