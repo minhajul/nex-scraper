@@ -71,7 +71,7 @@ Poll for progress:
 }
 ```
 
-- Lifecycle: `queued` → `running` → `completed` | `failed`, with errors saved on the row. Automatic retries are disabled.
+- Lifecycle: `queued` → `running` → `completed` | `failed`, with errors saved on the row. A job that fails is not retried automatically (retry it yourself). A job interrupted while running (a deploy or worker crash) goes back to `queued` once and runs again from the start; interrupted a second time, it fails. `attempts` counts its runs.
 - Crawl jobs also return `kind`, `pageCount`, `pageTotal` and `warning`.
 - `sizeBytes` is the stored Markdown's size. `404` for unknown ids.
 

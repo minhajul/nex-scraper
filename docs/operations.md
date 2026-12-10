@@ -43,8 +43,8 @@ Settings live in `apps/api/src/jobs/policy.ts`.
 | Provider budget | Firecrawl 90s | 10 min, then completes with the pages collected so far |
 
 - Database queries: 5s. The `jobs` table is the queue: an idle worker checks it every second and claims the oldest queued job with `FOR UPDATE SKIP LOCKED`, so replicas never take the same job. Each worker processes one job at a time; scale with worker replicas.
-- A reaper runs every 60s and fails jobs interrupted for over 210s. Progress updates keep active crawls from looking stale.
-- Shutdown drains for up to 150s within a 180s grace period; the Firecrawl sidecar stops after the worker. Firecrawl Local keeps crawls in memory, so a pod restart ends an active crawl, which then fails and needs resubmitting.
+- A reaper runs every 60s and finds running jobs that have not reported for over 210s (their worker restarted or crashed). A job on its first attempt goes back to the queue, keeping its place, with its progress reset, and reruns from the start; one interrupted on its second attempt fails, so a job that keeps crashing the worker stops. A run that was requeued can no longer write to its job, and pages are only saved when a job completes, so a rerun never mixes in the cut run's pages. Progress updates keep active crawls from looking stale.
+- Shutdown drains for up to 150s within a 180s grace period; the Firecrawl sidecar stops after the worker. Firecrawl Local keeps crawls in memory, so a pod restart ends an active crawl; the reaper then requeues it and it reruns from the start.
 - Startup creates the schema under an advisory lock.
 - Markdown, completion and searchable pages are saved in one transaction, so a job is never completed without its content.
 

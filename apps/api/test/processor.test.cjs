@@ -3,29 +3,47 @@ const { test } = require('node:test');
 const { ScrapeProcessor } = require('../dist/processor');
 
 function fixture() {
-  const rows = new Map(['first', 'second'].map((id) => [id, { id, url: 'https://example.com/', status: 'queued' }]));
+  const rows = new Map(
+    ['first', 'second'].map((id) => [id, { id, url: 'https://example.com/', status: 'queued', attempts: 0 }]),
+  );
   const completions = [];
   let scrapes = 0;
+  // Like the SQL: writes only reach a job still running on the attempt that claimed it.
+  const current = (id, attempt) => {
+    const row = rows.get(id);
+    return row.status === 'running' && row.attempts === attempt ? row : null;
+  };
   const repository = {
-    // Like the SQL: the oldest queued row is marked running and returned.
+    // Like the SQL: the oldest queued row is marked running, its attempts counted, and returned.
     async claimNextJob() {
       const row = [...rows.values()].find((r) => r.status === 'queued');
       if (!row) return null;
-      row.status = 'running';
-      return row;
+      Object.assign(row, { status: 'running', attempts: row.attempts + 1 });
+      return { ...row };
     },
-    async markCompleted(id, ownerId, result) {
-      const row = rows.get(id);
-      if (row.status !== 'running') return false;
+    async markCompleted(id, ownerId, attempt, result) {
+      const row = current(id, attempt);
+      if (!row) return false;
       Object.assign(row, result, { status: 'completed', storedFor: ownerId });
       completions.push(id);
       return true;
     },
-    async markFailed(id, error) {
-      const row = rows.get(id);
-      if (row.status !== 'running') return false;
+    async markFailed(id, attempt, error) {
+      const row = current(id, attempt);
+      if (!row) return false;
       Object.assign(row, { status: 'failed', error });
       return true;
+    },
+    async updateCrawlProgress(id, attempt, completed) {
+      const row = current(id, attempt);
+      if (!row) throw new Error(`Job ${id} is no longer running`);
+      row.pageCount = completed;
+    },
+    // Like reapStaleRunning: requeue with progress reset, or fail after two attempts.
+    reap(id) {
+      const row = rows.get(id);
+      if (row.attempts < 2) Object.assign(row, { status: 'queued', pageCount: 0 });
+      else Object.assign(row, { status: 'failed', error: 'Interrupted' });
     },
   };
   const firecrawl = {
@@ -100,8 +118,9 @@ test('a late completion cannot overwrite a job already failed by recovery', asyn
 test('website jobs record progress and save combined content with page details', async () => {
   const f = fixture();
   f.rows.get('first').kind = 'crawl';
-  f.repository.updateCrawlProgress = async (id, completed) => {
+  f.repository.updateCrawlProgress = async (id, attempt, completed) => {
     assert.equal(id, 'first');
+    assert.equal(attempt, 1);
     assert.equal(completed, 2);
   };
   f.firecrawl.crawlMarkdown = async (_url, progress) => {
@@ -227,4 +246,58 @@ test('upload jobs fail clearly when the worker has no file conversion', async ()
   Object.assign(f.rows.get('first'), { kind: 'upload', fileName: 'a.pdf', fileKey: 'k', fileType: 'application/pdf' });
   await f.processor.processNext();
   assert.match(f.rows.get('first').error, /File conversion is not set up/);
+});
+
+test('a requeued crawl reruns from scratch and the interrupted run can no longer write to it', async () => {
+  const f = fixture();
+  f.rows.get('first').kind = 'crawl';
+  let runs = 0;
+  let resumeFirstRun;
+  const firstRunWaiting = new Promise((resolve) => {
+    f.firecrawl.crawlMarkdown = async (_url, progress) => {
+      runs++;
+      if (runs === 1) {
+        await progress(7);
+        // The worker stalls here (a deploy, say) until the reaper has requeued the job.
+        await new Promise((resume) => {
+          resumeFirstRun = resume;
+          resolve();
+        });
+        await progress(8);
+        return { pages: [{ url: 'https://example.com/stale', markdown: 'Stale' }] };
+      }
+      await progress(1);
+      return { pages: [{ url: 'https://example.com/', markdown: 'Fresh' }], pageTotal: 1 };
+    };
+  });
+  const interrupted = f.processor.processNext();
+  await firstRunWaiting;
+  assert.equal(f.rows.get('first').pageCount, 7);
+  f.repository.reap('first');
+  assert.equal(f.rows.get('first').status, 'queued');
+  assert.equal(f.rows.get('first').pageCount, 0);
+  // The requeued job is still the oldest, so it is claimed again before 'second'.
+  await f.processor.processNext();
+  assert.equal(f.rows.get('first').attempts, 2);
+  assert.equal(f.rows.get('first').status, 'completed');
+  resumeFirstRun();
+  await interrupted;
+  const row = f.rows.get('first');
+  assert.equal(row.status, 'completed');
+  assert.equal(row.pageCount, 1);
+  assert.deepEqual(row.pages, [{ url: 'https://example.com/', title: 'https://example.com/', markdown: 'Fresh' }]);
+  assert.equal(row.error, undefined);
+  assert.equal(runs, 2);
+});
+
+test('a job interrupted on its second attempt is failed, not requeued', async () => {
+  const f = fixture();
+  f.rows.get('first').attempts = 1;
+  f.firecrawl.scrapeMarkdown = async () => {
+    f.repository.reap('first');
+    return { pages: [{ url: 'https://example.com/', markdown: '# Late' }] };
+  };
+  await f.processor.processNext();
+  assert.equal(f.rows.get('first').status, 'failed');
+  assert.equal(f.rows.get('first').error, 'Interrupted');
 });
