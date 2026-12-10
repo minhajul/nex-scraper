@@ -1,15 +1,4 @@
 apiVersion: v1
-kind: Secret
-metadata:
-  name: api-auth
-  namespace: nex-scraper
-  labels:
-    app.kubernetes.io/part-of: nex-scraper
-type: Opaque
-stringData:
-  API_KEY: CHANGE_ME
----
-apiVersion: v1
 kind: ConfigMap
 metadata:
   name: nestjs-config
@@ -71,11 +60,6 @@ spec:
                 name: rustfs-credentials
                 optional: true
           env:
-            - name: API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: api-auth
-                  key: API_KEY
             - name: POSTGRES_USER
               valueFrom:
                 secretKeyRef:

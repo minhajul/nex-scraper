@@ -6,7 +6,7 @@ export type ScrapeJobKind = "scrape" | "crawl" | "upload";
 
 export interface ScrapeJobRow {
   id: string;
-  ownerId: string | null;
+  ownerId: string;
   url: string;
   status: ScrapeJobStatus;
   kind: ScrapeJobKind;
@@ -83,6 +83,10 @@ export const JOBS_TABLE_DDL = `
   CREATE INDEX IF NOT EXISTS idx_jobs_owner_created ON jobs(owner_id, created_at DESC, id DESC);
   UPDATE jobs SET page_count = 1, page_total = 1
     WHERE kind = 'scrape' AND status = 'completed' AND page_total = 0;
+  -- Every job belongs to a user. Jobs from before accounts, or made with the
+  -- removed operator key, had no owner and could no longer be reached.
+  DELETE FROM jobs WHERE owner_id IS NULL;
+  ALTER TABLE jobs ALTER COLUMN owner_id SET NOT NULL;
   -- The jobs table is the queue: workers claim the oldest queued row.
   CREATE INDEX IF NOT EXISTS idx_jobs_queued ON jobs (created_at, id) WHERE status = 'queued';
   -- Left over from when pg-boss kept a second copy of the queue.
@@ -154,7 +158,7 @@ const COLUMNS =
 function mapRow(row: Record<string, unknown>): ScrapeJobRow {
   return {
     id: row.id as string,
-    ownerId: (row.owner_id as string | null) ?? null,
+    ownerId: row.owner_id as string,
     url: row.url as string,
     status: row.status as ScrapeJobStatus,
     kind: row.kind as ScrapeJobKind,
@@ -212,34 +216,34 @@ export class JobsRepository {
 
   async createJob(
     url: string,
-    kind: ScrapeJobKind = "scrape",
-    ownerId?: string,
+    kind: ScrapeJobKind,
+    ownerId: string,
     file?: UploadedFile,
   ): Promise<ScrapeJobRow> {
     const result = await this.pool.query(
       `INSERT INTO jobs (url, kind, owner_id, file_name, file_key, file_size, file_type)
        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${COLUMNS}`,
-      [url, kind, ownerId ?? null, file?.name ?? null, file?.key ?? null, file?.size ?? null, file?.type ?? null],
+      [url, kind, ownerId, file?.name ?? null, file?.key ?? null, file?.size ?? null, file?.type ?? null],
     );
     return mapRow(result.rows[0]);
   }
 
-  async getJobById(id: string, ownerId?: string): Promise<ScrapeJobRow | null> {
+  async getJobById(id: string, ownerId: string): Promise<ScrapeJobRow | null> {
     const result = await this.pool.query(
-      `SELECT ${COLUMNS} FROM jobs WHERE id = $1 AND ($2::uuid IS NULL OR owner_id = $2)`,
-      [id, ownerId ?? null],
+      `SELECT ${COLUMNS} FROM jobs WHERE id = $1 AND owner_id = $2`,
+      [id, ownerId],
     );
     return result.rows[0] ? mapRow(result.rows[0]) : null;
   }
 
   async listRecentJobs(
-    ownerId?: string,
+    ownerId: string,
     offset = 0,
     limit = 25,
   ): Promise<ScrapeJobRow[]> {
     const result = await this.pool.query(
-      `SELECT ${COLUMNS} FROM jobs WHERE ($1::uuid IS NULL OR owner_id = $1) ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
-      [ownerId ?? null, limit, offset],
+      `SELECT ${COLUMNS} FROM jobs WHERE owner_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
+      [ownerId, limit, offset],
     );
     return result.rows.map(mapRow);
   }
@@ -267,7 +271,7 @@ export class JobsRepository {
       // Indexing up to 25 large pages can take longer than the pool's 5s
       // statement timeout; failing here would discard a finished crawl.
       await client.query(`SET LOCAL statement_timeout = '${COMPLETION_TIMEOUT}'`);
-      const updated = await client.query<{ owner_id: string | null }>(
+      const updated = await client.query<{ owner_id: string }>(
         `UPDATE jobs
          SET status = 'completed',
              markdown = $2,
@@ -304,18 +308,17 @@ export class JobsRepository {
 
   /**
    * Deletes a job that isn't running, with its searchable pages and any chats
-   * about it (both by cascade). Returns null when there is no such job for the
-   * owner. `fileKey` is the job's uploaded file, `fileInUse` whether another
+   * about it (both by cascade). Returns null when the owner has no such job. `fileKey` is the job's uploaded file, `fileInUse` whether another
    * job (a retry of the same upload) still points at it.
    */
-  async deleteJob(id: string, ownerId?: string): Promise<null | { deleted: false; status: ScrapeJobStatus } | { deleted: true; fileKey: string | null; fileInUse: boolean }> {
+  async deleteJob(id: string, ownerId: string): Promise<null | { deleted: false; status: ScrapeJobStatus } | { deleted: true; fileKey: string | null; fileInUse: boolean }> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       // Locking the row keeps a worker from claiming the job while it is deleted.
       const found = await client.query(
-        `SELECT status, file_key FROM jobs WHERE id = $1 AND ($2::uuid IS NULL OR owner_id = $2) FOR UPDATE`,
-        [id, ownerId ?? null],
+        `SELECT status, file_key FROM jobs WHERE id = $1 AND owner_id = $2 FOR UPDATE`,
+        [id, ownerId],
       );
       const job = found.rows[0];
       if (!job) {
@@ -341,11 +344,11 @@ export class JobsRepository {
     }
   }
 
-  /** The Markdown of a job, if it exists and belongs to the owner (when given). */
-  async getMarkdown(id: string, ownerId?: string): Promise<{ status: ScrapeJobStatus; markdown: string | null } | null> {
+  /** The Markdown of a job, if it exists and belongs to the owner. */
+  async getMarkdown(id: string, ownerId: string): Promise<{ status: ScrapeJobStatus; markdown: string | null } | null> {
     const result = await this.pool.query(
-      `SELECT status, markdown FROM jobs WHERE id = $1 AND ($2::uuid IS NULL OR owner_id = $2)`,
-      [id, ownerId ?? null],
+      `SELECT status, markdown FROM jobs WHERE id = $1 AND owner_id = $2`,
+      [id, ownerId],
     );
     const row = result.rows[0];
     return row ? { status: row.status, markdown: row.markdown ?? null } : null;

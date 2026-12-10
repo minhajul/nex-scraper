@@ -109,13 +109,6 @@ log "Preparing credentials (existing secrets are reused)"
 if [ -f "k8s/secrets.local.yaml" ]; then
   kube apply -f k8s/secrets.local.yaml
 fi
-if ! kube get secret api-auth >/dev/null 2>&1; then
-  awk '{print} /^---$/ {exit}' k8s/nestjs.yaml > "$TEMP_DIR/api.yaml"
-  API_KEY="$(kubectl create --dry-run=client -f "$TEMP_DIR/api.yaml" -o go-template='{{if .stringData}}{{index .stringData "API_KEY"}}{{else}}{{index .data "API_KEY" | base64decode}}{{end}}')"
-  if [ -z "$API_KEY" ] || [[ "$API_KEY" = CHANGE_ME* ]]; then API_KEY="$(openssl rand -hex 32)"; fi
-  printf 'API_KEY=%s\n' "$API_KEY" > "$TEMP_DIR/api.env"
-  kube create secret generic api-auth --from-env-file="$TEMP_DIR/api.env"
-fi
 if ! kube get secret rustfs-credentials >/dev/null 2>&1; then
   printf 'STORAGE_ACCESS_KEY=%s\nSTORAGE_SECRET_KEY=%s\n' "$(openssl rand -hex 12)" "$(openssl rand -hex 24)" > "$TEMP_DIR/rustfs.env"
   kube create secret generic rustfs-credentials --from-env-file="$TEMP_DIR/rustfs.env"
@@ -163,8 +156,8 @@ log "Starting API, worker and Next.js"
 CONFIG_FILES="k8s/nestjs.yaml k8s/worker.yaml"
 if [ -f k8s/secrets.local.yaml ]; then CONFIG_FILES="$CONFIG_FILES k8s/secrets.local.yaml"; fi
 CONFIG_CHECKSUM="$(cat $CONFIG_FILES | short_hash)"
-without_secret k8s/nestjs.yaml | sed -e "s|ghcr.io/your-org/nex-scraper-api:0.1.0|$IMAGE|g" \
-  -e "s|CONFIG_CHECKSUM|$CONFIG_CHECKSUM|" | kube apply -f -
+sed -e "s|ghcr.io/your-org/nex-scraper-api:0.1.0|$IMAGE|g" \
+  -e "s|CONFIG_CHECKSUM|$CONFIG_CHECKSUM|" k8s/nestjs.yaml | kube apply -f -
 sed -e "s|ghcr.io/your-org/nex-scraper-api:0.1.0|$IMAGE|g" \
   -e "s|ghcr.io/your-org/nex-scraper-firecrawl:0.1.0|$FIRECRAWL_IMAGE|g" \
   -e "s|CONFIG_CHECKSUM|$CONFIG_CHECKSUM|" k8s/worker.yaml | kube apply -f -
@@ -176,10 +169,10 @@ kube rollout status deployment/scraper-worker --timeout=300s
 # Saved after the deploy so the copy never delays it; also covers images built before the cache existed.
 if [ ! -f "$FIRECRAWL_CACHE" ]; then save_firecrawl; fi
 
-log "Ready. Use: make scrape URL=https://example.com"
+log "Ready. Use: make scrape URL=https://example.com EMAIL=<your account>"
 if [ "${1:-}" = run ]; then
   printf 'App: http://localhost:3000 — create an account to get started\nCtrl+C stops forwarding; the stack and data remain in Kubernetes.\n'
   kube port-forward svc/nex-web 3000:3000
 else
-  printf 'Use make forward to open localhost:3000. Use make key to show your API key.\n'
+  printf 'Use make forward to open localhost:3000.\n'
 fi

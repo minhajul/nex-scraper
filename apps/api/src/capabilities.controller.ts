@@ -1,6 +1,6 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ApiKeyGuard } from './auth/api-key.guard';
+import { SessionGuard } from './auth/session.guard';
 import { readAnswerConfig } from './search/config';
 import { readStorageConfig } from './storage/storage.client';
 
@@ -11,7 +11,7 @@ export interface Capabilities {
 }
 
 @Controller('api/capabilities')
-@UseGuards(ApiKeyGuard)
+@UseGuards(SessionGuard)
 export class CapabilitiesController {
   constructor(private readonly config: ConfigService) {}
 
