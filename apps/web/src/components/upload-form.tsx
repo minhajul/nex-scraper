@@ -3,7 +3,7 @@ import type { UploadResponse } from "@nex/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { api, fileSize } from "@/lib/client";
+import { api, fileSize, LONG_TIMEOUT_MS } from "@/lib/client";
 import { Alert } from "./feedback";
 import { Icon } from "./icon";
 import { btn, loader } from "./ui";
@@ -48,7 +48,8 @@ export function UploadForm() {
     try {
       const form = new FormData();
       for (const file of files) form.append("files", file, file.name);
-      const res = await api<UploadResponse>("uploads", { method: "POST", body: form });
+      // Up to 10 files of 25 MB each can take a while to send on a slow connection.
+      const res = await api<UploadResponse>("uploads", { method: "POST", body: form, timeout: LONG_TIMEOUT_MS });
       setFiles([]);
       if (res.accepted.length === 1 && !res.rejected.length) {
         router.push(`/scrapes/${res.accepted[0].id}`);

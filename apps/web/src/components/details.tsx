@@ -29,7 +29,13 @@ export function Details({ id }: { id: string }) {
   const searchEnabled = capabilities.search.enabled;
   const answersEnabled = capabilities.search.model !== null;
   const [version, setVersion] = useState(0);
-  const { data: job, error: loadError } = usePolled(() => api<JobResponse>(`scrape/${id}`), active, [id, version]);
+  // After a failed load the last loaded job stays on screen under the error, and loading is retried.
+  const {
+    data: job,
+    error: loadError,
+    loading,
+    retry: retryLoad,
+  } = usePolled(() => api<JobResponse>(`scrape/${id}`), active, [id]);
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [contentError, setContentError] = useState("");
@@ -56,7 +62,7 @@ export function Details({ id }: { id: string }) {
   }
   // The Markdown, once the job has completed.
   const completed = job?.status === "completed";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is the reload button; it refetches the content too.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is the content's Try again button.
   useEffect(() => {
     setMarkdown(null);
     setContentError("");
@@ -133,7 +139,16 @@ export function Details({ id }: { id: string }) {
       </div>
 
       {(error || loadError) && (
-        <Alert className="mb-6" action={reload}>
+        <Alert
+          className="mb-6"
+          action={
+            !error && (
+              <button type="button" className={btn("secondary", "sm")} onClick={retryLoad} disabled={loading}>
+                Try again
+              </button>
+            )
+          }
+        >
           {error || loadError}
         </Alert>
       )}

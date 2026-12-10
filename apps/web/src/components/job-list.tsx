@@ -2,9 +2,9 @@
 import type { JobResponse, JobStatus } from "@nex/shared";
 import Link from "next/link";
 import { date, fileSize, kindIcon, kindLabel } from "@/lib/client";
-import { EmptyState, Loading } from "./feedback";
+import { Alert, EmptyState, ErrorState, Loading } from "./feedback";
 import { Icon } from "./icon";
-import { link, statusDot, statusPill } from "./ui";
+import { btn, link, statusDot, statusPill } from "./ui";
 
 function safeHostname(rawUrl: string) {
   try {
@@ -27,8 +27,29 @@ const headCell = "px-4 py-3 text-xs font-medium text-slate-500 first:pl-6 last:p
 const bodyCell = "px-4 py-3.5 text-[13px] first:pl-6 last:pr-6 max-md:first:pl-4 max-md:last:pr-4";
 const hideOnMobile = "max-md:hidden";
 
-export function JobList({ jobs, loading }: { jobs: JobResponse[]; loading: boolean }) {
-  if (loading && jobs.length === 0) return <Loading label="Loading your scrapes…" />;
+/**
+ * The scrapes table, or its loading, empty or error state. `error` is the last load's failure:
+ * with no jobs to show it replaces the list (an outage must not look like an empty account);
+ * otherwise it is a notice above the jobs from the last good load.
+ */
+export function JobList({
+  jobs,
+  loading,
+  error = "",
+  onRetry,
+}: {
+  jobs: JobResponse[];
+  loading: boolean;
+  error?: string;
+  onRetry: () => void;
+}) {
+  if (error && !jobs.length)
+    return (
+      <ErrorState title="We couldn’t load your scrapes" onRetry={onRetry} retrying={loading}>
+        {error}
+      </ErrorState>
+    );
+  if (loading && !jobs.length) return <Loading label="Loading your scrapes…" />;
   if (!jobs.length)
     return (
       <EmptyState title="Your collection starts here">
@@ -38,6 +59,28 @@ export function JobList({ jobs, loading }: { jobs: JobResponse[]; loading: boole
         </Link>
       </EmptyState>
     );
+  return (
+    <>
+      {error && (
+        <div className="px-6 pt-4 max-md:px-4">
+          <Alert
+            variant="warning"
+            action={
+              <button type="button" className={btn("secondary", "sm")} onClick={onRetry} disabled={loading}>
+                Try again
+              </button>
+            }
+          >
+            Couldn’t refresh this list: {error}
+          </Alert>
+        </div>
+      )}
+      <JobTable jobs={jobs} />
+    </>
+  );
+}
+
+function JobTable({ jobs }: { jobs: JobResponse[] }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-left whitespace-nowrap">
