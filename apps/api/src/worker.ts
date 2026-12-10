@@ -6,14 +6,28 @@ import { ScrapeProcessor } from './processor';
 import { readStorageConfig, StorageClient } from './storage/storage.client';
 import { logger } from './logger';
 import { writeFile } from 'node:fs/promises';
-import { HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS, REAP_INTERVAL_MS, SCRAPE_QUEUE } from './jobs/policy';
+import {
+  HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS, POLL_INTERVAL_MS, REAP_INTERVAL_MS, WORKER_SHUTDOWN_TIMEOUT_MS,
+} from './jobs/policy';
+
+/** A pause that ends early when wake() is called, so shutdown doesn't wait for a poll. */
+function interruptibleSleep() {
+  let wake = () => {};
+  return {
+    sleep: (ms: number) => new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, ms);
+      wake = () => { clearTimeout(timer); resolve(); };
+    }),
+    wake: () => wake(),
+  };
+}
 
 async function main(): Promise<void> {
   const env = loadWorkerEnv(process.env);
   logger.info('scraper-worker starting');
 
   const runtime = await openJobsRuntime(env.DATABASE_URL, message => logger.error(message), 5);
-  const { repository, boss } = runtime;
+  const { repository } = runtime;
 
   try {
     // Uploads need both the file storage and the converter; without them upload jobs fail with a clear error.
@@ -29,11 +43,20 @@ async function main(): Promise<void> {
       uploads,
     );
 
-    await boss.work<{ jobId: string }>(SCRAPE_QUEUE, { batchSize: 1 }, async (jobs) => {
-      for (const job of jobs) {
-        await processor.process(job.data.jobId);
+    // One job at a time: claim the oldest queued job, and pause briefly when there is none.
+    let stopping = false;
+    const idle = interruptibleSleep();
+    const loop = (async () => {
+      while (!stopping) {
+        let worked = false;
+        try {
+          worked = await processor.processNext();
+        } catch (error) {
+          logger.error(`Claiming a job failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        if (!worked && !stopping) await idle.sleep(POLL_INTERVAL_MS);
       }
-    });
+    })();
 
     logger.info('Scraper worker ready — waiting for scrape jobs');
 
@@ -67,6 +90,11 @@ async function main(): Promise<void> {
       logger.info(`${signal} received — draining`);
       clearInterval(reapTimer);
       clearInterval(heartbeatTimer);
+      // Let the running job finish; one still running at the deadline is reaped later.
+      stopping = true;
+      idle.wake();
+      const deadline = new Promise<void>(resolve => setTimeout(resolve, WORKER_SHUTDOWN_TIMEOUT_MS).unref());
+      await Promise.race([loop, deadline]);
       try {
         await runtime.close();
       } catch (error) {

@@ -7,9 +7,10 @@ function fixture() {
   const completions = [];
   let scrapes = 0;
   const repository = {
-    async claimJob(id) {
-      const row = rows.get(id);
-      if (!row || row.status !== 'queued') return null;
+    // Like the SQL: the oldest queued row is marked running and returned.
+    async claimNextJob() {
+      const row = [...rows.values()].find(r => r.status === 'queued');
+      if (!row) return null;
       row.status = 'running';
       return row;
     },
@@ -32,29 +33,41 @@ function fixture() {
     processor: new ScrapeProcessor(repository, firecrawl) };
 }
 
-test('same URL uses distinct job keys and completed deliveries are skipped', async () => {
+test('queued jobs are claimed oldest first, each scraped once', async () => {
   const f = fixture();
-  await Promise.all([f.processor.process('first'), f.processor.process('second')]);
-  await f.processor.process('first');
-  assert.deepEqual(f.completions.sort(), ['first', 'second']);
+  assert.equal(await f.processor.processNext(), true);
+  assert.deepEqual(f.completions, ['first']);
+  assert.equal(await f.processor.processNext(), true);
+  assert.equal(await f.processor.processNext(), false);
+  assert.deepEqual(f.completions, ['first', 'second']);
   assert.equal(f.rows.get('first').markdown, '# Result');
   assert.equal(f.scrapes, 2);
 });
 
-test('concurrent delivery of the same job only processes one claim', async () => {
+test('workers claiming at the same time never take the same job', async () => {
   const f = fixture();
-  await Promise.all([f.processor.process('first'), f.processor.process('first')]);
-  assert.equal(f.scrapes, 1);
-  assert.equal(f.completions.length, 1);
+  const worked = await Promise.all([f.processor.processNext(), f.processor.processNext(), f.processor.processNext()]);
+  assert.deepEqual(worked.sort(), [false, true, true]);
+  assert.equal(f.scrapes, 2);
+  assert.deepEqual(f.completions.sort(), ['first', 'second']);
 });
 
-test('failed jobs are terminal and do not scrape again', async () => {
+test('a failed job records its error and is not claimed again', async () => {
   const f = fixture();
   f.repository.markCompleted = async () => { throw new Error('database unavailable'); };
-  await assert.rejects(f.processor.process('first'), /database unavailable/);
+  assert.equal(await f.processor.processNext(), true);
   assert.equal(f.rows.get('first').status, 'failed');
-  await f.processor.process('first');
-  assert.equal(f.scrapes, 1);
+  assert.match(f.rows.get('first').error, /database unavailable/);
+  await f.processor.processNext();
+  assert.equal(f.rows.get('second').status, 'failed');
+  assert.equal(await f.processor.processNext(), false);
+  assert.equal(f.scrapes, 2);
+});
+
+test('claim errors are thrown for the worker loop to report', async () => {
+  const f = fixture();
+  f.repository.claimNextJob = async () => { throw new Error('connection refused'); };
+  await assert.rejects(f.processor.processNext(), /connection refused/);
 });
 
 test('a late completion cannot overwrite a job already failed by recovery', async () => {
@@ -63,7 +76,7 @@ test('a late completion cannot overwrite a job already failed by recovery', asyn
     Object.assign(f.rows.get('first'), { status: 'failed', error: 'interrupted' });
     return { markdown: '# Late' };
   };
-  await assert.rejects(f.processor.process('first'), /no longer running/);
+  await f.processor.processNext();
   assert.equal(f.rows.get('first').error, 'interrupted');
 });
 
@@ -77,7 +90,7 @@ test('website jobs record progress and save combined content with page details',
     await progress(2);
     return {markdown:'# Page one\n\n---\n\n# Page two',title:'Website',pageCount:2,pageTotal:3,warning:'One page failed'};
   };
-  await f.processor.process('first');
+  await f.processor.processNext();
   assert.equal(f.scrapes,0);
   assert.equal(f.rows.get('first').pageCount,2);
   assert.equal(f.rows.get('first').warning,'One page failed');
@@ -91,7 +104,7 @@ test('crawl pages are passed to the repository to store for search', async () =>
     { url: 'https://example.com/', title: 'Home', markdown: 'Home content' },
     { url: 'https://example.com/about', markdown: 'About content' },
   ] });
-  await f.processor.process('first');
+  await f.processor.processNext();
   assert.equal(f.rows.get('first').markdown, 'Combined');
   assert.deepEqual(f.rows.get('first').pages, [
     { url: 'https://example.com/', title: 'Home', markdown: 'Home content' },
@@ -102,7 +115,7 @@ test('crawl pages are passed to the repository to store for search', async () =>
 test('a single-page scrape is stored as one page', async () => {
   const f = fixture();
   f.rows.get('first').ownerId = 'alice';
-  await f.processor.process('first');
+  await f.processor.processNext();
   assert.deepEqual(f.rows.get('first').pages, [{ url: 'https://example.com/', title: 'https://example.com/', markdown: '# Result' }]);
 });
 
@@ -114,7 +127,7 @@ test('uploaded documents are converted through a signed link and stored under th
     storage: { signedGetUrl: async key => { assert.equal(key, 'uploads/alice/x/Q3.pdf'); return signed; } },
     converter: { scrapeMarkdown: async url => { assert.equal(url, signed); return { markdown: '# Revenue', title: '' }; } },
   });
-  await processor.process('first');
+  await processor.processNext();
   const row = f.rows.get('first');
   assert.equal(row.status, 'completed');
   assert.equal(row.title, 'Q3.pdf');
@@ -130,15 +143,15 @@ test('uploaded text is stored as-is, and conversion errors never show the signed
     storage: { getText: async () => '# Notes', signedGetUrl: async () => signed },
     converter: { scrapeMarkdown: async url => { throw new Error(`Firecrawl found no readable text on ${url}`); } },
   });
-  await processor.process('first');
+  await processor.processNext();
   assert.equal(f.rows.get('first').markdown, '# Notes');
-  await assert.rejects(processor.process('second'));
+  await processor.processNext();
   assert.equal(f.rows.get('second').error, 'Firecrawl found no readable text on scan.pdf');
 });
 
 test('upload jobs fail clearly when the worker has no file conversion', async () => {
   const f = fixture();
   Object.assign(f.rows.get('first'), { kind: 'upload', fileName: 'a.pdf', fileKey: 'k', fileType: 'application/pdf' });
-  await assert.rejects(f.processor.process('first'));
+  await f.processor.processNext();
   assert.match(f.rows.get('first').error, /File conversion is not set up/);
 });

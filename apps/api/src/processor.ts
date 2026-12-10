@@ -40,13 +40,15 @@ export class ScrapeProcessor {
     return { markdown: result.markdown, title, warning: result.warning, pages: [{ url: fileName, title, markdown: result.markdown }] };
   }
 
-  async process(jobId: string): Promise<void> {
-    const job = await this.repository.claimJob(jobId);
-    if (!job) {
-      logger.warn(`Job ${jobId} is missing or no longer queued — skipping`);
-      return;
-    }
-
+  /**
+   * Claims the oldest queued job and runs it to completion or failure.
+   * Returns false when no job was queued. A job's own failure is recorded on it and
+   * logged here; only errors claiming a job (such as a database outage) are thrown.
+   */
+  async processNext(): Promise<boolean> {
+    const job = await this.repository.claimNextJob();
+    if (!job) return false;
+    const jobId = job.id;
     logger.info(`Job ${jobId} running: ${job.url}`);
 
     try {
@@ -74,9 +76,11 @@ export class ScrapeProcessor {
       );
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      await this.repository.markFailed(jobId, reason);
+      await this.repository.markFailed(jobId, reason).catch((saveError: unknown) =>
+        logger.error(`Job ${jobId}: could not record the failure: ${saveError instanceof Error ? saveError.message : String(saveError)}`),
+      );
       logger.error(`Job ${jobId} failed: ${reason}`);
-      throw error;
     }
+    return true;
   }
 }

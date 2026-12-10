@@ -3,7 +3,7 @@
 Self-hosted scraping platform. Submit a URL, crawl a site (up to 25 pages) or upload documents; get clean **Markdown** you can search and chat with.
 
 - **Next.js** web app (`apps/web`): accounts, dashboard, private history, search and Ask.
-- **NestJS API** (`apps/api`): accepts jobs and queues them in Postgres (pg-boss).
+- **NestJS API** (`apps/api`): saves each job as a queued row in Postgres.
 - **Worker** (same image): drives **[Firecrawl Local](https://docs.firecrawl.dev/quickstarts/firecrawl-local)** sidecars and saves Markdown and searchable pages to **PostgreSQL**.
 - **[RustFS](https://rustfs.com)**: S3-compatible storage for uploads.
 
@@ -12,8 +12,8 @@ Everything runs in the `nex-scraper` namespace on your local Kubernetes cluster.
 ## Architecture
 
 ```
-  Browser ──▶ Next.js :3000 ──/api/*──▶ NestJS API ──enqueue──▶ Postgres (jobs, queue, pages)
-                                                                        │ consume
+  Browser ──▶ Next.js :3000 ──/api/*──▶ NestJS API ──enqueue──▶ Postgres (jobs, pages)
+                                                                        │ claim
                                          ┌──────────────────────────────▼──────────────┐
                                          │ scraper-worker pod                          │
                                          │  worker ──▶ firecrawl-local :3002 (scrape) ─┼──▶ websites
@@ -81,7 +81,7 @@ make dev          # Next.js on :3000, proxying to :3001
 make dev-worker   # scrape worker
 ```
 
-You can use your cluster's database and Firecrawl via `make forward SERVICE=db` and `make forward SERVICE=firecrawl`. Startup creates the schema and queue automatically. See [operations](docs/operations.md#local-development-details) for details.
+You can use your cluster's database and Firecrawl via `make forward SERVICE=db` and `make forward SERVICE=firecrawl`. Startup creates the schema automatically. See [operations](docs/operations.md#local-development-details) for details.
 
 ## Documentation
 

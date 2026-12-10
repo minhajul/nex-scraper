@@ -83,6 +83,10 @@ export const JOBS_TABLE_DDL = `
   CREATE INDEX IF NOT EXISTS idx_jobs_owner_created ON jobs(owner_id, created_at DESC, id DESC);
   UPDATE jobs SET page_count = 1, page_total = 1
     WHERE kind = 'scrape' AND status = 'completed' AND page_total = 0;
+  -- The jobs table is the queue: workers claim the oldest queued row.
+  CREATE INDEX IF NOT EXISTS idx_jobs_queued ON jobs (created_at, id) WHERE status = 'queued';
+  -- Left over from when pg-boss kept a second copy of the queue.
+  DROP SCHEMA IF EXISTS pgboss CASCADE;
   -- One row per scraped page of a user's job, searchable with Postgres full-text search.
   CREATE TABLE IF NOT EXISTS pages (
     id BIGSERIAL PRIMARY KEY,
@@ -208,12 +212,11 @@ export class JobsRepository {
 
   async createJob(
     url: string,
-    client: Pool | PoolClient = this.pool,
     kind: ScrapeJobKind = "scrape",
     ownerId?: string,
     file?: UploadedFile,
   ): Promise<ScrapeJobRow> {
-    const result = await client.query(
+    const result = await this.pool.query(
       `INSERT INTO jobs (url, kind, owner_id, file_name, file_key, file_size, file_type)
        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${COLUMNS}`,
       [url, kind, ownerId ?? null, file?.name ?? null, file?.key ?? null, file?.size ?? null, file?.type ?? null],
@@ -241,14 +244,18 @@ export class JobsRepository {
     return result.rows.map(mapRow);
   }
 
-  async claimJob(id: string): Promise<ScrapeJobRow | null> {
+  /**
+   * Marks the oldest queued job running and returns it, or null when none is queued.
+   * SKIP LOCKED lets several workers claim at once without ever taking the same job.
+   */
+  async claimNextJob(): Promise<ScrapeJobRow | null> {
     const result = await this.pool.query(
       `UPDATE jobs
        SET status = 'running', attempts = attempts + 1, error = NULL,
            finished_at = NULL, updated_at = now()
-       WHERE id = $1 AND status = 'queued'
+       WHERE id = (SELECT id FROM jobs WHERE status = 'queued'
+                   ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
        RETURNING ${COLUMNS}`,
-      [id],
     );
     return result.rows[0] ? mapRow(result.rows[0]) : null;
   }

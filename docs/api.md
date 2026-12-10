@@ -42,7 +42,7 @@ curl -X POST http://localhost:3000/api/scrape \
 
 - Add `"mode": "crawl"` for a same-website crawl (see [Website crawls](#website-crawls)); omit it for one page.
 - `400` invalid or non-public URL · `401` missing/invalid/expired auth · `502` job could not be enqueued.
-- The job row and queue message commit in one transaction before `202`. A response lost after commit means a resubmit creates a second job; there is no request deduplication.
+- The job is saved as a queued row before `202`, and a worker claims it from there. A response lost after that means a resubmit creates a second job; there is no request deduplication.
 
 ### `GET /api/scrape/:id`
 
