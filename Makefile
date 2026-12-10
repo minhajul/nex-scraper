@@ -4,6 +4,10 @@ WEB_NPM := npm --prefix $(WEB_DIR)
 WEB_IMAGE ?= nex-scraper-web:0.1.0
 NPM := npm --prefix $(APP_DIR)
 NAMESPACE ?= nex-scraper
+# kubectl targets run only against a local cluster (see cluster-guard); CONTEXT=... picks another
+# than the current one. Both are expanded when used, so targets without kubectl never call it.
+CONTEXT ?= $(shell kubectl config current-context 2>/dev/null)
+KUBECTL = kubectl --context $(CONTEXT) -n $(NAMESPACE)
 IMAGE ?= nex-scraper-api:0.1.0
 SERVICE ?= web
 API_URL ?= http://localhost:3000
@@ -23,7 +27,7 @@ PORT_storage := 9000
 LOCAL_PORT ?= $(PORT_$(SERVICE))
 
 .DEFAULT_GOAL := help
-.PHONY: help run install dev dev-api dev-worker build start clean test e2e lint format image deploy status restart logs forward psql scrape destroy secrets
+.PHONY: help run install dev dev-api dev-worker build start clean test e2e lint format image deploy status restart logs forward psql scrape destroy secrets cluster-guard
 
 help:
 	@printf '%s\n' \
@@ -51,6 +55,13 @@ help:
 	  '  make forward SERVICE=web|api|firecrawl|db|storage [LOCAL_PORT=...]' \
 	  '  make psql                Open a database shell' \
 	  '  make destroy             Teardown Kubernetes namespace, secrets and volumes'
+
+# A prerequisite of every target that runs kubectl: the same allow-list as deploy.sh.
+cluster-guard:
+	@case '$(CONTEXT)' in \
+	  orbstack|kind-*|minikube) ;; \
+	  *) printf 'Error: kubectl context "%s" is not a local cluster (orbstack, kind-*, minikube).\nSelect one with kubectl config use-context, or pass CONTEXT=...\n' '$(CONTEXT)' >&2; exit 1 ;; \
+	esac
 
 install:
 	$(NPM) ci
@@ -95,11 +106,11 @@ format: node_modules/.package-lock.json
 	npx biome check --write .
 
 # Signs up a throwaway e2e-*@example.test account per run, then deletes those accounts and their scrapes.
-e2e: $(WEB_DIR)/node_modules/.package-lock.json
+e2e: cluster-guard $(WEB_DIR)/node_modules/.package-lock.json
 	cd $(WEB_DIR) && npx playwright install chromium >/dev/null
 	@status=0; BASE_URL=$(API_URL) $(WEB_NPM) run e2e || status=$$?; \
-	kubectl -n $(NAMESPACE) exec deployment/postgres -- psql -U postgres -d nex_scraper -qc \
-	  "DELETE FROM users WHERE email LIKE 'e2e-%@example.test'"; \
+	printf '%s\n' "DELETE FROM users WHERE email LIKE 'e2e-%@example.test';" | \
+	  $(KUBECTL) exec -i deployment/postgres -- sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -q -v ON_ERROR_STOP=1'; \
 	exit $$status
 
 image:
@@ -109,41 +120,41 @@ image:
 run:
 	./deploy.sh run
 
-secrets:
+secrets: cluster-guard
 	@if [ ! -f k8s/secrets.local.yaml ]; then \
 	  printf 'Error: k8s/secrets.local.yaml not found.\nCopy k8s/secrets.local.yaml.example to k8s/secrets.local.yaml and add your Anthropic API key.\n' >&2; \
 	  exit 1; \
 	fi
-	kubectl apply -f k8s/secrets.local.yaml
+	$(KUBECTL) apply -f k8s/secrets.local.yaml
 	@printf '==> Secrets applied from k8s/secrets.local.yaml\n'
 
 deploy:
 	./deploy.sh
 
-status:
-	kubectl config current-context
-	kubectl -n $(NAMESPACE) get pods,svc,pvc
+status: cluster-guard
+	@printf 'Context: %s\n' '$(CONTEXT)'
+	$(KUBECTL) get pods,svc,pvc
 
-restart:
-	kubectl -n $(NAMESPACE) rollout restart deployment/nestjs-api deployment/scraper-worker deployment/nex-web
-	kubectl -n $(NAMESPACE) rollout status deployment/nestjs-api
-	kubectl -n $(NAMESPACE) rollout status deployment/scraper-worker
-	kubectl -n $(NAMESPACE) rollout status deployment/nex-web
+restart: cluster-guard
+	$(KUBECTL) rollout restart deployment/nestjs-api deployment/scraper-worker deployment/nex-web
+	$(KUBECTL) rollout status deployment/nestjs-api
+	$(KUBECTL) rollout status deployment/scraper-worker
+	$(KUBECTL) rollout status deployment/nex-web
 
-logs:
+logs: cluster-guard
 	$(if $(DEPLOYMENT_$(SERVICE)),,$(error SERVICE must be web, api, worker, firecrawl, db or storage))
-	kubectl -n $(NAMESPACE) logs -f deployment/$(DEPLOYMENT_$(SERVICE))$(if $(CONTAINER_$(SERVICE)), -c $(CONTAINER_$(SERVICE)))
+	$(KUBECTL) logs -f deployment/$(DEPLOYMENT_$(SERVICE))$(if $(CONTAINER_$(SERVICE)), -c $(CONTAINER_$(SERVICE)))
 
-forward:
+forward: cluster-guard
 	$(if $(PORT_$(SERVICE)),,$(error SERVICE must be web, api, firecrawl, db or storage))
-	kubectl -n $(NAMESPACE) port-forward deployment/$(DEPLOYMENT_$(SERVICE)) $(LOCAL_PORT):$(PORT_$(SERVICE))
+	$(KUBECTL) port-forward deployment/$(DEPLOYMENT_$(SERVICE)) $(LOCAL_PORT):$(PORT_$(SERVICE))
 
-psql:
-	kubectl -n $(NAMESPACE) exec -it deployment/postgres -- psql -U postgres -d nex_scraper
+psql: cluster-guard
+	$(KUBECTL) exec -it deployment/postgres -- sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
-destroy:
+destroy: cluster-guard
 	@printf '==> Tearing down Kubernetes namespace "%s" and all associated resources...\n' "$(NAMESPACE)"
-	kubectl delete namespace $(NAMESPACE) --ignore-not-found=true
+	$(KUBECTL) delete namespace $(NAMESPACE) --ignore-not-found=true
 	@printf '==> Namespace "%s" and all resources (pods, volumes, secrets) destroyed.\n' "$(NAMESPACE)"
 
 scrape: export REQUEST_URL := $(value URL)
