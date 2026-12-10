@@ -9,7 +9,7 @@ FROM rust:1.98-slim-trixie AS build
 RUN apt-get update \
   && apt-get install -y --no-install-recommends build-essential \
   && rm -rf /var/lib/apt/lists/*
-ARG FIRECRAWL_LOCAL_VERSION=0.1.0
+ARG FIRECRAWL_LOCAL_VERSION=0.1.1
 # The registry and the compiled artefacts live in cache mounts, so a rebuild reuses
 # them instead of compiling every crate again. Cache mounts are not part of the
 # image: the binary is installed to /out, which is.
@@ -26,7 +26,9 @@ RUN apt-get update \
      $(if [ "$WITH_CHROME" = true ]; then echo chromium fonts-liberation; fi) \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/bin/firecrawl-local /usr/local/bin/firecrawl-local
-# Nothing is sent to Firecrawl Cloud. The browser is used only when one is installed.
+# Nothing is sent to Firecrawl Cloud. This is required, not a default: since 0.1.1, `serve` without
+# FIRECRAWL_CLOUD passes search and pages it cannot load to Firecrawl Cloud, even with no API key.
+# The browser is used only when one is installed.
 ENV FIRECRAWL_CLOUD=off \
     FIRECRAWL_LOCAL_BROWSER=auto \
     FIRECRAWL_LOCAL_HOME=/tmp/firecrawl-local \
