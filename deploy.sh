@@ -121,21 +121,10 @@ fi
 # for an existing database would lock the API and worker out.
 if ! kube get secret postgres-credentials >/dev/null 2>&1; then
   if kube get pvc postgres-data >/dev/null 2>&1; then
-    die "the postgres-credentials Secret is missing, but the postgres-data volume still holds a database,
-which only accepts the password it was created with. A new random password would lock the API and
-worker out, so no new one was created. Recover with one of:
-  1. Re-create the Secret with the old password, if you have it:
-       kubectl --context $CONTEXT -n $NAMESPACE create secret generic postgres-credentials \\
-         --from-literal=POSTGRES_USER=postgres --from-literal=POSTGRES_DB=nex_scraper \\
-         --from-literal=POSTGRES_PASSWORD='<old password>'
-  2. Or set a new password: create the Secret as in 1 with a new password, wait until the
-     postgres pod is Running, then give the database the same password (psql inside the pod
-     needs none) and make the API and worker reconnect:
-       kubectl --context $CONTEXT -n $NAMESPACE exec deployment/postgres -- \\
-         psql -U postgres -c \"ALTER USER postgres PASSWORD '<new password>'\"
-       make restart
-  3. Or start over without the data (make backup first for a copy): make destroy
-Then run make run again. See \"Data\" in docs/operations.md."
+    die "the postgres-credentials Secret is missing, but postgres-data holds a database that accepts only its original
+password, so no new one was generated: it would lock the API and worker out. Re-create the Secret with the old password,
+or see \"A missing postgres-credentials Secret\" in docs/operations.md for the other ways to recover:
+  kubectl --context $CONTEXT -n $NAMESPACE create secret generic postgres-credentials --from-literal=POSTGRES_USER=postgres --from-literal=POSTGRES_DB=nex_scraper --from-literal=POSTGRES_PASSWORD='<old password>'"
   fi
   printf 'POSTGRES_USER=postgres\nPOSTGRES_DB=nex_scraper\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > "$TEMP_DIR/db.env"
   kube create secret generic postgres-credentials --from-env-file="$TEMP_DIR/db.env"
