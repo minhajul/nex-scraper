@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -24,6 +25,7 @@ import type { FastifyReply } from 'fastify';
 import { AuthRequest, SessionGuard } from '../auth/session.guard';
 import { errorMessage } from '../logger';
 import { StorageService } from '../storage/storage.service';
+import { isPublicHttpUrl, publicUrlMessage } from './dto/is-public-url.validator';
 import { toAcceptedResponse, toJobResponse } from './dto/scrape-job.dto';
 import { ScrapeRequestDto } from './dto/scrape-request.dto';
 import { JobsService } from './jobs.service';
@@ -115,6 +117,8 @@ export class ScrapeController {
       previous.fileKey && previous.fileName && previous.fileType
         ? { name: previous.fileName, key: previous.fileKey, size: previous.fileSize ?? 0, type: previous.fileType }
         : undefined;
+    // A URL is checked again: what its host resolves to, or the rules, may have changed since.
+    if (!file && !(await isPublicHttpUrl(previous.url))) throw new BadRequestException([publicUrlMessage('url')]);
     const job = await this.jobs.enqueueScrape(previous.url, previous.kind, request.user.id, file);
     return toAcceptedResponse(job);
   }

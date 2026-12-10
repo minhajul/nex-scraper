@@ -1,6 +1,12 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { IsPublicHttpUrlConstraint } = require('../dist/scrape/dto/is-public-url.validator');
+const dns = require('node:dns/promises');
+const {
+  DNS_LOOKUP_TIMEOUT_MS,
+  IsPublicHttpUrlConstraint,
+  isPublicHttpUrl,
+} = require('../dist/scrape/dto/is-public-url.validator');
+const { ScrapeController } = require('../dist/scrape/scrape.controller');
 
 const validator = new IsPublicHttpUrlConstraint();
 
@@ -82,4 +88,98 @@ test('rejects internal hosts, unsupported protocols, and malformed input', async
   ]) {
     assert.equal(await validator.validate(url), false, url);
   }
+});
+
+test('rejects IPv6 forms that embed a private IPv4 address', async () => {
+  for (const ip of [
+    // IPv4-mapped and IPv4-compatible (::/96 is refused whole).
+    '::ffff:127.0.0.1',
+    '::ffff:a9fe:a9fe',
+    '::127.0.0.1',
+    '::8.8.8.8',
+    '::2',
+    // NAT64: the well-known prefix carries the address; local-use 64:ff9b:1::/48 is refused whole.
+    '64:ff9b::a9fe:a9fe',
+    '64:ff9b::10.0.0.1',
+    '64:ff9b:1::8.8.8.8',
+    // 6to4 carries it in bits 16-47.
+    '2002:a9fe:a9fe::1',
+    '2002:7f00:1::',
+    // Teredo: the client address is the last 32 bits, inverted (~127.0.0.1 = 80ff:fffe).
+    '2001:0:4136:e378:8000:63bf:80ff:fffe',
+    '2001::5601:5601',
+    // Site-local fec0::/10.
+    'fec0::1',
+  ]) {
+    assert.equal(await isPublicHttpUrl(`http://[${ip}]/`), false, ip);
+  }
+});
+
+test('accepts public IPv6 addresses, including ones that embed a public IPv4 address', async () => {
+  for (const ip of [
+    '2606:4700:4700::1111',
+    '::ffff:8.8.8.8',
+    '64:ff9b::8.8.8.8',
+    '2002:808:808::1',
+    // Teredo client 8.8.8.8: f7f7:f7f7 inverted.
+    '2001:0:4136:e378:8000:63bf:f7f7:f7f7',
+  ]) {
+    assert.equal(await isPublicHttpUrl(`https://[${ip}]/`), true, ip);
+  }
+});
+
+test('host names are checked by every address they resolve to', async (t) => {
+  const lookup = t.mock.method(dns, 'lookup', async (host) =>
+    host === 'mixed.example'
+      ? [
+          { address: '8.8.8.8', family: 4 },
+          { address: '64:ff9b::7f00:1', family: 6 },
+        ]
+      : [{ address: '2606:4700:4700::1111', family: 6 }],
+  );
+  assert.equal(await isPublicHttpUrl('https://mixed.example/'), false);
+  assert.equal(await isPublicHttpUrl('https://public.example/'), true);
+  assert.equal(lookup.mock.callCount(), 2);
+});
+
+test('a DNS lookup that hangs is given up after the timeout, rejecting the URL', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(dns, 'lookup', () => new Promise(() => {}));
+  const result = isPublicHttpUrl('https://slow.example/');
+  t.mock.timers.tick(DNS_LOOKUP_TIMEOUT_MS - 1);
+  let settled = false;
+  result.then(() => {
+    settled = true;
+  });
+  await Promise.resolve();
+  assert.equal(settled, false);
+  t.mock.timers.tick(1);
+  assert.equal(await result, false);
+  assert.equal(DNS_LOOKUP_TIMEOUT_MS, 3000);
+});
+
+test('a retry checks the URL again and refuses one that is no longer public', async () => {
+  const enqueued = [];
+  const jobs = {
+    getJob: async (id) => ({
+      id,
+      status: 'failed',
+      kind: 'scrape',
+      url: id === 'old' ? 'http://[::127.0.0.1]/' : 'https://8.8.8.8/',
+    }),
+    enqueueScrape: async (url, kind, owner) => {
+      enqueued.push(url);
+      return { id: 'new', status: 'queued', url, kind, ownerId: owner, createdAt: new Date() };
+    },
+  };
+  const controller = new ScrapeController(jobs, {});
+  await assert.rejects(controller.retry('old', { user: { id: 'alice' } }), (error) => {
+    assert.equal(error.getStatus(), 400);
+    assert.deepEqual(error.getResponse().message, [
+      'url must be a publicly reachable http(s) URL (private, reserved and unresolvable hosts are rejected)',
+    ]);
+    return true;
+  });
+  await controller.retry('ok', { user: { id: 'alice' } });
+  assert.deepEqual(enqueued, ['https://8.8.8.8/']);
 });

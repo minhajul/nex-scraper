@@ -49,7 +49,7 @@ curl -X POST http://localhost:3000/api/scrape -b jar \
 ```
 
 - Add `"mode": "crawl"` for a same-website crawl (see [Website crawls](#website-crawls)); omit it for one page.
-- `400` invalid or non-public URL · `401` missing/invalid/expired auth · `502` job could not be enqueued.
+- `400` invalid or non-public URL (a private, reserved or internal host, including IPv6 forms that embed such an IPv4 address, or one whose DNS lookup fails or takes over 3 seconds) · `401` missing/invalid/expired auth · `502` job could not be enqueued.
 - The job is saved as a queued row before `202`, and a worker claims it from there. A response lost after that means a resubmit creates a second job; there is no request deduplication.
 
 ### `GET /api/scrape/:id`
@@ -81,7 +81,7 @@ Poll for progress:
 |---|---|---|
 | GET | `/api/scrape?limit=25&offset=0` | Jobs, newest first (limit 1–100) |
 | GET | `/api/scrape/:id/content` | `{ "markdown": "..." }`, or a `.md` file with `?download=1`; `404` unknown, `409` not finished, `410` content missing |
-| POST | `/api/scrape/:id/retry` | Retry a failed job as a new job (`202`); `409` if it is not failed. The failed attempt stays in history |
+| POST | `/api/scrape/:id/retry` | Retry a failed job as a new job (`202`); `409` if it is not failed, `400` if its URL is no longer public (checked again, as for a new scrape). The failed attempt stays in history |
 | DELETE | `/api/scrape/:id` | Delete the job, its Markdown, pages and chats about it, plus the uploaded file unless a retry still uses it. `204`; `404` unknown; `409` while running |
 
 ### Website crawls
