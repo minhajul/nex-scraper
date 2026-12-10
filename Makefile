@@ -23,7 +23,7 @@ PORT_storage := 9000
 LOCAL_PORT ?= $(PORT_$(SERVICE))
 
 .DEFAULT_GOAL := help
-.PHONY: help run install dev dev-api dev-worker build start clean test image deploy status restart logs forward psql scrape destroy secrets
+.PHONY: help run install dev dev-api dev-worker build start clean test e2e image deploy status restart logs forward psql scrape destroy secrets
 
 help:
 	@printf '%s\n' \
@@ -39,6 +39,7 @@ help:
 	  '  make clean               Remove build output' \
 	  '' 'Checks' \
 	  '  make test                Run focused tests' \
+	  '  make e2e                 Browser smoke test against localhost:3000 (needs make run or make forward)' \
 	  '' 'Deployment' \
 	  '  make secrets             Apply credentials from k8s/secrets.local.yaml' \
 	  '  make image               Build image (IMAGE=name:tag)' \
@@ -82,6 +83,14 @@ clean:
 test: $(APP_DIR)/node_modules/.package-lock.json $(WEB_DIR)/node_modules/.package-lock.json
 	$(NPM) test
 	$(WEB_NPM) run typecheck
+
+# Signs up a throwaway e2e-*@example.test account per run, then deletes those accounts and their scrapes.
+e2e: $(WEB_DIR)/node_modules/.package-lock.json
+	cd $(WEB_DIR) && npx playwright install chromium >/dev/null
+	@status=0; BASE_URL=$(API_URL) $(WEB_NPM) run e2e || status=$$?; \
+	kubectl -n $(NAMESPACE) exec deployment/postgres -- psql -U postgres -d nex_scraper -qc \
+	  "DELETE FROM users WHERE email LIKE 'e2e-%@example.test'"; \
+	exit $$status
 
 image:
 	docker build -t $(IMAGE) $(APP_DIR)
