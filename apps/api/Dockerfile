@@ -1,7 +1,8 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --no-fund --no-audit
+RUN --mount=type=cache,id=npm,target=/root/.npm \
+    npm ci --no-fund --no-audit
 COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
