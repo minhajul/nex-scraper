@@ -1,4 +1,4 @@
-import { logger } from './logger';
+import { errorMessage, logger } from './logger';
 import { FirecrawlClient, ScrapeResult } from './firecrawl/firecrawl.client';
 import { JobsRepository, ScrapeJobRow } from './jobs/repository';
 import { jobMarkdown } from './jobs/content';
@@ -17,29 +17,26 @@ export class ScrapeProcessor {
     private readonly uploads?: UploadConversion,
   ) {}
 
-  /** Markdown of an uploaded file: text as-is, documents through the converter. */
+  /** An uploaded file as one page under its file name: text as-is, documents through the converter. */
   private async convertUpload(job: ScrapeJobRow): Promise<ScrapeResult> {
     if (!this.uploads) throw new Error('File conversion is not set up for this worker');
     if (!job.fileKey || !job.fileName || !job.fileType) throw new Error('The uploaded file is missing');
     const fileName = job.fileName;
-    let markdown: string;
-    let converted: ScrapeResult | undefined;
     if (job.fileType.startsWith('text/')) {
-      markdown = await this.uploads.storage.getText(job.fileKey);
+      const markdown = await this.uploads.storage.getText(job.fileKey);
       if (!markdown.trim()) throw new Error(`${fileName} has no text`);
-    } else {
-      const url = await this.uploads.storage.signedGetUrl(job.fileKey);
-      try {
-        converted = await this.uploads.converter.scrapeMarkdown(url);
-      } catch (error) {
-        // Errors mention the URL; show the file name instead of the signed link.
-        const reason = error instanceof Error ? error.message : String(error);
-        throw new Error(reason.split(url).join(fileName));
-      }
-      markdown = converted.pages.map(page => page.markdown).join('\n\n');
+      return { title: fileName, pages: [{ url: fileName, title: fileName, markdown }] };
     }
-    const title = converted?.title?.trim() || fileName;
-    return { title, warning: converted?.warning, pages: [{ url: fileName, title, markdown }] };
+    const url = await this.uploads.storage.signedGetUrl(job.fileKey);
+    let converted: ScrapeResult;
+    try {
+      converted = await this.uploads.converter.scrapeMarkdown(url);
+    } catch (error) {
+      // Errors mention the URL; show the file name instead of the signed link.
+      throw new Error(errorMessage(error).split(url).join(fileName));
+    }
+    const title = converted.title?.trim() || fileName;
+    return { ...converted, title, pages: converted.pages.map(page => ({ ...page, url: fileName, title })) };
   }
 
   /**
@@ -59,14 +56,15 @@ export class ScrapeProcessor {
         : job.kind === 'upload'
           ? await this.convertUpload(job)
           : await this.firecrawl.scrapeMarkdown(job.url);
+      // Empty pages have nothing to show, search or cite, and Claude rejects empty documents.
       const pages = result.pages
+        .filter(page => page.markdown.trim())
         .map(page => ({ url: page.url, title: page.title ?? page.url, markdown: page.markdown }));
       const sizeBytes = Buffer.byteLength(jobMarkdown(job.kind, pages), 'utf8');
-      const completed = await this.repository.markCompleted(jobId, {
+      const completed = await this.repository.markCompleted(jobId, job.ownerId, {
         pages,
         sizeBytes,
         title: result.title,
-        pageCount: result.pageCount,
         pageTotal: result.pageTotal,
         warning: result.warning,
       });
@@ -77,9 +75,9 @@ export class ScrapeProcessor {
         `Job ${jobId} completed (${sizeBytes} bytes, ${pages.length} page(s))`,
       );
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorMessage(error);
       await this.repository.markFailed(jobId, reason).catch((saveError: unknown) =>
-        logger.error(`Job ${jobId}: could not record the failure: ${saveError instanceof Error ? saveError.message : String(saveError)}`),
+        logger.error(`Job ${jobId}: could not record the failure: ${errorMessage(saveError)}`),
       );
       logger.error(`Job ${jobId} failed: ${reason}`);
     }

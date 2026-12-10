@@ -1,4 +1,5 @@
 import { CRAWL_PAGE_LIMIT, CRAWL_TIMEOUT_MS, SCRAPE_TIMEOUT_MS } from '../jobs/policy';
+import { errorMessage } from '../logger';
 
 // Client for the Firecrawl v2 API as served by Firecrawl Local
 // (https://docs.firecrawl.dev/quickstarts/firecrawl-local), which runs as a
@@ -22,7 +23,7 @@ export interface ScrapePage {
 export interface ScrapeResult {
   pages: ScrapePage[];
   title?: string;
-  pageCount?: number;
+  /** For a crawl: the pages it attempted, readable or not. */
   pageTotal?: number;
   warning?: string;
 }
@@ -66,7 +67,7 @@ export class FirecrawlClient {
         signal: AbortSignal.timeout(SCRAPE_TIMEOUT_MS),
       });
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorMessage(error);
       throw new Error(`Firecrawl is unreachable at ${baseUrl}: ${reason}`);
     }
 
@@ -243,7 +244,7 @@ function collectPages(host: string, found: ReturnType<typeof readablePages>, err
   return {
     pages: [...pages].map(([url, page]) => ({ url, ...page })),
     title: `Website: ${host}`,
-    pageCount: pages.size, pageTotal: total,
+    pageTotal: total,
     warning: warning || undefined,
   };
 }

@@ -4,23 +4,12 @@ import { openJobsRuntime } from './jobs/runtime';
 import { FirecrawlClient } from './firecrawl/firecrawl.client';
 import { ScrapeProcessor } from './processor';
 import { readStorageConfig, StorageClient } from './storage/storage.client';
-import { logger } from './logger';
+import { errorMessage, logger } from './logger';
 import { writeFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS, POLL_INTERVAL_MS, REAP_INTERVAL_MS, WORKER_SHUTDOWN_TIMEOUT_MS,
 } from './jobs/policy';
-
-/** A pause that ends early when wake() is called, so shutdown doesn't wait for a poll. */
-function interruptibleSleep() {
-  let wake = () => {};
-  return {
-    sleep: (ms: number) => new Promise<void>(resolve => {
-      const timer = setTimeout(resolve, ms);
-      wake = () => { clearTimeout(timer); resolve(); };
-    }),
-    wake: () => wake(),
-  };
-}
 
 async function main(): Promise<void> {
   const env = loadWorkerEnv(process.env);
@@ -44,17 +33,17 @@ async function main(): Promise<void> {
     );
 
     // One job at a time: claim the oldest queued job, and pause briefly when there is none.
-    let stopping = false;
-    const idle = interruptibleSleep();
+    // Aborting `stopping` ends the loop, and any idle pause at once.
+    const stopping = new AbortController();
     const loop = (async () => {
-      while (!stopping) {
+      while (!stopping.signal.aborted) {
         let worked = false;
         try {
           worked = await processor.processNext();
         } catch (error) {
-          logger.error(`Claiming a job failed: ${error instanceof Error ? error.message : String(error)}`);
+          logger.error(`Claiming a job failed: ${errorMessage(error)}`);
         }
-        if (!worked && !stopping) await idle.sleep(POLL_INTERVAL_MS);
+        if (!worked) await sleep(POLL_INTERVAL_MS, undefined, { signal: stopping.signal }).catch(() => {});
       }
     })();
 
@@ -69,7 +58,7 @@ async function main(): Promise<void> {
           }
         })
         .catch((error: unknown) =>
-          logger.error(`Reaper failed: ${error instanceof Error ? error.message : String(error)}`),
+          logger.error(`Reaper failed: ${errorMessage(error)}`),
         );
     }, REAP_INTERVAL_MS);
 
@@ -78,27 +67,23 @@ async function main(): Promise<void> {
         .query('SELECT 1')
         .then(() => writeFile(HEARTBEAT_FILE, String(Date.now())))
         .catch((error: unknown) =>
-          logger.warn(`Heartbeat skipped: ${error instanceof Error ? error.message : String(error)}`),
+          logger.warn(`Heartbeat skipped: ${errorMessage(error)}`),
         );
     await beat();
     const heartbeatTimer = setInterval(() => void beat(), HEARTBEAT_INTERVAL_MS);
 
-    let shuttingDown = false;
     const shutdown = async (signal: string): Promise<void> => {
-      if (shuttingDown) return;
-      shuttingDown = true;
+      if (stopping.signal.aborted) return;
+      stopping.abort();
       logger.info(`${signal} received — draining`);
       clearInterval(reapTimer);
       clearInterval(heartbeatTimer);
       // Let the running job finish; one still running at the deadline is reaped later.
-      stopping = true;
-      idle.wake();
-      const deadline = new Promise<void>(resolve => setTimeout(resolve, WORKER_SHUTDOWN_TIMEOUT_MS).unref());
-      await Promise.race([loop, deadline]);
+      await Promise.race([loop, sleep(WORKER_SHUTDOWN_TIMEOUT_MS, undefined, { ref: false })]);
       try {
         await runtime.close();
       } catch (error) {
-        logger.error(`Shutdown failed: ${error instanceof Error ? error.message : String(error)}`);
+        logger.error(`Shutdown failed: ${errorMessage(error)}`);
       }
       process.exit(0);
     };

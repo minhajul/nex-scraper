@@ -1,3 +1,5 @@
+import type { ConfigService } from '@nestjs/config';
+
 /** The HttpOnly cookie that carries a browser's session token. */
 export const SESSION_COOKIE = 'nex_session';
 
@@ -9,6 +11,9 @@ export function sessionToken(cookieHeader?: string): string | undefined {
   }
   return undefined;
 }
+
+/** Whether the session cookie is Secure, and origins https (COOKIE_SECURE, parsed in validateApiEnv). */
+export const readCookieSecure = (config: ConfigService): boolean => config.getOrThrow<boolean>('COOKIE_SECURE');
 
 /** A Set-Cookie value for the session; an empty token with maxAge 0 clears it. */
 export function sessionCookie(token: string, maxAgeSeconds: number, secure: boolean): string {

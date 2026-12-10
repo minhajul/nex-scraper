@@ -25,10 +25,12 @@ import { ScrapeRequestDto } from "./dto/scrape-request.dto";
 import {
   ScrapeAcceptedResponse,
   ScrapeJobResponse,
+  toAcceptedResponse,
   toJobResponse,
 } from "./dto/scrape-job.dto";
 import { JobsService } from "./jobs.service";
 import { StorageService } from "../storage/storage.service";
+import { errorMessage } from "../logger";
 
 class ListQuery {
   @Type(() => Number)
@@ -76,7 +78,7 @@ export class ScrapeController {
         .get()
         ?.delete(result.fileKey)
         .catch((error: unknown) =>
-          this.logger.warn(`Could not delete ${result.fileKey}: ${error instanceof Error ? error.message : String(error)}`),
+          this.logger.warn(`Could not delete ${result.fileKey}: ${errorMessage(error)}`),
         );
     }
   }
@@ -124,12 +126,7 @@ export class ScrapeController {
       dto.mode ?? "scrape",
       request.user.id,
     );
-    return {
-      id: job.id,
-      status: job.status,
-      url: job.url,
-      statusUrl: `/api/scrape/${job.id}`,
-    };
+    return toAcceptedResponse(job);
   }
 
   @Post("scrape/:id/retry")
@@ -152,12 +149,7 @@ export class ScrapeController {
       request.user.id,
       file,
     );
-    return {
-      id: job.id,
-      status: job.status,
-      url: job.url,
-      statusUrl: `/api/scrape/${job.id}`,
-    };
+    return toAcceptedResponse(job);
   }
 
   @Get("scrape/:id")

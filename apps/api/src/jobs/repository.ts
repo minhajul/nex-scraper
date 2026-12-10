@@ -47,10 +47,21 @@ export const JOBS_TABLE_DDL = `
   );
   CREATE TABLE IF NOT EXISTS jobs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL DEFAULT 'scrape'
+      CONSTRAINT jobs_kind_check CHECK (kind IN ('scrape', 'crawl', 'upload')),
     url TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'queued'
       CONSTRAINT jobs_status_check CHECK (status IN ('queued', 'running', 'completed', 'failed')),
     title TEXT,
+    page_count INTEGER NOT NULL DEFAULT 0,
+    page_total INTEGER NOT NULL DEFAULT 0,
+    warning TEXT,
+    -- For uploads: the original file name, its object key in RustFS, size and type.
+    file_name TEXT,
+    file_key TEXT,
+    file_size BIGINT,
+    file_type TEXT,
     size_bytes INTEGER,
     error TEXT,
     attempts INTEGER NOT NULL DEFAULT 0,
@@ -60,35 +71,9 @@ export const JOBS_TABLE_DDL = `
   );
   CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs (status);
   CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs (created_at DESC);
-  ALTER TABLE jobs
-    ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'scrape' CHECK (kind IN ('scrape', 'crawl', 'upload')),
-    ADD COLUMN IF NOT EXISTS page_count INTEGER NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS page_total INTEGER NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS warning TEXT,
-    ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id),
-    ADD COLUMN IF NOT EXISTS file_name TEXT,
-    ADD COLUMN IF NOT EXISTS file_key TEXT,
-    ADD COLUMN IF NOT EXISTS file_size BIGINT,
-    ADD COLUMN IF NOT EXISTS file_type TEXT;
-  -- Databases created before uploads only allowed scrape and crawl jobs.
-  DO $$ BEGIN
-    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'jobs'::regclass AND conname = 'jobs_kind_check'
-               AND pg_get_constraintdef(oid) NOT LIKE '%upload%') THEN
-      ALTER TABLE jobs DROP CONSTRAINT jobs_kind_check;
-      ALTER TABLE jobs ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('scrape', 'crawl', 'upload'));
-    END IF;
-  END $$;
   CREATE INDEX IF NOT EXISTS idx_jobs_owner_created ON jobs(owner_id, created_at DESC, id DESC);
-  UPDATE jobs SET page_count = 1, page_total = 1
-    WHERE kind = 'scrape' AND status = 'completed' AND page_total = 0;
-  -- Every job belongs to a user. Jobs from before accounts, or made with the
-  -- removed operator key, had no owner and could no longer be reached.
-  DELETE FROM jobs WHERE owner_id IS NULL;
-  ALTER TABLE jobs ALTER COLUMN owner_id SET NOT NULL;
   -- The jobs table is the queue: workers claim the oldest queued row.
   CREATE INDEX IF NOT EXISTS idx_jobs_queued ON jobs (created_at, id) WHERE status = 'queued';
-  -- Left over from when pg-boss kept a second copy of the queue.
-  DROP SCHEMA IF EXISTS pgboss CASCADE;
   -- One row per scraped page of a user's job, searchable with Postgres full-text search.
   CREATE TABLE IF NOT EXISTS pages (
     id BIGSERIAL PRIMARY KEY,
@@ -108,17 +93,6 @@ export const JOBS_TABLE_DDL = `
   );
   CREATE INDEX IF NOT EXISTS idx_pages_search ON pages USING GIN (search);
   CREATE INDEX IF NOT EXISTS idx_pages_owner ON pages (owner_id);
-  -- Jobs used to keep a second copy of their Markdown. Copy any not in pages yet
-  -- (jobs from before pages existed) into one page each, then drop the column.
-  DO $$ BEGIN
-    IF EXISTS (SELECT 1 FROM information_schema.columns
-               WHERE table_schema = current_schema() AND table_name = 'jobs' AND column_name = 'markdown') THEN
-      INSERT INTO pages (job_id, owner_id, position, url, title, markdown)
-        SELECT j.id, j.owner_id, 1, j.url, coalesce(j.title, j.url), j.markdown FROM jobs j
-        WHERE btrim(coalesce(j.markdown, '')) <> '' AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.job_id = j.id);
-      ALTER TABLE jobs DROP COLUMN markdown;
-    END IF;
-  END $$;
   -- Saved Ask chats. job_id set: the chat is about that one scrape.
   CREATE TABLE IF NOT EXISTS chats (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -203,12 +177,12 @@ export interface StoredPage {
 }
 
 export interface CompletionResult {
-  /** The job's content: one page for a single page or file, up to 25 for a crawl. */
+  /** The job's content, none empty: one page for a single page or file, up to 25 for a crawl. */
   pages: StoredPage[];
   /** Size of the job's assembled Markdown (see jobMarkdown). */
   sizeBytes: number;
   title?: string;
-  pageCount?: number;
+  /** Pages a crawl attempted; otherwise the stored pages. */
   pageTotal?: number;
   warning?: string;
 }
@@ -273,14 +247,15 @@ export class JobsRepository {
     return result.rows[0] ? mapRow(result.rows[0]) : null;
   }
 
-  async markCompleted(id: string, result: CompletionResult): Promise<boolean> {
+  /** Stores a running job's result; false when the job is no longer running. */
+  async markCompleted(id: string, ownerId: string, result: CompletionResult): Promise<boolean> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       // Indexing up to 25 large pages can take longer than the pool's 5s
       // statement timeout; failing here would discard a finished crawl.
       await client.query(`SET LOCAL statement_timeout = '${COMPLETION_TIMEOUT}'`);
-      const updated = await client.query<{ owner_id: string }>(
+      const updated = await client.query(
         `UPDATE jobs
          SET status = 'completed',
              size_bytes = $2,
@@ -289,23 +264,23 @@ export class JobsRepository {
              error = NULL,
              finished_at = now(),
              updated_at = now()
-         WHERE id = $1 AND status = 'running'
-         RETURNING owner_id`,
+         WHERE id = $1 AND status = 'running'`,
         [
           id,
           result.sizeBytes,
           result.title ? withoutNul(result.title) : null,
-          result.pageCount ?? 1,
-          result.pageTotal ?? 1,
+          result.pages.length,
+          result.pageTotal ?? result.pages.length,
           result.warning ? capMessage(withoutNul(result.warning)) : null,
         ],
       );
-      const ownerId = updated.rows[0]?.owner_id;
-      // Empty pages have nothing to show, search or cite, and Claude rejects empty documents.
-      const pages = result.pages.filter(page => page.markdown.trim());
-      if (ownerId && pages.length) await insertPages(client, id, ownerId, pages);
+      if (updated.rowCount !== 1) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+      if (result.pages.length) await insertPages(client, id, ownerId, result.pages);
       await client.query('COMMIT');
-      return updated.rowCount === 1;
+      return true;
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
       throw error;

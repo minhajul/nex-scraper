@@ -27,6 +27,11 @@ export interface ScrapeJobResponse {
   finishedAt: string | null;
 }
 
+/** The 202 answer for a newly queued job, with where to poll it. */
+export function toAcceptedResponse(job: ScrapeJobRow): ScrapeAcceptedResponse {
+  return { id: job.id, status: job.status, url: job.url, statusUrl: `/api/scrape/${job.id}` };
+}
+
 export function toJobResponse(row: ScrapeJobRow): ScrapeJobResponse {
   return {
     id: row.id,

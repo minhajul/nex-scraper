@@ -15,6 +15,7 @@ import { SessionGuard, AuthRequest } from '../auth/session.guard';
 import { JobsService } from '../scrape/jobs.service';
 import { StorageService } from '../storage/storage.service';
 import { detectUploadType, MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES, safeFileName } from './file-types';
+import { errorMessage } from '../logger';
 
 export interface UploadAccepted {
   id: string;
@@ -82,7 +83,7 @@ export class UploadsController {
         try {
           await storage.put(key, body, type.contentType);
         } catch (error) {
-          this.logger.error(`Storing ${key} failed: ${error instanceof Error ? error.message : String(error)}`);
+          this.logger.error(`Storing ${key} failed: ${errorMessage(error)}`);
           throw new ServiceUnavailableException('File storage is unavailable. Try again shortly.');
         }
         const job = await this.jobs.enqueueScrape(fileName, 'upload', ownerId, {

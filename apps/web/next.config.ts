@@ -1,8 +1,5 @@
 import type { NextConfig } from "next";
-
-// The API's address for the /api rewrite. Rewrites are fixed when the app is built, so the
-// Docker image is built with the in-cluster address (see the Dockerfile); dev reads .env.local.
-const apiUrl = process.env.API_URL || "http://localhost:3001";
+import { API_URL } from "./src/lib/api-url";
 
 const config: NextConfig = {
   output: "standalone",
@@ -11,7 +8,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   // The browser talks to the API through this app, so the session cookie stays first-party.
   async rewrites() {
-    return [{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }];
+    return [{ source: "/api/:path*", destination: `${API_URL}/api/:path*` }];
   },
   async headers() {
     return [

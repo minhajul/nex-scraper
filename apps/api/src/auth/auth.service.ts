@@ -9,6 +9,18 @@ import { JobsService } from "../scrape/jobs.service";
 import { hashPassword, verifyPassword } from "./password";
 
 export const SESSION_SECONDS = 7 * 24 * 60 * 60;
+
+export interface User {
+  id: string;
+  email: string;
+}
+
+/** A new sign-in: the token for the session cookie, its account and lifetime in seconds. */
+export interface Session {
+  token: string;
+  user: User;
+  expiresIn: number;
+}
 const tokenHash = (token: string) =>
   createHash("sha256").update(token).digest("hex");
 const dummyHash = "00000000000000000000000000000000:" + "00".repeat(64);
@@ -70,7 +82,7 @@ export class AuthService {
     return this.createSession(user);
   }
 
-  private async createSession(user: { id: string; email: string }) {
+  private async createSession(user: User): Promise<Session> {
     const token = randomBytes(32).toString("hex");
     await this.jobs.pool.query(
       "DELETE FROM sessions WHERE expires_at <= now()",
@@ -86,9 +98,7 @@ export class AuthService {
     };
   }
 
-  async userForToken(
-    token: string,
-  ): Promise<{ id: string; email: string } | null> {
+  async userForToken(token: string): Promise<User | null> {
     if (!/^[a-f0-9]{64}$/.test(token)) return null;
     const result = await this.jobs.pool.query(
       `SELECT users.id, users.email FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = $1 AND expires_at > now()`,

@@ -13,6 +13,7 @@ import { ConfigService } from "@nestjs/config";
 import { ScrapeJobKind, ScrapeJobRow, UploadedFile } from "../jobs/repository";
 import { JobsRuntime, openJobsRuntime } from "../jobs/runtime";
 import { jobMarkdown } from "../jobs/content";
+import { errorMessage } from "../logger";
 
 @Injectable()
 export class JobsService implements OnModuleInit, OnModuleDestroy {
@@ -41,7 +42,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       this.logger.log(`Queued scrape job ${job.id} for ${url}`);
       return job;
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorMessage(error);
       this.logger.error(`Failed to queue scrape: ${reason}`);
       throw new HttpException(
         "Failed to enqueue scrape job",

@@ -5,7 +5,7 @@ import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify
 import multipart from '@fastify/multipart';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
-import { isSameOrigin } from './auth/session-cookie';
+import { isSameOrigin, readCookieSecure } from './auth/session-cookie';
 
 async function bootstrap(): Promise<void> {
 
@@ -26,7 +26,7 @@ async function bootstrap(): Promise<void> {
 
   const config = app.get(ConfigService);
   // Requests that change something must come from the app's own pages (see isSameOrigin).
-  const secure = config.get<boolean>('COOKIE_SECURE') === true;
+  const secure = readCookieSecure(config);
   app.getHttpAdapter().getInstance().addHook('onRequest', async (request, reply) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(request.method) || !request.url.startsWith('/api/')) return;
     if (!isSameOrigin(request.headers, secure)) {
