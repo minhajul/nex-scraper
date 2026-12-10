@@ -403,21 +403,24 @@ export class JobsRepository {
    * written when a job completes, so an interrupted run leaves none behind.
    */
   async reapStaleRunning(): Promise<{ requeued: string[]; failed: string[] }> {
-    const result = await this.pool.query(
+    const stale = `status = 'running' AND updated_at < now() - ($1 * interval '1 second')`;
+    const params = [STALE_JOB_SECONDS, MAX_JOB_ATTEMPTS];
+    const requeued = await this.pool.query<{ id: string }>(
       `UPDATE jobs
-       SET status = CASE WHEN attempts < $2 THEN 'queued' ELSE 'failed' END,
-           error = CASE WHEN attempts < $2 THEN NULL
-                        ELSE 'Interrupted ' || attempts || ' times (worker restart or crash); not retried again' END,
-           finished_at = CASE WHEN attempts < $2 THEN NULL ELSE now() END,
-           page_count = CASE WHEN attempts < $2 THEN 0 ELSE page_count END,
-           updated_at = now()
-       WHERE status = 'running' AND updated_at < now() - ($1 * interval '1 second')
-       RETURNING id, status`,
-      [STALE_JOB_SECONDS, MAX_JOB_ATTEMPTS],
+       SET status = 'queued', error = NULL, finished_at = NULL, page_count = 0, updated_at = now()
+       WHERE ${stale} AND attempts < $2
+       RETURNING id`,
+      params,
     );
-    const ids = (status: ScrapeJobStatus) =>
-      result.rows.filter((row) => row.status === status).map((row) => row.id as string);
-    return { requeued: ids('queued'), failed: ids('failed') };
+    const failed = await this.pool.query<{ id: string }>(
+      `UPDATE jobs
+       SET status = 'failed', error = 'Interrupted ' || attempts || ' times (worker restart or crash); not retried again',
+           finished_at = now(), updated_at = now()
+       WHERE ${stale} AND attempts >= $2
+       RETURNING id`,
+      params,
+    );
+    return { requeued: requeued.rows.map((row) => row.id), failed: failed.rows.map((row) => row.id) };
   }
 }
 

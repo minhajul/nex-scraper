@@ -77,24 +77,25 @@ test('completion, failure and progress only reach the job on the attempt that cl
 });
 
 test('the reaper requeues an interrupted job with attempts left and fails one interrupted twice', async () => {
-  const { queries, pool } = recordingPool(() => ({
-    rows: [
-      { id: 'cut-by-deploy', status: 'queued' },
-      { id: 'keeps-crashing', status: 'failed' },
-    ],
+  const { queries, pool } = recordingPool((sql) => ({
+    rows: [{ id: sql.includes("'queued'") ? 'cut-by-deploy' : 'keeps-crashing' }],
   }));
   const reaped = await new JobsRepository(pool).reapStaleRunning();
   assert.deepEqual(reaped, { requeued: ['cut-by-deploy'], failed: ['keeps-crashing'] });
-  const [{ sql, params }] = queries;
+  const [requeue, fail] = queries;
   // Stale after 210s; two attempts in all (claimNextJob counts each run).
-  assert.deepEqual(params, [210, 2]);
-  assert.match(sql, /WHERE status = 'running' AND updated_at < now\(\) - \(\$1 \* interval '1 second'\)/);
-  assert.match(sql, /status = CASE WHEN attempts < \$2 THEN 'queued' ELSE 'failed' END/);
+  for (const { sql, params } of queries) {
+    assert.deepEqual(params, [210, 2]);
+    assert.match(sql, /WHERE status = 'running' AND updated_at < now\(\) - \(\$1 \* interval '1 second'\)/);
+    assert.match(sql, /RETURNING id$/);
+  }
   // A requeued job starts clean: no error, no finish time, no progress from the cut run.
-  assert.match(sql, /error = CASE WHEN attempts < \$2 THEN NULL/);
-  assert.match(sql, /finished_at = CASE WHEN attempts < \$2 THEN NULL ELSE now\(\) END/);
-  assert.match(sql, /page_count = CASE WHEN attempts < \$2 THEN 0 ELSE page_count END/);
-  assert.match(sql, /RETURNING id, status$/);
+  assert.match(
+    requeue.sql,
+    /SET status = 'queued', error = NULL, finished_at = NULL, page_count = 0, updated_at = now\(\) WHERE .* AND attempts < \$2 /,
+  );
+  assert.match(fail.sql, /SET status = 'failed', error = 'Interrupted ' \|\| attempts \|\| ' times/);
+  assert.match(fail.sql, /finished_at = now\(\), updated_at = now\(\) WHERE .* AND attempts >= \$2 /);
 });
 
 test('pages are inserted only inside the completing transaction and never twice', async () => {
