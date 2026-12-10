@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { btn, link, resultCard, statusPill } from "../ui";
 import { Icon } from "../icon";
 import { CitationBadge, Markdown } from "./markdown";
-import type { ChatTurn, SearchResponse } from "./types";
+import type { Answer, SearchResponse } from "@nex/shared";
 
 export function UserMessage({ text }: { text: string }) {
   return (
@@ -27,7 +27,7 @@ export function AssistantShell({ children }: { children: ReactNode }) {
   );
 }
 
-export function AssistantMessage({ turn }: { turn: ChatTurn }) {
+export function AssistantMessage({ turn }: { turn: Answer }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
     await navigator.clipboard.writeText(turn.answer);

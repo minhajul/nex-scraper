@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { api, Job, active } from "@/lib/client";
+import type { JobAccepted, JobResponse } from "@nex/shared";
+import { api, active } from "@/lib/client";
 import { usePolled } from "@/lib/use-polled";
 import { useCapabilities } from "./capabilities";
 import { Alert, Glow } from "./feedback";
@@ -82,10 +83,10 @@ export function Dashboard() {
   const capabilities = useCapabilities();
   const searchEnabled = capabilities.search.enabled;
   const answersEnabled = capabilities.search.model !== null;
-  const recent = usePolled(() => api<Job[]>("scrape?limit=5"), (result) => result.some(active), []);
+  const recent = usePolled(() => api<JobResponse[]>("scrape?limit=5"), (result) => result.some(active), []);
   const jobs = recent.data ?? [];
   const [mode, setMode] = useState<keyof typeof MODES>("scrape");
-  const uploadsEnabled = capabilities.uploads?.enabled ?? false;
+  const uploadsEnabled = capabilities.uploads.enabled;
   const modes = (Object.keys(MODES) as (keyof typeof MODES)[]).filter((key) => key !== "upload" || uploadsEnabled);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -99,7 +100,7 @@ export function Dashboard() {
     setBusy(true);
     setError("");
     try {
-      const job = await api<Job>("scrape", {
+      const job = await api<JobAccepted>("scrape", {
         method: "POST",
         body: JSON.stringify({ url: targetUrl, mode }),
       });

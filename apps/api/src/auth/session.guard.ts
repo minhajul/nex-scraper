@@ -4,7 +4,8 @@ import {
   Injectable,
   UnauthorizedException,
 } from "@nestjs/common";
-import { AuthService, User } from "./auth.service";
+import type { User } from "@nex/shared";
+import { AuthService } from "./auth.service";
 import { sessionToken } from "./session-cookie";
 
 /** A request that passed SessionGuard: `user` is the signed-in account. */

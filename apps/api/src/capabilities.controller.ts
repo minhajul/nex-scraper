@@ -1,14 +1,9 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
+import type { Capabilities } from '@nex/shared';
 import { ConfigService } from '@nestjs/config';
 import { SessionGuard } from './auth/session.guard';
 import { readAnswerConfig } from './search/config';
 import { readStorageConfig } from './storage/storage.client';
-
-export interface Capabilities {
-  search: { enabled: boolean; model: string | null };
-  /** File uploads need RustFS storage configured for the API. */
-  uploads: { enabled: boolean };
-}
 
 @Controller('api/capabilities')
 @UseGuards(SessionGuard)

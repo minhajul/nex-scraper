@@ -7,13 +7,9 @@ import {
 import { createHash, randomBytes } from "node:crypto";
 import { JobsService } from "../scrape/jobs.service";
 import { hashPassword, verifyPassword } from "./password";
+import type { User } from "@nex/shared";
 
 export const SESSION_SECONDS = 7 * 24 * 60 * 60;
-
-export interface User {
-  id: string;
-  email: string;
-}
 
 /** A new sign-in: the token for the session cookie, its account and lifetime in seconds. */
 export interface Session {

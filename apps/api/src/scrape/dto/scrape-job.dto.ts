@@ -1,38 +1,12 @@
+import type { JobAccepted, JobResponse } from '@nex/shared';
 import { ScrapeJobRow } from '../../jobs/repository';
 
-export interface ScrapeAcceptedResponse {
-  id: string;
-  status: string;
-  url: string;
-  statusUrl: string;
-}
-
-export interface ScrapeJobResponse {
-  id: string;
-  url: string;
-  status: ScrapeJobRow['status'];
-  kind: ScrapeJobRow['kind'];
-  pageCount: number;
-  pageTotal: number;
-  warning: string | null;
-  title: string | null;
-  /** For uploads: the original file name and its size in bytes. */
-  fileName: string | null;
-  fileSize: number | null;
-  sizeBytes: number | null;
-  error: string | null;
-  attempts: number;
-  createdAt: string;
-  updatedAt: string;
-  finishedAt: string | null;
-}
-
 /** The 202 answer for a newly queued job, with where to poll it. */
-export function toAcceptedResponse(job: ScrapeJobRow): ScrapeAcceptedResponse {
+export function toAcceptedResponse(job: ScrapeJobRow): JobAccepted {
   return { id: job.id, status: job.status, url: job.url, statusUrl: `/api/scrape/${job.id}` };
 }
 
-export function toJobResponse(row: ScrapeJobRow): ScrapeJobResponse {
+export function toJobResponse(row: ScrapeJobRow): JobResponse {
   return {
     id: row.id,
     url: row.url,

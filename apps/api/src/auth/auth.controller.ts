@@ -12,6 +12,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import type { FastifyReply } from "fastify";
 import { IsEmail, IsString, MaxLength, MinLength } from "class-validator";
+import type { AuthResponse, User } from "@nex/shared";
 import { AuthService, Session } from "./auth.service";
 import { SessionGuard, AuthRequest } from "./session.guard";
 import { readCookieSecure, sessionCookie, sessionToken } from "./session-cookie";
@@ -35,7 +36,7 @@ export class AuthController {
   ) {}
 
   /** Signs the browser in: the session token goes only into an HttpOnly cookie. */
-  private signIn(reply: FastifyReply, session: Session) {
+  private signIn(reply: FastifyReply, session: Session): AuthResponse {
     reply.header("set-cookie", sessionCookie(session.token, session.expiresIn, readCookieSecure(this.config)));
     return { user: session.user };
   }
@@ -66,7 +67,7 @@ export class AuthController {
   @Get("me")
   @UseGuards(SessionGuard)
   @Header("Cache-Control", "no-store")
-  me(@Req() request: AuthRequest) {
+  me(@Req() request: AuthRequest): User {
     return request.user;
   }
 

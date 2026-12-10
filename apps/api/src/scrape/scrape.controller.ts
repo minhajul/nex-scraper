@@ -22,12 +22,8 @@ import { Type } from "class-transformer";
 import { IsInt, Max, Min } from "class-validator";
 import { SessionGuard, AuthRequest } from "../auth/session.guard";
 import { ScrapeRequestDto } from "./dto/scrape-request.dto";
-import {
-  ScrapeAcceptedResponse,
-  ScrapeJobResponse,
-  toAcceptedResponse,
-  toJobResponse,
-} from "./dto/scrape-job.dto";
+import type { JobAccepted, JobContent, JobResponse } from "@nex/shared";
+import { toAcceptedResponse, toJobResponse } from "./dto/scrape-job.dto";
 import { JobsService } from "./jobs.service";
 import { StorageService } from "../storage/storage.service";
 import { errorMessage } from "../logger";
@@ -88,7 +84,7 @@ export class ScrapeController {
   async recent(
     @Req() request: AuthRequest,
     @Query() query: ListQuery,
-  ): Promise<ScrapeJobResponse[]> {
+  ): Promise<JobResponse[]> {
     return (
       await this.jobs.listRecentJobs(
         request.user.id,
@@ -106,7 +102,7 @@ export class ScrapeController {
     @Req() request: AuthRequest,
     @Query("download") download: string | undefined,
     @Res({ passthrough: true }) reply: FastifyReply,
-  ): Promise<{ markdown: string } | string> {
+  ): Promise<JobContent | string> {
     const content = await this.jobs.getContent(id, request.user.id);
     if (download !== "1") return content;
     reply
@@ -120,7 +116,7 @@ export class ScrapeController {
   async scrape(
     @Body() dto: ScrapeRequestDto,
     @Req() request: AuthRequest,
-  ): Promise<ScrapeAcceptedResponse> {
+  ): Promise<JobAccepted> {
     const job = await this.jobs.enqueueScrape(
       dto.url,
       dto.mode ?? "scrape",
@@ -134,7 +130,7 @@ export class ScrapeController {
   async retry(
     @Param("id", ParseUUIDPipe) id: string,
     @Req() request: AuthRequest,
-  ): Promise<ScrapeAcceptedResponse> {
+  ): Promise<JobAccepted> {
     const previous = await this.jobs.getJob(id, request.user.id);
     if (!previous) throw new NotFoundException("Scrape job not found");
     if (previous.status !== "failed")
@@ -156,7 +152,7 @@ export class ScrapeController {
   async status(
     @Param("id", ParseUUIDPipe) id: string,
     @Req() request: AuthRequest,
-  ): Promise<ScrapeJobResponse> {
+  ): Promise<JobResponse> {
     const job = await this.jobs.getJob(id, request.user.id);
     if (!job) {
       throw new NotFoundException(`Scrape job ${id} not found`);

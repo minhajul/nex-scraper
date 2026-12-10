@@ -1,37 +1,11 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseError } from 'pg';
 import { JobsService } from '../scrape/jobs.service';
-import { AskCitation, AskResponse, AskService } from './ask.service';
+import type { Answer, AskResponse, ChatSummary, SavedChat } from '@nex/shared';
+import { AskService } from './ask.service';
 
 /** A chat holds at most this many questions; the API replays them all with each new one. */
 export const MAX_CHAT_TURNS = 10;
-
-export interface ChatTurn {
-  question: string;
-  answer: string;
-  citations: AskCitation[];
-  sourceIds: string[];
-  createdAt: string;
-}
-
-export interface ChatSummary {
-  id: string;
-  title: string;
-  /** The scrape this chat is about, or null for a chat about all scrapes. */
-  jobId: string | null;
-  jobTitle: string | null;
-  turnCount: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface Chat extends ChatSummary {
-  turns: ChatTurn[];
-}
-
-export interface ChatAnswer extends AskResponse {
-  chatId: string;
-}
 
 const SUMMARY_SQL = `
   SELECT c.id, c.title, c.job_id, COALESCE(j.title, j.url) AS job_title, c.created_at, c.updated_at,
@@ -68,7 +42,7 @@ export class ChatsService {
    * Answers a question in a saved chat. Without `chatId` a new chat is started
    * (about `jobId` when given); it is saved only once the first answer exists.
    */
-  async ask(question: string, ownerId: string, options: { chatId?: string; jobId?: string; topK?: number } = {}): Promise<ChatAnswer> {
+  async ask(question: string, ownerId: string, options: { chatId?: string; jobId?: string; topK?: number } = {}): Promise<AskResponse> {
     if (!options.chatId) {
       // A chat about one scrape must be about the owner's own scrape.
       if (options.jobId && !(await this.jobs.getJob(options.jobId, ownerId))) {
@@ -109,7 +83,7 @@ export class ChatsService {
     return result.rows.map(toSummary);
   }
 
-  async get(ownerId: string, chatId: string): Promise<Chat | null> {
+  async get(ownerId: string, chatId: string): Promise<SavedChat | null> {
     const chat = await this.jobs.pool.query(`${SUMMARY_SQL} WHERE c.id = $1 AND c.owner_id = $2`, [chatId, ownerId]);
     if (!chat.rows[0]) return null;
     const turns = await this.jobs.pool.query(
@@ -133,7 +107,7 @@ export class ChatsService {
     if (result.rowCount !== 1) throw new NotFoundException('Chat not found');
   }
 
-  private insertTurn(query: Query, chatId: string, position: number, answer: AskResponse) {
+  private insertTurn(query: Query, chatId: string, position: number, answer: Answer) {
     return query(
       `INSERT INTO chat_turns (chat_id, position, question, answer, citations, source_ids) VALUES ($1, $2, $3, $4, $5::jsonb, $6)`,
       [chatId, position, answer.question, answer.answer, JSON.stringify(answer.citations), answer.sourceIds],

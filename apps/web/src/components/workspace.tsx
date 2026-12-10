@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { api, Capabilities } from "@/lib/client";
+import type { Capabilities } from "@nex/shared";
+import { api } from "@/lib/client";
 import { CapabilitiesProvider } from "./capabilities";
 import { Alert } from "./feedback";
 import { btn, iconTile } from "./ui";
