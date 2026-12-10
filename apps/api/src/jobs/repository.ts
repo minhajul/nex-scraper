@@ -72,8 +72,10 @@ export const JOBS_TABLE_DDL = `
   CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs (status);
   CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs (created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_jobs_owner_created ON jobs(owner_id, created_at DESC, id DESC);
-  -- The jobs table is the queue: workers claim the oldest queued row.
+  -- The jobs table is the queue: workers claim the oldest queued row (see claimNextJob).
   CREATE INDEX IF NOT EXISTS idx_jobs_queued ON jobs (created_at, id) WHERE status = 'queued';
+  -- Each user's unfinished jobs, which the per-user limit counts (an index-only scan).
+  CREATE INDEX IF NOT EXISTS idx_jobs_owner_active ON jobs (owner_id, status) WHERE status IN ('queued', 'running');
   -- One row per scraped page of a user's job, searchable with Postgres full-text search.
   CREATE TABLE IF NOT EXISTS pages (
     id BIGSERIAL PRIMARY KEY,
@@ -215,17 +217,45 @@ export class JobsRepository {
     return result.rows.map(mapRow);
   }
 
+  /** How many jobs the owner has queued or running (see MAX_ACTIVE_JOBS_PER_USER). */
+  async countActiveJobs(ownerId: string): Promise<number> {
+    const result = await this.pool.query(
+      `SELECT count(*)::int AS active FROM jobs WHERE owner_id = $1 AND status IN ('queued', 'running')`,
+      [ownerId],
+    );
+    return result.rows[0]?.active ?? 0;
+  }
+
   /**
-   * Marks the oldest queued job running and returns it, or null when none is queued.
-   * SKIP LOCKED lets several workers claim at once without ever taking the same job.
+   * Marks the next queued job running and returns it, or null when none is queued.
+   *
+   * Fair across users: the oldest queued job whose owner has nothing running
+   * yet, so one user's 20 queued scrapes don't hold up everyone else's. When
+   * every owner with queued work already has a job running, the oldest queued
+   * job overall. SKIP LOCKED lets several workers claim at once without ever
+   * taking the same job (two may still start jobs of one owner together;
+   * fairness is best effort, never a double claim).
+   *
+   * Plan (checked with EXPLAIN ANALYZE on Postgres 16, 200k jobs): each
+   * subquery walks idx_jobs_queued in (created_at, id) order and stops at its
+   * first match, as the single query before did. The NOT EXISTS is an anti
+   * join against the running rows, read once through idx_jobs_status (one per
+   * worker at most). COALESCE evaluates its arguments lazily, so the fallback
+   * subquery only runs, and only locks a row, when no fair candidate was found
+   * (its InitPlan shows "never executed" otherwise).
    */
   async claimNextJob(): Promise<ScrapeJobRow | null> {
     const result = await this.pool.query(
       `UPDATE jobs
        SET status = 'running', attempts = attempts + 1, error = NULL,
            finished_at = NULL, updated_at = now()
-       WHERE id = (SELECT id FROM jobs WHERE status = 'queued'
-                   ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
+       WHERE id = COALESCE(
+         (SELECT q.id FROM jobs q
+          WHERE q.status = 'queued'
+            AND NOT EXISTS (SELECT 1 FROM jobs r WHERE r.owner_id = q.owner_id AND r.status = 'running')
+          ORDER BY q.created_at, q.id LIMIT 1 FOR UPDATE SKIP LOCKED),
+         (SELECT id FROM jobs WHERE status = 'queued'
+          ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED))
        RETURNING ${COLUMNS}`,
     );
     return result.rows[0] ? mapRow(result.rows[0]) : null;

@@ -40,7 +40,7 @@ export class ScrapeProcessor {
   }
 
   /**
-   * Claims the oldest queued job and runs it to completion or failure.
+   * Claims the next queued job (see claimNextJob) and runs it to completion or failure.
    * Returns false when no job was queued. A job's own failure is recorded on it and
    * logged here; only errors claiming a job (such as a database outage) are thrown.
    */

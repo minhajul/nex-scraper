@@ -37,7 +37,7 @@ async function main(): Promise<void> {
       uploads,
     );
 
-    // One job at a time: claim the oldest queued job, and pause briefly when there is none.
+    // One job at a time: claim the next queued job, and pause briefly when there is none.
     // Aborting `stopping` ends the loop, and any idle pause at once.
     const stopping = new AbortController();
     const loop = (async () => {
