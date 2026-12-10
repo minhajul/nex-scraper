@@ -3,7 +3,7 @@ set -euo pipefail
 
 NAMESPACE="nex-scraper"
 FIRECRAWL_LOCAL_VERSION="${FIRECRAWL_LOCAL_VERSION:-0.1.1}"
-# Set to true to install Chrome in the Firecrawl Local image (see README: Enabling JavaScript rendering).
+# Set to true to install Chrome in the Firecrawl Local image, so pages that need JavaScript render.
 FIRECRAWL_WITH_CHROME="${FIRECRAWL_WITH_CHROME:-false}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
@@ -52,8 +52,7 @@ apply_layer() { kube apply -k "$1" --prune -l "nex-scraper/layer=$2" "${PRUNABLE
 image_exists() { docker image inspect "$1" >/dev/null 2>&1; }
 short_hash() { if command -v shasum >/dev/null; then shasum -a 256; else sha256sum; fi | cut -c1-12; }
 
-# Image builds run in the background, each logging to its own file and reporting when it ends.
-# Inside a job set -e is off, so the build functions chain their steps with && or || return.
+# set -e is off inside background jobs, so the build functions chain their steps with && or || return.
 PIDS=""
 start_job() { # start_job NAME DESCRIPTION COMMAND...
   local name="$1" start=$SECONDS
@@ -112,7 +111,7 @@ cleanup() {
 }
 
 # The one allow-list of clusters: make's kubectl targets run ./deploy.sh check-context first,
-# which stops here. CONTEXT=... picks a context other than the current one.
+# which stops here.
 command -v kubectl >/dev/null || die "kubectl is required."
 CONTEXT="${CONTEXT:-$(kubectl config current-context)}"
 case "$CONTEXT" in

@@ -1,4 +1,3 @@
-/** Fakes shared by several test files. */
 const assert = require('node:assert/strict');
 const { buffer } = require('node:stream/consumers');
 
