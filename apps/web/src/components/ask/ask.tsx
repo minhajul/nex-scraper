@@ -68,6 +68,7 @@ export function Ask({ scrapeId, chatId }: { scrapeId?: string; chatId?: string }
           }}
           onNewChat={(scope) => show({ scope })}
           onToggleList={answersEnabled ? () => setListOpen((open) => !open) : undefined}
+          listOpen={listOpen}
         />
       </section>
     </>

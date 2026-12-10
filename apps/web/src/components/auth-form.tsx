@@ -92,6 +92,8 @@ export function AuthForm({ register = false }: { register?: boolean }) {
                 autoComplete="email"
                 maxLength={254}
                 required
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? "auth-error" : undefined}
               />
             </div>
             <div>
@@ -108,10 +110,18 @@ export function AuthForm({ register = false }: { register?: boolean }) {
                 maxLength={128}
                 placeholder={register ? "At least 10 characters" : "Your password"}
                 required
+                aria-invalid={error ? true : undefined}
+                aria-describedby={
+                  [register && "password-hint", error && "auth-error"].filter(Boolean).join(" ") || undefined
+                }
               />
-              {register && <span className="mt-1.5 block text-xs text-slate-500">Use at least 10 characters.</span>}
+              {register && (
+                <span id="password-hint" className="mt-1.5 block text-xs text-slate-500">
+                  Use at least 10 characters.
+                </span>
+              )}
             </div>
-            {error && <Alert>{error}</Alert>}
+            {error && <Alert id="auth-error">{error}</Alert>}
             <button type="submit" className={`${btn("primary", "lg")} mt-1 w-full`} disabled={busy}>
               {busy ? (
                 <>

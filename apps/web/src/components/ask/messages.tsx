@@ -125,7 +125,7 @@ export function Passages({ response }: { response: SearchResponse }) {
                 View scrape <Icon name="arrow" size={14} />
               </Link>
             </div>
-            <SourceLink url={result.url} className="mt-1 block text-xs wrap-anywhere text-slate-400" />
+            <SourceLink url={result.url} className="mt-1 block text-xs wrap-anywhere text-slate-500" />
             <p className="mt-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap wrap-anywhere text-slate-600">
               {result.text}
             </p>

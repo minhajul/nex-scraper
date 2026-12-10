@@ -103,7 +103,7 @@ function JobTable({ jobs }: { jobs: JobResponse[] }) {
                     <strong className="block max-w-[280px] truncate text-[13px] font-medium text-slate-900 max-md:max-w-[150px]">
                       {job.title || job.fileName || safeHostname(job.url)}
                     </strong>
-                    <small className="block max-w-[280px] truncate text-xs text-slate-400 max-md:max-w-[150px]">
+                    <small className="block max-w-[280px] truncate text-xs text-slate-500 max-md:max-w-[150px]">
                       {job.kind === "upload" && job.fileSize !== null
                         ? `${job.fileName} · ${fileSize(job.fileSize)}`
                         : job.url}

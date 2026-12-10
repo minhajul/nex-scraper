@@ -8,9 +8,12 @@ export function Alert({
   onRetry,
   retrying = false,
   className = "",
+  id,
   children,
 }: {
   variant?: AlertVariant;
+  /** For an input's aria-describedby. */
+  id?: string;
   onRetry?: () => void;
   retrying?: boolean;
   className?: string;
@@ -18,6 +21,7 @@ export function Alert({
 }) {
   return (
     <div
+      id={id}
       className={`${alert(variant, onRetry ? "center" : "start")} ${className}`}
       role={variant === "error" ? "alert" : undefined}
     >
