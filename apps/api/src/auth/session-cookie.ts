@@ -3,11 +3,14 @@ import type { ConfigService } from '@nestjs/config';
 /** The HttpOnly cookie that carries a browser's session token. */
 export const SESSION_COOKIE = 'nex_session';
 
-/** The session token from a Cookie header, if there is one. */
+/**
+ * The session token from a Cookie header, if there is one. Tokens are hex, so the value
+ * is used as sent, not URI-decoded: a malformed one is just an unknown token.
+ */
 export function sessionToken(cookieHeader?: string): string | undefined {
   for (const part of cookieHeader?.split(';') ?? []) {
     const [name, ...value] = part.trim().split('=');
-    if (name === SESSION_COOKIE) return decodeURIComponent(value.join('=')) || undefined;
+    if (name === SESSION_COOKIE) return value.join('=') || undefined;
   }
   return undefined;
 }
