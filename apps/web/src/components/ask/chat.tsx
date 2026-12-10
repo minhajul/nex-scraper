@@ -2,7 +2,8 @@
 import type { Answer, AskResponse, JobKind, JobResponse, SavedChat, SearchResponse } from "@nex/shared";
 import Link from "next/link";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { api, LONG_TIMEOUT_MS } from "@/lib/client";
+import { LONG_TIMEOUT_MS } from "@/lib/api-url";
+import { api } from "@/lib/client";
 import { Alert } from "../feedback";
 import { Icon } from "../icon";
 import { btn, loader, segment, segmented } from "../ui";

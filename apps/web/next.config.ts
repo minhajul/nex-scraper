@@ -1,10 +1,10 @@
 import type { NextConfig } from "next";
-import { API_URL } from "./src/lib/api-url";
+import { API_URL, LONG_TIMEOUT_MS } from "./src/lib/api-url";
 
 const config: NextConfig = {
   output: "standalone",
   // Ask waits for Claude to read whole pages; the API's own answer budget is 180s.
-  experimental: { cpus: 2, proxyTimeout: 200_000 },
+  experimental: { cpus: 2, proxyTimeout: LONG_TIMEOUT_MS },
   poweredByHeader: false,
   // The browser talks to the API through this app, so the session cookie stays first-party.
   async rewrites() {
