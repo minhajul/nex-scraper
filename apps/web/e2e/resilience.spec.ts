@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 // A throwaway account; `make e2e` removes accounts like this one after the run.
-const email = `e2e-${Date.now()}@example.test`;
+// Unique per test file: specs load in the same millisecond.
+const email = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
 const password = "correct-horse-battery";
 
 test("the dashboard shows a failed list as an error, then recovers on its own", async ({ page }) => {
@@ -23,7 +24,8 @@ test("the dashboard shows a failed list as an error, then recovers on its own", 
   await expect(page.getByText("We couldn’t load your scrapes")).toBeVisible();
   await expect(page.getByText("The API is unavailable. Please try again shortly.")).toBeVisible();
   await expect(page.getByText("Your collection starts here")).toBeHidden();
-  await expect(page.getByRole("alert")).toHaveCount(1);
+  // Inside the page itself; Next's route announcer is a separate alert outside <main>.
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(1);
 
   // Polling keeps retrying, so the list comes back without a reload. A new account has no scrapes yet.
   failing = false;

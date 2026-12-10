@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 // A throwaway account; `make e2e` removes accounts like this one after the run.
-const email = `e2e-${Date.now()}@example.test`;
+// Unique per test file: specs load in the same millisecond.
+const email = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
 const password = "correct-horse-battery";
 const exampleText = "This domain is for use in documentation examples";
 
