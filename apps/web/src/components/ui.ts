@@ -1,7 +1,5 @@
-// Shared Tailwind class sets for patterns used across many screens.
-// Variants never repeat a utility from the base, so combining them is safe.
-// Call sites only add layout (margin, width, responsive visibility); anything
-// that would conflict with a base utility belongs in a variant here instead.
+// Variants never repeat a utility from the base, so combining them is safe. Call sites only add
+// layout (margin, width, responsive visibility); anything conflicting with the base is a variant here.
 
 type Variant = "primary" | "secondary" | "ghost" | "inverse" | "danger";
 type Size = "lg" | "md" | "sm" | "icon" | "toolbar";
@@ -13,7 +11,6 @@ const variants: Record<Variant, string> = {
   ghost: "text-slate-600 not-disabled:hover:bg-slate-100 not-disabled:hover:text-slate-900",
   // For use on brand-colored surfaces.
   inverse: "bg-white text-brand-700 shadow-soft not-disabled:hover:bg-brand-50",
-  // Destructive actions such as deleting.
   danger:
     "bg-white text-rose-600 shadow-soft ring-1 ring-rose-200 ring-inset not-disabled:hover:bg-rose-50 not-disabled:hover:text-rose-700",
 };
@@ -50,7 +47,6 @@ const loaderBase = "inline-block shrink-0 animate-spin rounded-full border-2 bor
 // Inherits the surrounding text color, sized for buttons.
 export const loader = `${loaderBase} size-4 opacity-80`;
 
-// Standalone page or panel spinner.
 export const pageLoader = `${loaderBase} size-5 text-brand-500`;
 
 export const card = "rounded-2xl border border-slate-200/70 bg-white shadow-soft";
@@ -122,7 +118,7 @@ export const chip =
 
 type SegmentSize = "md" | "sm";
 
-/** A row of mutually exclusive options. "sm" is as tall as `btn(…, "sm")` and toolbar buttons, to sit beside them. */
+/** "sm" is as tall as `btn(…, "sm")` and toolbar buttons, to sit beside them. */
 export function segmented(size: SegmentSize = "md") {
   return `inline-flex items-center bg-slate-100/80 ring-1 ring-slate-200/60 ring-inset ${
     size === "sm" ? "h-8 gap-0.5 rounded-lg p-0.5" : "gap-1 rounded-xl p-1"
@@ -137,5 +133,4 @@ export function segment(selected: boolean, size: SegmentSize = "md") {
 
 export const inlineCode = "rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-600";
 
-// Bordered result card used in search answers and passage lists.
 export const resultCard = "rounded-xl border border-slate-200/80 bg-white transition-colors hover:border-brand-200";

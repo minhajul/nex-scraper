@@ -13,7 +13,6 @@ const MAX_FILES = 10;
 const MAX_BYTES = 25 * 1024 * 1024;
 const ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.epub,.txt,.md,.markdown,.csv";
 
-/** Pick or drop up to 10 documents; each becomes its own job, converted to Markdown. */
 export function UploadForm() {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);

@@ -18,10 +18,9 @@ const MODES = [
   ["search", "search", "Search"],
 ] as const;
 
-/** A chat holds up to this many questions (the API's limit). */
+/** The API's limit on questions per chat. */
 const MAX_CHAT_TURNS = 10;
 
-/** What a scrape-scoped chat is about, in words. */
 const scopeNoun = (kind: JobKind | null) =>
   kind === "crawl" ? "website" : kind === "upload" ? "file" : kind === "scrape" ? "page" : "source";
 
@@ -91,7 +90,6 @@ export function Chat({
       .finally(() => setLoadingChat(false));
   }, [initialChatId]);
 
-  // The scraped page, website or file this chat is about.
   useEffect(() => {
     if (!scope) return;
     api<JobResponse>(`scrape/${scope}`)
@@ -102,7 +100,6 @@ export function Chat({
       .catch((err: Error) => setScopeError(err.message));
   }, [scope]);
 
-  // Keep the newest message in view.
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll again whenever a message, answer or error appears.
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });

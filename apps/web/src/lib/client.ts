@@ -1,7 +1,6 @@
 import type { Capabilities, JobKind, JobResponse } from "@nex/shared";
 import { loginUrl } from "./next-path";
 
-/** How long a request may take before it fails, unless the caller passes its own `timeout`. */
 const DEFAULT_TIMEOUT_MS = 30_000;
 const TIMEOUT_MESSAGE = "The request timed out. Please try again.";
 const UNAVAILABLE_MESSAGE = "The API is unavailable. Please try again shortly.";
@@ -58,10 +57,8 @@ export async function api<T>(
   return body as T;
 }
 
-/** A job or chat id, as the API makes them. */
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** A job's name to show: its title, else its file name, else its URL (shortened by `formatUrl`). */
 export const jobName = (
   job: Pick<JobResponse, "title" | "fileName" | "url">,
   formatUrl: (url: string) => string = (url) => url,
@@ -74,12 +71,10 @@ export const NO_CAPABILITIES: Capabilities = {
   uploads: { enabled: false },
 };
 
-/** Icon and label for a job's kind. */
 export const kindIcon = (kind: JobKind) => (kind === "crawl" ? "globe" : kind === "upload" ? "upload" : "files");
 export const kindLabel = (kind: JobKind) =>
   kind === "crawl" ? "Website crawl" : kind === "upload" ? "Uploaded file" : "Single page";
 
-/** Size in KB or MB for display. */
 export const fileSize = (bytes: number) =>
   bytes >= 1024 * 1024
     ? `${(bytes / 1024 / 1024).toFixed(1)} MB`

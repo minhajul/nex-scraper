@@ -2,7 +2,6 @@ import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { btn, card, iconTile } from "@/components/ui";
 
-/** An unknown scrape id, or one that was deleted. Shown inside the workspace. */
 export default function ScrapeNotFound() {
   return (
     <section className={`${card} flex flex-col items-center px-6 py-16 text-center max-md:px-4 max-md:py-12`}>
