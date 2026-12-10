@@ -2,7 +2,7 @@
 set -euo pipefail
 
 NAMESPACE="nex-scraper"
-FIRECRAWL_LOCAL_VERSION="${FIRECRAWL_LOCAL_VERSION:-0.1.0}"
+FIRECRAWL_LOCAL_VERSION="${FIRECRAWL_LOCAL_VERSION:-0.1.1}"
 # Set to true to install Chrome in the Firecrawl Local image (see README: Enabling JavaScript rendering).
 FIRECRAWL_WITH_CHROME="${FIRECRAWL_WITH_CHROME:-false}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
