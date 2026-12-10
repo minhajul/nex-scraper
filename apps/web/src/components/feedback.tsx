@@ -1,4 +1,4 @@
-import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Icon } from "./icon";
 import { type AlertVariant, alert, btn, iconTile, pageLoader } from "./ui";
 
@@ -96,14 +96,23 @@ export function ErrorState({
   );
 }
 
+// Classes, not a style attribute: the Content-Security-Policy allows no inline styles.
+const glows = {
+  white: "[--glow:var(--color-white)]",
+  "brand-100": "[--glow:var(--color-brand-100)]",
+  "brand-200": "[--glow:var(--color-brand-200)]",
+  "sky-100": "[--glow:var(--color-sky-100)]",
+  "sky-300": "[--glow:var(--color-sky-300)]",
+  "pink-100": "[--glow:var(--color-pink-100)]",
+};
+
 // Soft decorative glow. A radial gradient instead of a blur filter, so it is
 // free to paint and never needs its own compositing layer.
-export function Glow({ color, className }: { color: string; className: string }) {
+export function Glow({ color, className }: { color: keyof typeof glows; className: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`pointer-events-none absolute rounded-full bg-[radial-gradient(closest-side,var(--glow),transparent)] ${className}`}
-      style={{ "--glow": `var(--color-${color})` } as CSSProperties}
+      className={`pointer-events-none absolute rounded-full bg-[radial-gradient(closest-side,var(--glow),transparent)] ${glows[color]} ${className}`}
     />
   );
 }
