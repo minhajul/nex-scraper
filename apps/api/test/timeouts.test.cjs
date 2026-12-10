@@ -52,7 +52,7 @@ test('Firecrawl requests v2 markdown and passes page warnings through', async t 
     });
   });
   assert.deepEqual(await new FirecrawlClient({ baseUrl: endpoint, apiKey: 'test' }).scrapeMarkdown('https://example.com/'),
-    { markdown: '# Shell', title: 'App', warning: 'This page builds its content with JavaScript.',
+    { title: 'App', warning: 'This page builds its content with JavaScript.',
       pages: [{ url: 'https://example.com/', markdown: '# Shell', title: 'App' }] });
 });
 

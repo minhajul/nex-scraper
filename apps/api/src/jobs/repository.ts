@@ -66,8 +66,6 @@ export const JOBS_TABLE_DDL = `
     ADD COLUMN IF NOT EXISTS page_total INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS warning TEXT,
     ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id),
-    -- The scraped Markdown; all pages of a crawl combined.
-    ADD COLUMN IF NOT EXISTS markdown TEXT,
     ADD COLUMN IF NOT EXISTS file_name TEXT,
     ADD COLUMN IF NOT EXISTS file_key TEXT,
     ADD COLUMN IF NOT EXISTS file_size BIGINT,
@@ -110,6 +108,17 @@ export const JOBS_TABLE_DDL = `
   );
   CREATE INDEX IF NOT EXISTS idx_pages_search ON pages USING GIN (search);
   CREATE INDEX IF NOT EXISTS idx_pages_owner ON pages (owner_id);
+  -- Jobs used to keep a second copy of their Markdown. Copy any not in pages yet
+  -- (jobs from before pages existed) into one page each, then drop the column.
+  DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = current_schema() AND table_name = 'jobs' AND column_name = 'markdown') THEN
+      INSERT INTO pages (job_id, owner_id, position, url, title, markdown)
+        SELECT j.id, j.owner_id, 1, j.url, coalesce(j.title, j.url), j.markdown FROM jobs j
+        WHERE btrim(coalesce(j.markdown, '')) <> '' AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.job_id = j.id);
+      ALTER TABLE jobs DROP COLUMN markdown;
+    END IF;
+  END $$;
   -- Saved Ask chats. job_id set: the chat is about that one scrape.
   CREATE TABLE IF NOT EXISTS chats (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -194,10 +203,10 @@ export interface StoredPage {
 }
 
 export interface CompletionResult {
-  /** The scraped Markdown; all pages of a crawl combined. */
-  markdown: string;
-  /** Pages saved for search and Q&A when the job belongs to a user. */
-  pages?: StoredPage[];
+  /** The job's content: one page for a single page or file, up to 25 for a crawl. */
+  pages: StoredPage[];
+  /** Size of the job's assembled Markdown (see jobMarkdown). */
+  sizeBytes: number;
   title?: string;
   pageCount?: number;
   pageTotal?: number;
@@ -274,8 +283,7 @@ export class JobsRepository {
       const updated = await client.query<{ owner_id: string }>(
         `UPDATE jobs
          SET status = 'completed',
-             markdown = $2,
-             size_bytes = octet_length($2),
+             size_bytes = $2,
              title = $3,
              page_count = $4, page_total = $5, warning = $6,
              error = NULL,
@@ -285,7 +293,7 @@ export class JobsRepository {
          RETURNING owner_id`,
         [
           id,
-          withoutNul(result.markdown),
+          result.sizeBytes,
           result.title ? withoutNul(result.title) : null,
           result.pageCount ?? 1,
           result.pageTotal ?? 1,
@@ -293,8 +301,8 @@ export class JobsRepository {
         ],
       );
       const ownerId = updated.rows[0]?.owner_id;
-      // Empty pages have nothing to search or cite, and Claude rejects empty documents.
-      const pages = result.pages?.filter(page => page.markdown.trim()) ?? [];
+      // Empty pages have nothing to show, search or cite, and Claude rejects empty documents.
+      const pages = result.pages.filter(page => page.markdown.trim());
       if (ownerId && pages.length) await insertPages(client, id, ownerId, pages);
       await client.query('COMMIT');
       return updated.rowCount === 1;
@@ -344,14 +352,23 @@ export class JobsRepository {
     }
   }
 
-  /** The Markdown of a job, if it exists and belongs to the owner. */
-  async getMarkdown(id: string, ownerId: string): Promise<{ status: ScrapeJobStatus; markdown: string | null } | null> {
+  /** A job's status and kind with its pages in order, if it exists and belongs to the owner. */
+  async getContent(id: string, ownerId: string): Promise<{ status: ScrapeJobStatus; kind: ScrapeJobKind; pages: StoredPage[] } | null> {
     const result = await this.pool.query(
-      `SELECT status, markdown FROM jobs WHERE id = $1 AND owner_id = $2`,
+      `SELECT j.status, j.kind, p.url, p.title, p.markdown
+       FROM jobs j LEFT JOIN pages p ON p.job_id = j.id
+       WHERE j.id = $1 AND j.owner_id = $2
+       ORDER BY p.position`,
       [id, ownerId],
     );
-    const row = result.rows[0];
-    return row ? { status: row.status, markdown: row.markdown ?? null } : null;
+    const [first] = result.rows;
+    if (!first) return null;
+    return {
+      status: first.status,
+      kind: first.kind,
+      pages: result.rows.filter(row => row.markdown !== null)
+        .map(row => ({ url: row.url, title: row.title, markdown: row.markdown })),
+    };
   }
 
   async updateCrawlProgress(id: string, completed: number): Promise<void> {
