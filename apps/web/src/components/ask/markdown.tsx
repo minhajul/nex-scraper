@@ -158,14 +158,14 @@ function components(size: Size): Components {
     td: ({ node, style, ...props }) => (
       <td {...props} className={`border-t border-slate-100 px-3 py-2 align-top ${align(style)}`} />
     ),
+    // urlTransform has already dropped any href that isn't safe.
     a: ({ node, href, children, title }) => {
-      const url = href ? safeUrl(href) : null;
-      if (!url) return <span>{children}</span>;
+      if (!href) return <span>{children}</span>;
       const image = node?.properties.dataImage !== undefined;
       return (
         <a
-          href={url}
-          title={image ? `Image: ${url}` : (title ?? undefined)}
+          href={href}
+          title={image ? `Image: ${href}` : (title ?? undefined)}
           target="_blank"
           rel="noopener noreferrer nofollow"
           className="font-medium text-brand-600 underline decoration-brand-200 underline-offset-2 wrap-anywhere transition-colors hover:text-brand-800 hover:decoration-brand-400"

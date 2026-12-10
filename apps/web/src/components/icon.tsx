@@ -1,5 +1,3 @@
-import type { CSSProperties } from "react";
-
 const paths = {
   arrow: "M5 12h14m-6-6 6 6-6 6",
   link: "M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2",
@@ -31,17 +29,8 @@ const paths = {
   alert: "M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0",
 };
 
-export function Icon({
-  name,
-  size = 20,
-  className,
-  style,
-}: {
-  name: keyof typeof paths;
-  size?: number;
-  className?: string;
-  style?: CSSProperties;
-}) {
+/** No `style` prop: inline styles are blocked by the Content-Security-Policy; use classes. */
+export function Icon({ name, size = 20, className }: { name: keyof typeof paths; size?: number; className?: string }) {
   return (
     <svg
       width={size}
@@ -54,7 +43,6 @@ export function Icon({
       strokeLinejoin="round"
       aria-hidden="true"
       className={className}
-      style={style}
     >
       <path d={paths[name]} />
     </svg>
