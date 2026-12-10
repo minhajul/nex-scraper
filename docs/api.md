@@ -107,7 +107,7 @@ Every page of a completed job (one for a single page, up to 25 for a crawl) is s
 | Method | Endpoint | Purpose |
 |---|---|---|
 | POST | `/api/search` | Rank your pages with Postgres full-text search; results include a snippet |
-| POST | `/api/ask` | Ask Claude about your pages (also `/api/search/ask`) |
+| POST | `/api/ask` | Ask Claude about your pages |
 | GET | `/api/chats` | List your chats |
 | GET | `/api/chats/:id` | A chat with its questions, answers and sources |
 | DELETE | `/api/chats/:id` | Delete a chat |
