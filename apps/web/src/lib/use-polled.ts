@@ -2,9 +2,8 @@
 "use client";
 import { type DependencyList, useCallback, useEffect, useRef, useState } from "react";
 
-const POLL_MS = 2_500;
-/** Waits before retrying after the 1st, 2nd, 3rd and every later failure in a row. */
-const BACKOFF_MS = [2_500, 5_000, 10_000, 30_000];
+/** Wait before the next load, by failures in a row: polling after a success, then backoff. */
+const DELAYS_MS = [2_500, 2_500, 5_000, 10_000, 30_000];
 
 /**
  * Loads `load()`, then loads it again every 2.5s while `keepPolling` says the result is
@@ -36,16 +35,14 @@ export function usePolled<T>(
     setError("");
     setLoading(true);
 
-    function schedule(ms: number) {
-      clearTimeout(timer);
+    function tick() {
       // While the tab is hidden the load waits for `visibilitychange`.
-      timer = setTimeout(() => {
-        if (!document.hidden) void poll();
-      }, ms);
+      if (!document.hidden) void poll();
     }
     async function poll() {
       if (inFlight) return;
       inFlight = true;
+      // A visibility change or retry() can come before the scheduled load.
       clearTimeout(timer);
       try {
         const result = await load();
@@ -54,15 +51,16 @@ export function usePolled<T>(
         setError("");
         failures = 0;
         wanted = keepPolling(result);
-        if (wanted) schedule(POLL_MS);
       } catch (err) {
         if (cancelled) return;
         setError((err as Error).message);
-        if (wanted) schedule(BACKOFF_MS[Math.min(failures, BACKOFF_MS.length - 1)]);
         failures += 1;
       } finally {
         inFlight = false;
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          if (wanted) timer = setTimeout(tick, DELAYS_MS[Math.min(failures, DELAYS_MS.length - 1)]);
+        }
       }
     }
     function onVisibilityChange() {
