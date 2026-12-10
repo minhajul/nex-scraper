@@ -13,6 +13,7 @@ const {
   SNIFF_BYTES,
 } = require('../dist/uploads/file-types');
 const { UploadsController } = require('../dist/uploads/uploads.controller');
+const { readAll } = require('./helpers.cjs');
 
 const pdf = Buffer.from('%PDF-1.7\n...');
 const zip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]);
@@ -90,12 +91,6 @@ function request(files, extra = {}) {
     ...extra,
   };
 }
-
-const readAll = async (body) => {
-  const chunks = [];
-  for await (const chunk of body) chunks.push(chunk);
-  return Buffer.concat(chunks);
-};
 
 /** The controller with a storage stub that reads each body as RustFS would. */
 function controller({ failPut, failQueue, waiting = 0 } = {}) {

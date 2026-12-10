@@ -1,4 +1,43 @@
 /** Fakes shared by several test files. */
+const assert = require('node:assert/strict');
+const { buffer } = require('node:stream/consumers');
+
+/** A pool whose queries are recorded with whitespace collapsed and answered by `respond`. */
+function recordingPool(respond = () => ({ rows: [], rowCount: 0 })) {
+  const queries = [];
+  return {
+    queries,
+    pool: {
+      query: async (sql, params) => {
+        queries.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
+        return respond(sql, params);
+      },
+    },
+  };
+}
+
+/** Reads a stream or async iterable of chunks into one Buffer. */
+const readAll = (body) => buffer(body);
+
+/**
+ * An Anthropic client whose streamed messages end with `handler(params)`.
+ * Each call's params and request options are kept in `calls`.
+ */
+function fakeAnthropic(handler) {
+  const calls = [];
+  return {
+    calls,
+    beta: {
+      messages: {
+        stream: (params, options) => {
+          assert.ok(options.signal instanceof AbortSignal);
+          calls.push({ params, options });
+          return { finalMessage: async () => handler(params) };
+        },
+      },
+    },
+  };
+}
 
 /**
  * An in-memory auth_rate_limits table answering the statements of src/rate-limit.ts
@@ -34,4 +73,4 @@ function fakeRateLimitTable() {
   return { pool, clock, rows };
 }
 
-module.exports = { fakeRateLimitTable };
+module.exports = { fakeAnthropic, fakeRateLimitTable, readAll, recordingPool };
