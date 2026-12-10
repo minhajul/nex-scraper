@@ -81,16 +81,11 @@ test('a user may have 20 jobs queued or running at once', async () => {
   );
 });
 
-test('queueing several jobs at once must fit within the limit', async () => {
-  await service(15).jobs.assertCanQueue('alice', 5);
-  await assert.rejects(
-    service(15).jobs.assertCanQueue('alice', 6),
-    status(429, 'You have 15 scrapes waiting, and at most 20 can wait at once. Let some finish first.'),
-  );
-});
-
 test('a database error while counting is reported like a failed enqueue', async () => {
-  await assert.rejects(service(new Error('connection refused')).jobs.assertCanQueue('alice'), status(502));
+  const broken = service(new Error('connection refused')).jobs;
+  await assert.rejects(broken.assertCanQueue('alice'), status(502));
+  await assert.rejects(broken.countActiveJobs('alice'), status(502));
+  assert.equal(await service(7).jobs.countActiveJobs('alice'), 7);
 });
 
 test('new scrapes and retries are refused at the limit, before anything is queued', async () => {

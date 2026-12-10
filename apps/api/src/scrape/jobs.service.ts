@@ -17,6 +17,9 @@ import { ScrapeJobKind, ScrapeJobRow, UploadedFile } from '../jobs/repository';
 import { JobsRuntime, openJobsRuntime } from '../jobs/runtime';
 import { errorMessage } from '../logger';
 
+/** Why a new job is refused once the owner has `active` jobs waiting (see MAX_ACTIVE_JOBS_PER_USER). */
+export const tooManyWaiting = (active: number) => `You have ${active} scrapes waiting. Let some finish first.`;
+
 @Injectable()
 export class JobsService implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(JobsService.name);
@@ -30,26 +33,26 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     this.runtime = await openJobsRuntime(connectionString, (message) => this.logger.error(message));
   }
 
-  /**
-   * Refuses with 429 when queueing `count` more jobs would take the owner past
-   * MAX_ACTIVE_JOBS_PER_USER jobs queued or running. Call it before each new
-   * job (a scrape, a retry, each accepted upload). Two requests at the same
-   * moment can each pass, so the limit can be overshot by a job or two.
-   */
-  async assertCanQueue(ownerId: string, count = 1): Promise<void> {
-    let active: number;
+  /** How many jobs the owner has queued or running; 502 when they can't be counted. */
+  async countActiveJobs(ownerId: string): Promise<number> {
     try {
-      active = await this.runtime.repository.countActiveJobs(ownerId);
+      return await this.runtime.repository.countActiveJobs(ownerId);
     } catch (error) {
       this.logger.error(`Failed to count active jobs: ${errorMessage(error)}`);
       throw new HttpException('Failed to enqueue scrape job', HttpStatus.BAD_GATEWAY);
     }
-    if (active + count <= MAX_ACTIVE_JOBS_PER_USER) return;
-    const message =
-      active >= MAX_ACTIVE_JOBS_PER_USER
-        ? `You have ${active} scrapes waiting. Let some finish first.`
-        : `You have ${active} scrapes waiting, and at most ${MAX_ACTIVE_JOBS_PER_USER} can wait at once. Let some finish first.`;
-    throw new HttpException(message, HttpStatus.TOO_MANY_REQUESTS);
+  }
+
+  /**
+   * Refuses with 429 when the owner already has MAX_ACTIVE_JOBS_PER_USER jobs
+   * queued or running. Call it before a new scrape or retry (uploads count
+   * once per request instead). Two requests at the same moment can each pass,
+   * so the limit can be overshot by a job or two.
+   */
+  async assertCanQueue(ownerId: string): Promise<void> {
+    const active = await this.countActiveJobs(ownerId);
+    if (active >= MAX_ACTIVE_JOBS_PER_USER)
+      throw new HttpException(tooManyWaiting(active), HttpStatus.TOO_MANY_REQUESTS);
   }
 
   /** Saves a queued job; a worker picks it up from the jobs table. */
