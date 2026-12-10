@@ -49,6 +49,10 @@ export function Chat({
   const [error, setError] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  // The question or search in flight. Leaving this chat (New chat, or opening another one) unmounts
+  // this panel and aborts it, so a late answer can't point the URL and sidebar back at this chat.
+  const sending = useRef<AbortController | null>(null);
+  useEffect(() => () => sending.current?.abort(), []);
   const chatFull = turns.length >= MAX_CHAT_TURNS;
   const chatting = mode === "chat";
 
@@ -96,6 +100,9 @@ export function Chat({
   async function send(text?: string) {
     const q = (text ?? input).trim();
     if (!q || busy || loadingChat || (chatting && chatFull)) return;
+    const controller = new AbortController();
+    sending.current = controller;
+    const { signal } = controller;
     setBusy(true);
     setError("");
     try {
@@ -105,21 +112,33 @@ export function Chat({
         const res = await api<AskResponse>("ask", {
           method: "POST",
           body: JSON.stringify({ question: q, ...(chatId ? { chatId } : scope ? { jobId: scope } : {}) }),
+          signal,
         });
+        if (signal.aborted) return;
         setTurns((all) => [...all, res]);
         setChatId(res.chatId);
         onSaved(res.chatId);
       } else {
         setSearchResponse(null);
-        setSearchResponse(await api<SearchResponse>("search", { method: "POST", body: JSON.stringify({ query: q }) }));
+        const res = await api<SearchResponse>("search", {
+          method: "POST",
+          body: JSON.stringify({ query: q }),
+          signal,
+        });
+        if (!signal.aborted) setSearchResponse(res);
       }
     } catch (err) {
+      // Aborted because this chat was closed: there is nothing to show.
+      if (signal.aborted) return;
       setError((err as Error).message);
       if (chatting) setInput(q);
     } finally {
-      setBusy(false);
-      setPending(null);
-      textarea.current?.focus();
+      if (sending.current === controller) sending.current = null;
+      if (!signal.aborted) {
+        setBusy(false);
+        setPending(null);
+        textarea.current?.focus();
+      }
     }
   }
 
