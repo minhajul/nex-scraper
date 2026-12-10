@@ -2,8 +2,8 @@
 import type { JobAccepted, JobContent, JobResponse } from "@nex/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { active, api, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { active, api, fileSize, jobName, kindIcon, kindLabel } from "@/lib/client";
 import { usePolled } from "@/lib/use-polled";
 import { MarkdownDocument } from "./ask/markdown";
 import { useCapabilities } from "./capabilities";
@@ -11,6 +11,7 @@ import { ConfirmDialog } from "./confirm-dialog";
 import { Alert, EmptyState, Loading } from "./feedback";
 import { Icon } from "./icon";
 import { Status } from "./job-list";
+import { LocalDate } from "./local-date";
 import {
   alert,
   backLink,
@@ -112,7 +113,6 @@ export function Details({ id, initialJob }: { id: string; initialJob?: JobRespon
   );
 
   const toolbarLabel = "max-md:sr-only";
-  const jobName = job ? job.title || job.fileName || job.url : "";
   const chatNoun = job?.kind === "crawl" ? "website" : job?.kind === "upload" ? "file" : "page";
 
   return (
@@ -127,7 +127,7 @@ export function Details({ id, initialJob }: { id: string; initialJob?: JobRespon
 
       <div className="mb-8 flex items-start justify-between gap-6 max-sm:flex-col max-sm:gap-3">
         <div className="min-w-0">
-          <h1 className={`${pageTitle} wrap-anywhere`}>{job?.title || job?.fileName || "Scrape details"}</h1>
+          <h1 className={`${pageTitle} wrap-anywhere`}>{job ? jobName(job) : "Scrape details"}</h1>
           {job?.kind === "upload" ? (
             <p className="mt-2 inline-flex items-center gap-1.5 text-sm wrap-anywhere text-slate-500">
               <Icon name="upload" size={14} />
@@ -349,7 +349,7 @@ export function Details({ id, initialJob }: { id: string; initialJob?: JobRespon
           {deleteError && <Alert className="mt-3">{deleteError}</Alert>}
           <ConfirmDialog
             open={confirmingDelete}
-            title={`Delete “${jobName}”?`}
+            title={`Delete “${jobName(job)}”?`}
             onConfirm={() => void remove()}
             onCancel={() => setConfirmingDelete(false)}
           >
@@ -373,19 +373,4 @@ function statusMessage(status: JobResponse["status"]) {
     case "failed":
       return "This scrape didn’t finish.";
   }
-}
-
-const noSubscription = () => () => {};
-
-/**
- * A date in the browser's own locale and time zone. The server renders the page in its own, so
- * the text waits for hydration rather than mismatch it.
- */
-function LocalDate({ value }: { value: string }) {
-  const hydrated = useSyncExternalStore(
-    noSubscription,
-    () => true,
-    () => false,
-  );
-  return <time dateTime={value}>{hydrated ? date(value) : ""}</time>;
 }

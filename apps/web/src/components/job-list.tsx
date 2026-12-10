@@ -1,9 +1,10 @@
 "use client";
 import type { JobResponse, JobStatus } from "@nex/shared";
 import Link from "next/link";
-import { date, fileSize, kindIcon, kindLabel } from "@/lib/client";
+import { fileSize, jobName, kindIcon, kindLabel } from "@/lib/client";
 import { Alert, EmptyState, ErrorState, Loading } from "./feedback";
 import { Icon } from "./icon";
+import { LocalDate } from "./local-date";
 import { link, statusDot, statusPill } from "./ui";
 
 function safeHostname(rawUrl: string) {
@@ -101,7 +102,7 @@ function JobTable({ jobs }: { jobs: JobResponse[] }) {
                   </span>
                   <span className="min-w-0">
                     <strong className="block max-w-[280px] truncate text-[13px] font-medium text-slate-900 max-md:max-w-[150px]">
-                      {job.title || job.fileName || safeHostname(job.url)}
+                      {jobName(job, safeHostname)}
                     </strong>
                     <small className="block max-w-[280px] truncate text-xs text-slate-500 max-md:max-w-[150px]">
                       {job.kind === "upload" && job.fileSize !== null
@@ -115,7 +116,9 @@ function JobTable({ jobs }: { jobs: JobResponse[] }) {
                 <Status status={job.status} />
               </td>
               <td className={`${bodyCell} ${hideOnMobile} text-slate-500`}>{kindLabel(job.kind)}</td>
-              <td className={`${bodyCell} ${hideOnMobile} text-slate-500`}>{date(job.createdAt)}</td>
+              <td className={`${bodyCell} ${hideOnMobile} text-slate-500`}>
+                <LocalDate value={job.createdAt} />
+              </td>
               <td className={`${bodyCell} text-right`}>
                 <Icon
                   name="chevron"

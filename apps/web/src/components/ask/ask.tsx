@@ -1,12 +1,12 @@
 "use client";
 import { useState } from "react";
+import { UUID } from "@/lib/client";
 import { useCapabilities } from "../capabilities";
 import { Alert } from "../feedback";
 import { card, inlineCode } from "../ui";
 import { Chat } from "./chat";
 import { ChatList } from "./chat-list";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Lowercase: the web proxy only forwards lowercase ids.
 const validId = (id?: string) => (id && UUID.test(id) ? id.toLowerCase() : undefined);
 
