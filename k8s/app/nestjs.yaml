@@ -42,6 +42,8 @@ spec:
           envFrom:
             - configMapRef:
                 name: nestjs-config
+            - configMapRef:
+                name: storage-config
             - secretRef:
                 name: anthropic-credentials
                 optional: true
