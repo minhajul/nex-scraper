@@ -11,6 +11,7 @@ KUBECTL = kubectl --context $(CONTEXT) -n $(NAMESPACE)
 IMAGE ?= nex-scraper-api:0.1.0
 SERVICE ?= web
 API_URL ?= http://localhost:3000
+BACKUP_DIR ?= backups
 
 DEPLOYMENT_web := nex-web
 DEPLOYMENT_api := nestjs-api
@@ -27,7 +28,7 @@ PORT_storage := 9000
 LOCAL_PORT ?= $(PORT_$(SERVICE))
 
 .DEFAULT_GOAL := help
-.PHONY: help run install dev dev-api dev-worker build start clean test e2e lint format image deploy status restart logs forward psql scrape destroy secrets cluster-guard
+.PHONY: help run install dev dev-api dev-worker build start clean test e2e lint format image deploy status restart logs forward psql scrape destroy secrets cluster-guard backup restore
 
 help:
 	@printf '%s\n' \
@@ -151,6 +152,48 @@ forward: cluster-guard
 
 psql: cluster-guard
 	$(KUBECTL) exec -it deployment/postgres -- sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
+# Writes a pg_dump custom-format archive and a tarball of the RustFS volume (/data in
+# k8s/rustfs.yaml), streamed from the pods. Each file is written under a temporary name and
+# renamed once complete, so a failed run leaves no truncated backup behind.
+backup: cluster-guard
+	@set -e; umask 077; mkdir -p '$(BACKUP_DIR)'; stamp="$$(date +%Y%m%d-%H%M%S)"; \
+	db='$(BACKUP_DIR)'/nex-$$stamp.dump; files='$(BACKUP_DIR)'/rustfs-$$stamp.tar.gz; \
+	trap 'rm -f "$$db.partial" "$$files.partial"' EXIT; \
+	printf '==> Dumping the database to %s\n' "$$db"; \
+	$(KUBECTL) exec deployment/postgres -- sh -c 'pg_dump -Fc -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"' > "$$db.partial"; \
+	mv "$$db.partial" "$$db"; \
+	printf '==> Archiving uploads to %s\n' "$$files"; \
+	$(KUBECTL) exec deployment/rustfs -- tar -czf - -C /data . > "$$files.partial"; \
+	mv "$$files.partial" "$$files"; \
+	ls -lh "$$db" "$$files"
+
+# Restores FILE (from make backup) into DB, the pod's POSTGRES_DB unless set, in one transaction,
+# and/or RUSTFS_FILE into the RustFS volume, replacing everything in it.
+restore: cluster-guard
+	$(if $(FILE)$(RUSTFS_FILE),,$(error FILE=backups/nex-<stamp>.dump and/or RUSTFS_FILE=backups/rustfs-<stamp>.tar.gz is required))
+	@set -e; dump='$(FILE)'; uploads='$(RUSTFS_FILE)'; db='$(DB)'; \
+	for f in $$dump $$uploads; do [ -s "$$f" ] || { printf 'Error: %s is missing or empty.\n' "$$f" >&2; exit 1; }; done; \
+	if [ -n "$$dump" ] && [ -z "$$db" ]; then db="$$($(KUBECTL) exec deployment/postgres -- printenv POSTGRES_DB)"; fi; \
+	if [ '$(CONFIRM)' != yes ]; then \
+	  printf 'In namespace "%s" on context "%s", this replaces:\n' '$(NAMESPACE)' '$(CONTEXT)'; \
+	  if [ -n "$$dump" ]; then printf '  database "%s" with %s\n' "$$db" "$$dump"; fi; \
+	  if [ -n "$$uploads" ]; then printf '  all uploads in RustFS with %s\n' "$$uploads"; fi; \
+	  printf 'Continue? [y/N] '; answer=; read -r answer || true; \
+	  case "$$answer" in y|Y|yes) ;; *) printf 'Aborted; nothing was changed.\n' >&2; exit 1 ;; esac; \
+	fi; \
+	if [ -n "$$dump" ]; then \
+	  printf '==> Restoring %s into database "%s"\n' "$$dump" "$$db"; \
+	  $(KUBECTL) exec -i deployment/postgres -- sh -c \
+	    'pg_restore --clean --if-exists --no-owner --single-transaction -U "$$POSTGRES_USER" -d "$$1"' sh "$$db" < "$$dump"; \
+	fi; \
+	if [ -n "$$uploads" ]; then \
+	  printf '==> Restoring uploads from %s\n' "$$uploads"; \
+	  $(KUBECTL) exec -i deployment/rustfs -- sh -c 'find /data -mindepth 1 -delete && tar -xzf - -C /data' < "$$uploads"; \
+	  $(KUBECTL) rollout restart deployment/rustfs; \
+	  $(KUBECTL) rollout status deployment/rustfs --timeout=180s; \
+	fi; \
+	printf '==> Restored. Run make restart so the API and worker reconnect to the restored data.\n'
 
 destroy: cluster-guard
 	@printf '==> Tearing down Kubernetes namespace "%s" and all associated resources...\n' "$(NAMESPACE)"
