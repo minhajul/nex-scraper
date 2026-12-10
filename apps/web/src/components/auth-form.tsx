@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/client";
-import { loginUrl, safeNextPath } from "@/lib/next-path";
+import { loginUrl } from "@/lib/next-path";
 import { Alert, Glow } from "./feedback";
 import { Brand, Icon } from "./icon";
 import { backLink, btn, field, fieldLabel, iconTile, link, loader, pill } from "./ui";
@@ -14,10 +14,21 @@ const FEATURES = [
   ["sparkles", "Ask questions with cited answers"],
 ] as const;
 
-/** `next`: the path to open after signing in, if it is on this site; the dashboard otherwise. */
-export function AuthForm({ register = false, next: nextParam }: { register?: boolean; next?: string }) {
+/**
+ * The sign-in or create-account page. `next` is the path to open after signing in, already checked
+ * with safeNextPath (the dashboard without one). `closed`: new accounts can't be created, so the
+ * create-account page says so instead of showing a form that can only fail.
+ */
+export function AuthForm({
+  register = false,
+  closed = false,
+  next,
+}: {
+  register?: boolean;
+  closed?: boolean;
+  next?: string;
+}) {
   const router = useRouter();
-  const next = safeNextPath(nextParam);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: React.SubmitEvent<HTMLFormElement>) {
@@ -77,75 +88,97 @@ export function AuthForm({ register = false, next: nextParam }: { register?: boo
         </Link>
         <div className="w-full max-w-[380px] animate-fade-up">
           <Brand className="mb-10 lg:hidden" />
-          <h2 className="text-[28px] font-bold tracking-tight">{register ? "Create your account" : "Welcome back"}</h2>
-          <p className="mt-2 text-sm text-slate-500">
-            {register ? "A workspace for the web content you need." : "Sign in to pick up where you left off."}
-          </p>
-          <form onSubmit={submit} className="mt-8 flex flex-col gap-5">
-            <div>
-              <label className={fieldLabel} htmlFor="email">
-                Email address
-              </label>
-              <input
-                id="email"
-                name="email"
-                type="email"
-                className={field}
-                placeholder="you@example.com"
-                autoComplete="email"
-                maxLength={254}
-                required
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? "auth-error" : undefined}
-              />
-            </div>
-            <div>
-              <label className={fieldLabel} htmlFor="password">
-                Password
-              </label>
-              <input
-                id="password"
-                name="password"
-                type="password"
-                className={field}
-                autoComplete={register ? "new-password" : "current-password"}
-                minLength={10}
-                maxLength={128}
-                placeholder={register ? "At least 10 characters" : "Your password"}
-                required
-                aria-invalid={error ? true : undefined}
-                aria-describedby={
-                  [register && "password-hint", error && "auth-error"].filter(Boolean).join(" ") || undefined
-                }
-              />
-              {register && (
-                <span id="password-hint" className="mt-1.5 block text-xs text-slate-500">
-                  Use at least 10 characters.
-                </span>
-              )}
-            </div>
-            {error && <Alert id="auth-error">{error}</Alert>}
-            <button type="submit" className={`${btn("primary", "lg")} mt-1 w-full`} disabled={busy}>
-              {busy ? (
-                <>
-                  <span className={loader} /> Please wait…
-                </>
-              ) : (
-                <>
-                  {register ? "Create account" : "Sign in"}
-                  <Icon name="arrow" size={17} />
-                </>
-              )}
-            </button>
-          </form>
-          <p className="mt-8 text-center text-sm text-slate-500">
-            {register ? "Already have an account?" : "New to Nex Scraper?"}{" "}
-            <Link className={link} href={loginUrl(next, register ? "/login" : "/register")}>
-              {register ? "Sign in" : "Create an account"}
-            </Link>
-          </p>
+          {register && closed ? (
+            <RegistrationClosed next={next} />
+          ) : (
+            <>
+              <h2 className="text-[28px] font-bold tracking-tight">
+                {register ? "Create your account" : "Welcome back"}
+              </h2>
+              <p className="mt-2 text-sm text-slate-500">
+                {register ? "A workspace for the web content you need." : "Sign in to pick up where you left off."}
+              </p>
+              <form onSubmit={submit} className="mt-8 flex flex-col gap-5">
+                <div>
+                  <label className={fieldLabel} htmlFor="email">
+                    Email address
+                  </label>
+                  <input
+                    id="email"
+                    name="email"
+                    type="email"
+                    className={field}
+                    placeholder="you@example.com"
+                    autoComplete="email"
+                    maxLength={254}
+                    required
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? "auth-error" : undefined}
+                  />
+                </div>
+                <div>
+                  <label className={fieldLabel} htmlFor="password">
+                    Password
+                  </label>
+                  <input
+                    id="password"
+                    name="password"
+                    type="password"
+                    className={field}
+                    autoComplete={register ? "new-password" : "current-password"}
+                    minLength={10}
+                    maxLength={128}
+                    placeholder={register ? "At least 10 characters" : "Your password"}
+                    required
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={
+                      [register && "password-hint", error && "auth-error"].filter(Boolean).join(" ") || undefined
+                    }
+                  />
+                  {register && (
+                    <span id="password-hint" className="mt-1.5 block text-xs text-slate-500">
+                      Use at least 10 characters.
+                    </span>
+                  )}
+                </div>
+                {error && <Alert id="auth-error">{error}</Alert>}
+                <button type="submit" className={`${btn("primary", "lg")} mt-1 w-full`} disabled={busy}>
+                  {busy ? (
+                    <>
+                      <span className={loader} /> Please wait…
+                    </>
+                  ) : (
+                    <>
+                      {register ? "Create account" : "Sign in"}
+                      <Icon name="arrow" size={17} />
+                    </>
+                  )}
+                </button>
+              </form>
+              <p className="mt-8 text-center text-sm text-slate-500">
+                {register ? "Already have an account?" : "New to Nex Scraper?"}{" "}
+                <Link className={link} href={loginUrl(next, register ? "/login" : "/register")}>
+                  {register ? "Sign in" : "Create an account"}
+                </Link>
+              </p>
+            </>
+          )}
         </div>
       </div>
     </main>
+  );
+}
+
+/** The create-account page while registration is closed (ALLOW_REGISTRATION=false on the API). */
+function RegistrationClosed({ next }: { next?: string }) {
+  return (
+    <>
+      <h2 className="text-[28px] font-bold tracking-tight">Registration is closed</h2>
+      <p className="mt-2 text-sm text-slate-500">New accounts can’t be created right now. Already have one?</p>
+      <Link className={`${btn("primary", "lg")} mt-8 w-full`} href={loginUrl(next)}>
+        Sign in
+        <Icon name="arrow" size={17} />
+      </Link>
+    </>
   );
 }
