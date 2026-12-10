@@ -1,10 +1,14 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --no-fund --no-audit
+RUN --mount=type=cache,id=npm,target=/root/.npm \
+    npm ci --no-fund --no-audit
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=768
-RUN npm run build
+# Only .next/cache is a cache mount: .next/standalone and .next/static are
+# written next to it and stay in the layer for the final stage to copy.
+RUN --mount=type=cache,id=nex-scraper-web-next-cache,target=/app/.next/cache \
+    npm run build
 
 FROM node:22-alpine
 WORKDIR /app
