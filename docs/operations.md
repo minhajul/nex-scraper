@@ -40,7 +40,7 @@ Settings live in `apps/api/src/jobs/policy.ts`.
 
 | | Single page | Website crawl |
 |---|---|---|
-| Provider budget | Firecrawl 90s | 10 min |
+| Provider budget | Firecrawl 90s | 10 min, then completes with the pages collected so far |
 
 - Database queries: 5s. The `jobs` table is the queue: an idle worker checks it every second and claims the oldest queued job with `FOR UPDATE SKIP LOCKED`, so replicas never take the same job. Each worker processes one job at a time; scale with worker replicas.
 - A reaper runs every 60s and fails jobs interrupted for over 210s. Progress updates keep active crawls from looking stale.

@@ -91,6 +91,7 @@ Crawls use the [Firecrawl crawl API](https://docs.firecrawl.dev/api-reference/en
 - URLs differing only by fragment or tracking parameters (`utm_*`, `gclid`, `fbclid`, `ref`, …) count as one page; other query strings (`?page=2`) are separate. Firecrawl still fetches every variant, so tracking variants use up the budget.
 - Progress shows pages collected so far; the attempted total appears at the end.
 - Login-only, robots-blocked, unlinked and failed pages may be missed. A crawl with no readable pages fails.
+- A crawl still running at the 10-minute limit is stopped and completes with the pages collected so far, with a warning such as "Stopped at the 10-minute limit after 19 of 25 pages." (`pageTotal` counts the pages it attempted). Slow sites, such as one whose robots.txt sets a long `Crawl-delay`, often end this way. With no readable pages by then it fails.
 
 ## Uploads
 

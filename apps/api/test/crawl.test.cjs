@@ -181,3 +181,64 @@ test('a failed page reported both as a document and as an error is counted once'
   assert.equal(result.pageTotal, 2);
   assert.equal(result.warning, '1 of 2 attempted pages had readable same-website content.');
 });
+
+test('a crawl that runs out of time keeps the pages it collected and cancels the provider crawl', async (t) => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', (ms) => timeout(ms === 600000 ? 300 : ms));
+  let cancelled = false;
+  const progress = [];
+  const client = await fixture(t, async (method, path) => {
+    if (method === 'POST') return { body: { id: 'slow-site' } };
+    if (method === 'DELETE') {
+      assert.equal(path, '/v2/crawl/slow-site');
+      cancelled = true;
+      return { body: { success: true } };
+    }
+    // Still scraping when the budget runs out, as with a robots Crawl-delay.
+    return {
+      body: {
+        status: 'scraping',
+        data: [
+          page('https://example.com/'),
+          page('https://example.com/about'),
+          { markdown: '', metadata: { sourceURL: 'https://example.com/broken', statusCode: 500 } },
+        ],
+      },
+    };
+  });
+  const result = await client.crawlMarkdown('https://example.com/', async (count) => {
+    progress.push(count);
+  });
+  assert.equal(cancelled, true);
+  assert.deepEqual(progress, [2]);
+  assert.deepEqual(
+    result.pages.map((p) => p.url),
+    ['https://example.com/', 'https://example.com/about'],
+  );
+  assert.equal(result.title, 'Website: example.com');
+  // The total is what the crawl attempted, readable or not.
+  assert.equal(result.pageTotal, 3);
+  assert.equal(
+    result.warning,
+    'Stopped at the 10-minute limit after 2 of 25 pages. 2 of 3 attempted pages had readable same-website content.',
+  );
+});
+
+test('a crawl that runs out of time with no readable pages still fails', async (t) => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', (ms) => timeout(ms === 600000 ? 300 : ms));
+  let cancelled = false;
+  const client = await fixture(t, async (method) => {
+    if (method === 'POST') return { body: { id: 'unreadable-site' } };
+    if (method === 'DELETE') {
+      cancelled = true;
+      return { body: { success: true } };
+    }
+    return { body: { status: 'scraping', data: [page('https://example.com/', '   ')] } };
+  });
+  await assert.rejects(
+    client.crawlMarkdown('https://example.com/', async () => {}),
+    /10-minute time budget/,
+  );
+  assert.equal(cancelled, true);
+});
