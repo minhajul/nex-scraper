@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/client";
-import { safeNextPath } from "@/lib/next-path";
+import { loginUrl, safeNextPath } from "@/lib/next-path";
 import { Alert, Glow } from "./feedback";
 import { Brand, Icon } from "./icon";
 import { backLink, btn, field, fieldLabel, iconTile, link, loader, pill } from "./ui";
@@ -140,10 +140,7 @@ export function AuthForm({ register = false, next: nextParam }: { register?: boo
           </form>
           <p className="mt-8 text-center text-sm text-slate-500">
             {register ? "Already have an account?" : "New to Nex Scraper?"}{" "}
-            <Link
-              className={link}
-              href={`${register ? "/login" : "/register"}${next ? `?next=${encodeURIComponent(next)}` : ""}`}
-            >
+            <Link className={link} href={loginUrl(next, register ? "/login" : "/register")}>
               {register ? "Sign in" : "Create an account"}
             </Link>
           </p>
