@@ -41,8 +41,10 @@ wait_jobs() {
 
 # Builds an app image and tags it by its image ID. With provenance attestations off, an
 # unchanged app is a cache hit with the same ID, so its tag and its pods stay as they are.
+# The context is the repository root, so the image can include packages/shared; DIR's
+# Dockerfile.dockerignore keeps the rest of the repository out of it.
 build_app() { # build_app NAME DIR
-  docker build --provenance=false --iidfile "$TEMP_DIR/$1.id" "$2" || return
+  docker build --provenance=false --iidfile "$TEMP_DIR/$1.id" -f "$2/Dockerfile" . || return
   local image="nex-scraper-$1:$(cut -d: -f2 < "$TEMP_DIR/$1.id" | cut -c1-12)"
   docker tag "$(cat "$TEMP_DIR/$1.id")" "$image" && printf '%s\n' "$image" > "$TEMP_DIR/$1.image"
 }

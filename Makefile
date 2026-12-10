@@ -93,8 +93,8 @@ e2e: $(WEB_DIR)/node_modules/.package-lock.json
 	exit $$status
 
 image:
-	docker build -t $(IMAGE) $(APP_DIR)
-	docker build -t $(WEB_IMAGE) $(WEB_DIR)
+	docker build -t $(IMAGE) -f $(APP_DIR)/Dockerfile .
+	docker build -t $(WEB_IMAGE) -f $(WEB_DIR)/Dockerfile .
 
 run:
 	./deploy.sh run
