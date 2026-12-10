@@ -75,14 +75,20 @@ cleanup() {
   rm -f "$FIRECRAWL_TMP"
 }
 
-for cmd in docker kubectl openssl; do
-  command -v "$cmd" >/dev/null || die "$cmd is required."
-done
-CONTEXT="$(kubectl config current-context)"
+# The one allow-list of clusters: make's kubectl targets run ./deploy.sh check-context first,
+# which stops here. CONTEXT=... picks a context other than the current one.
+command -v kubectl >/dev/null || die "kubectl is required."
+CONTEXT="${CONTEXT:-$(kubectl config current-context)}"
 case "$CONTEXT" in
   orbstack|kind-*|minikube) ;;
-  *) die "This POC setup supports OrbStack, kind and minikube. Select your local context first." ;;
+  *) die "kubectl context \"$CONTEXT\" is not a local cluster (orbstack, kind-*, minikube).
+Select one with kubectl config use-context, or pass CONTEXT=..." ;;
 esac
+if [ "${1:-}" = check-context ]; then exit 0; fi
+
+for cmd in docker openssl; do
+  command -v "$cmd" >/dev/null || die "$cmd is required."
+done
 kubectl --context "$CONTEXT" cluster-info >/dev/null
 # The Firecrawl Local sidecar is a native sidecar (init container with restartPolicy: Always).
 K8S_MINOR="$(kubectl --context "$CONTEXT" get --raw /version | sed -n 's/.*"minor": *"\([0-9]*\).*/\1/p')"
@@ -111,13 +117,26 @@ log "Preparing credentials (existing secrets are reused)"
 if [ -f "k8s/secrets.local.yaml" ]; then
   kube apply -f k8s/secrets.local.yaml
 fi
+# Postgres reads POSTGRES_PASSWORD only when it initialises an empty volume, so a new password
+# for an existing database would lock the API and worker out.
+if ! kube get secret postgres-credentials >/dev/null 2>&1; then
+  if kube get pvc postgres-data >/dev/null 2>&1; then
+    die "the postgres-credentials Secret is missing, but postgres-data holds a database that accepts only its original
+password, so no new one was generated: it would lock the API and worker out. Re-create the Secret with the old password,
+or see \"A missing postgres-credentials Secret\" in docs/operations.md for the other ways to recover:
+  kubectl --context $CONTEXT -n $NAMESPACE create secret generic postgres-credentials --from-literal=POSTGRES_USER=postgres --from-literal=POSTGRES_DB=nex_scraper --from-literal=POSTGRES_PASSWORD='<old password>'"
+  fi
+  printf 'POSTGRES_USER=postgres\nPOSTGRES_DB=nex_scraper\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > "$TEMP_DIR/db.env"
+  kube create secret generic postgres-credentials --from-env-file="$TEMP_DIR/db.env"
+fi
+# RustFS reads its root credentials from the environment on every start and keeps no copy on its
+# volume, so new ones work with existing uploads. Running pods hold the old ones, though, so when
+# RustFS is already deployed it is restarted below together with the API and worker.
+RESTART_FOR_NEW_STORAGE_KEYS=false
 if ! kube get secret rustfs-credentials >/dev/null 2>&1; then
   printf 'STORAGE_ACCESS_KEY=%s\nSTORAGE_SECRET_KEY=%s\n' "$(openssl rand -hex 12)" "$(openssl rand -hex 24)" > "$TEMP_DIR/rustfs.env"
   kube create secret generic rustfs-credentials --from-env-file="$TEMP_DIR/rustfs.env"
-fi
-if ! kube get secret postgres-credentials >/dev/null 2>&1; then
-  printf 'POSTGRES_USER=postgres\nPOSTGRES_DB=nex_scraper\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > "$TEMP_DIR/db.env"
-  kube create secret generic postgres-credentials --from-env-file="$TEMP_DIR/db.env"
+  if kube get deployment rustfs >/dev/null 2>&1; then RESTART_FOR_NEW_STORAGE_KEYS=true; fi
 fi
 
 log "Building images for $CONTEXT (logs in $TEMP_DIR)"
@@ -138,6 +157,7 @@ kube apply -f k8s/network-policies.yaml
 log "Starting database and file storage"
 without_secret k8s/postgres.yaml | kube apply -f -
 kube apply -f k8s/rustfs.yaml
+if [ "$RESTART_FOR_NEW_STORAGE_KEYS" = true ]; then kube rollout restart deployment/rustfs; fi
 kube rollout status deployment/postgres --timeout=180s
 kube rollout status deployment/rustfs --timeout=180s
 
@@ -164,6 +184,9 @@ sed -e "s|ghcr.io/your-org/nex-scraper-api:0.1.0|$IMAGE|g" \
   -e "s|ghcr.io/your-org/nex-scraper-firecrawl:0.1.0|$FIRECRAWL_IMAGE|g" \
   -e "s|CONFIG_CHECKSUM|$CONFIG_CHECKSUM|" k8s/worker.yaml | kube apply -f -
 sed "s|ghcr.io/your-org/nex-scraper-web:0.1.0|$WEB_IMAGE|g" k8s/web.yaml | kube apply -f -
+if [ "$RESTART_FOR_NEW_STORAGE_KEYS" = true ]; then
+  kube rollout restart deployment/nestjs-api deployment/scraper-worker
+fi
 kube rollout status deployment/nex-web --timeout=300s
 kube rollout status deployment/nestjs-api --timeout=300s
 kube rollout status deployment/scraper-worker --timeout=300s

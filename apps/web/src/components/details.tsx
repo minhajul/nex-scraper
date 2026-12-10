@@ -2,7 +2,7 @@
 import type { JobAccepted, JobContent, JobResponse } from "@nex/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { active, api, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
 import { usePolled } from "@/lib/use-polled";
 import { useCapabilities } from "./capabilities";
@@ -28,13 +28,30 @@ export function Details({ id }: { id: string }) {
   const capabilities = useCapabilities();
   const searchEnabled = capabilities.search.enabled;
   const answersEnabled = capabilities.search.model !== null;
-  const [version, setVersion] = useState(0);
-  const { data: job, error: loadError } = usePolled(() => api<JobResponse>(`scrape/${id}`), active, [id, version]);
-  const [markdown, setMarkdown] = useState<string | null>(null);
+  // After a failed load the last loaded job stays on screen under the error, and loading is retried.
+  const {
+    data: job,
+    error: loadError,
+    loading,
+    retry: retryLoad,
+  } = usePolled(() => api<JobResponse>(`scrape/${id}`), active, [id]);
+  // The Markdown, once the job has completed.
+  const completed = job?.status === "completed";
+  const {
+    data: content,
+    error: contentError,
+    loading: contentLoading,
+    retry: retryContent,
+  } = usePolled(
+    () => (completed ? api<JobContent>(`scrape/${id}/content`) : Promise.resolve(null)),
+    () => false,
+    [id, completed],
+  );
+  const markdown = content?.markdown ?? null;
   const [error, setError] = useState("");
-  const [contentError, setContentError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
@@ -54,21 +71,6 @@ export function Details({ id }: { id: string }) {
       setDeleting(false);
     }
   }
-  // The Markdown, once the job has completed.
-  const completed = job?.status === "completed";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is the reload button; it refetches the content too.
-  useEffect(() => {
-    setMarkdown(null);
-    setContentError("");
-    if (!completed) return;
-    let cancelled = false;
-    api<JobContent>(`scrape/${id}/content`)
-      .then((content) => !cancelled && setMarkdown(content.markdown))
-      .catch((err: Error) => !cancelled && setContentError(err.message));
-    return () => {
-      cancelled = true;
-    };
-  }, [id, version, completed]);
   async function retry() {
     setBusy(true);
     setError("");
@@ -82,11 +84,12 @@ export function Details({ id }: { id: string }) {
     }
   }
   async function copy() {
+    setCopyError("");
     try {
       await navigator.clipboard.writeText(markdown || "");
       setCopied(true);
     } catch {
-      setContentError("Unable to copy. You can download the Markdown instead.");
+      setCopyError("Unable to copy. You can download the Markdown instead.");
     }
   }
   const lineCount = markdown ? markdown.split("\n").length : 0;
@@ -94,11 +97,6 @@ export function Details({ id }: { id: string }) {
 
   const toolbarLabel = "max-md:sr-only";
   const chatNoun = job?.kind === "crawl" ? "website" : job?.kind === "upload" ? "file" : "page";
-  const reload = (
-    <button type="button" className={btn("secondary", "sm")} onClick={() => setVersion((v) => v + 1)}>
-      Try again
-    </button>
-  );
 
   return (
     <>
@@ -133,7 +131,7 @@ export function Details({ id }: { id: string }) {
       </div>
 
       {(error || loadError) && (
-        <Alert className="mb-6" action={reload}>
+        <Alert className="mb-6" onRetry={error ? undefined : retryLoad} retrying={loading}>
           {error || loadError}
         </Alert>
       )}
@@ -262,9 +260,15 @@ export function Details({ id }: { id: string }) {
               )}
             </div>
 
-            {contentError && (
+            {(contentError || copyError) && (
               <div className="px-6 pt-5 max-sm:px-4">
-                <Alert action={reload}>{contentError}</Alert>
+                {contentError ? (
+                  <Alert onRetry={retryContent} retrying={contentLoading}>
+                    {contentError}
+                  </Alert>
+                ) : (
+                  <Alert>{copyError}</Alert>
+                )}
               </div>
             )}
 

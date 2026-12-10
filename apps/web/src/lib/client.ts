@@ -1,25 +1,52 @@
 import type { Capabilities, JobKind, JobResponse } from "@nex/shared";
 
-export async function api<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/${path}`, {
-    ...options,
-    headers: {
-      // FormData (file uploads) sets its own multipart content type.
-      ...(typeof options?.body === "string" ? { "Content-Type": "application/json" } : {}),
-      ...options?.headers,
-    },
-    cache: "no-store",
-  });
+/** How long a request may take before it fails, unless the caller passes its own `timeout`. */
+const DEFAULT_TIMEOUT_MS = 30_000;
+const TIMEOUT_MESSAGE = "The request timed out. Please try again.";
+const UNAVAILABLE_MESSAGE = "The API is unavailable. Please try again shortly.";
+
+/**
+ * Calls the API through this app's proxy and returns its JSON, or throws an Error with a message
+ * to show. Fails after `timeout` ms (30s by default; `null` for no deadline of its own). Aborting
+ * the caller's `signal` rejects with the fetch's own AbortError, so the caller can tell it apart
+ * from a failure and ignore it.
+ */
+export async function api<T>(
+  path: string,
+  { timeout = DEFAULT_TIMEOUT_MS, ...options }: RequestInit & { timeout?: number | null } = {},
+): Promise<T> {
+  const deadline = timeout === null ? null : AbortSignal.timeout(timeout);
+  const signal = AbortSignal.any([options.signal, deadline].filter((s): s is AbortSignal => s != null));
+  let response: Response;
+  let body: unknown;
+  try {
+    response = await fetch(`/api/${path}`, {
+      ...options,
+      signal,
+      headers: {
+        // FormData (file uploads) sets its own multipart content type.
+        ...(typeof options.body === "string" ? { "Content-Type": "application/json" } : {}),
+        ...options.headers,
+      },
+      cache: "no-store",
+    });
+    // A gateway error page instead of JSON means the API couldn't be reached.
+    if (response.status !== 204)
+      body = await response.json().catch((err) => {
+        if (signal.aborted) throw err;
+        return { message: UNAVAILABLE_MESSAGE };
+      });
+  } catch (err) {
+    if (options.signal?.aborted) throw err;
+    if (deadline?.aborted) throw new Error(TIMEOUT_MESSAGE);
+    // Offline, or the app itself is unreachable.
+    throw new Error(UNAVAILABLE_MESSAGE);
+  }
   if (response.status === 204) return undefined as T;
-  // A gateway error page instead of JSON means the API couldn't be reached.
-  const body = await response.json().catch(() => ({
-    message: "The API is unavailable. Please try again shortly.",
-  }));
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith("auth/")) window.location.assign("/login");
-    throw new Error(
-      Array.isArray(body.message) ? body.message.join(". ") : body.message || "Something went wrong. Try again.",
-    );
+    const { message } = (body ?? {}) as { message?: string | string[] };
+    throw new Error(Array.isArray(message) ? message.join(". ") : message || "Something went wrong. Try again.");
   }
   return body as T;
 }

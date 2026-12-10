@@ -24,3 +24,6 @@ k8s/secrets.local.yaml
 # Playwright output
 test-results/
 playwright-report/
+
+# Database and upload backups (make backup); they contain user data
+backups/

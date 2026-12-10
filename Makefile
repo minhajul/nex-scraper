@@ -4,9 +4,27 @@ WEB_NPM := npm --prefix $(WEB_DIR)
 WEB_IMAGE ?= nex-scraper-web:0.1.0
 NPM := npm --prefix $(APP_DIR)
 NAMESPACE ?= nex-scraper
+# kubectl targets, and deploy.sh through make run/deploy, run only against a local cluster (see
+# cluster-guard); CONTEXT=... picks another than the current one. The current context is read on
+# first use and kept, so targets without kubectl never call it and the guard and the commands that
+# follow see the same context.
+CONTEXT ?= $(eval CONTEXT := $$(shell kubectl config current-context 2>/dev/null))$(CONTEXT)
+KUBECTL = kubectl --context $(CONTEXT) -n $(NAMESPACE)
 IMAGE ?= nex-scraper-api:0.1.0
 SERVICE ?= web
 API_URL ?= http://localhost:3000
+BACKUP_DIR ?= backups
+
+# $(call pg,EXEC FLAGS,COMMAND) [DB] runs a Postgres client in the postgres pod as the pod's
+# POSTGRES_USER, against DB or else the pod's POSTGRES_DB.
+pg = $(KUBECTL) exec $(1) deployment/postgres -- sh -c '$(2) -U "$$POSTGRES_USER" -d "$${1:-$$POSTGRES_DB}"' sh
+# $(call confirm,ACCEPT,ABORTED) is the confirmation of a recipe that replaces or deletes data:
+# unless CONFIRM=yes, it runs the recipe's shell function question to say what will happen, reads
+# a reply and exits with the message ABORTED unless the reply matches the case pattern ACCEPT.
+confirm = if [ '$(CONFIRM)' != yes ]; then \
+  question; answer=; read -r answer || true; \
+  case "$$answer" in $(1)) ;; *) printf '%s\n' '$(2)' >&2; exit 1 ;; esac; \
+fi
 
 DEPLOYMENT_web := nex-web
 DEPLOYMENT_api := nestjs-api
@@ -23,7 +41,7 @@ PORT_storage := 9000
 LOCAL_PORT ?= $(PORT_$(SERVICE))
 
 .DEFAULT_GOAL := help
-.PHONY: help run install dev dev-api dev-worker build start clean test e2e lint format image deploy status restart logs forward psql scrape destroy secrets
+.PHONY: help run install dev dev-api dev-worker build start clean test e2e lint format image deploy status restart logs forward psql scrape destroy secrets cluster-guard backup restore
 
 help:
 	@printf '%s\n' \
@@ -45,12 +63,20 @@ help:
 	  '  make secrets             Apply credentials from k8s/secrets.local.yaml' \
 	  '  make image               Build image (IMAGE=name:tag)' \
 	  '  make deploy              Deploy the stack to Kubernetes' \
-	  '' 'Operations (NAMESPACE=nex-scraper)' \
+	  '' 'Operations (NAMESPACE=nex-scraper; CONTEXT=current kubectl context, local clusters only)' \
 	  '  make status / restart    Inspect / restart the application' \
 	  '  make logs SERVICE=web|api|worker|firecrawl|db|storage' \
 	  '  make forward SERVICE=web|api|firecrawl|db|storage [LOCAL_PORT=...]' \
 	  '  make psql                Open a database shell' \
-	  '  make destroy             Teardown Kubernetes namespace, secrets and volumes'
+	  '' 'Data' \
+	  '  make backup              Dump the database and uploads to backups/' \
+	  '  make restore FILE=backups/nex-<stamp>.dump [RUSTFS_FILE=backups/rustfs-<stamp>.tar.gz] [DB=...]' \
+	  '                           Restore a backup (asks first; CONFIRM=yes skips)' \
+	  '  make destroy             Delete the namespace, secrets and volumes (asks first)'
+
+# A prerequisite of every target that runs kubectl: deploy.sh holds the allow-list of clusters.
+cluster-guard:
+	@CONTEXT='$(CONTEXT)' ./deploy.sh check-context
 
 install:
 	$(NPM) ci
@@ -95,11 +121,11 @@ format: node_modules/.package-lock.json
 	npx biome check --write .
 
 # Signs up a throwaway e2e-*@example.test account per run, then deletes those accounts and their scrapes.
-e2e: $(WEB_DIR)/node_modules/.package-lock.json
+e2e: cluster-guard $(WEB_DIR)/node_modules/.package-lock.json
 	cd $(WEB_DIR) && npx playwright install chromium >/dev/null
 	@status=0; BASE_URL=$(API_URL) $(WEB_NPM) run e2e || status=$$?; \
-	kubectl -n $(NAMESPACE) exec deployment/postgres -- psql -U postgres -d nex_scraper -qc \
-	  "DELETE FROM users WHERE email LIKE 'e2e-%@example.test'"; \
+	printf '%s\n' "DELETE FROM users WHERE email LIKE 'e2e-%@example.test';" | \
+	  $(call pg,-i,psql -q -v ON_ERROR_STOP=1); \
 	exit $$status
 
 image:
@@ -107,43 +133,90 @@ image:
 	docker build -t $(WEB_IMAGE) -f $(WEB_DIR)/Dockerfile .
 
 run:
-	./deploy.sh run
+	CONTEXT='$(CONTEXT)' ./deploy.sh run
 
-secrets:
+secrets: cluster-guard
 	@if [ ! -f k8s/secrets.local.yaml ]; then \
 	  printf 'Error: k8s/secrets.local.yaml not found.\nCopy k8s/secrets.local.yaml.example to k8s/secrets.local.yaml and add your Anthropic API key.\n' >&2; \
 	  exit 1; \
 	fi
-	kubectl apply -f k8s/secrets.local.yaml
+	$(KUBECTL) apply -f k8s/secrets.local.yaml
 	@printf '==> Secrets applied from k8s/secrets.local.yaml\n'
 
 deploy:
-	./deploy.sh
+	CONTEXT='$(CONTEXT)' ./deploy.sh
 
-status:
-	kubectl config current-context
-	kubectl -n $(NAMESPACE) get pods,svc,pvc
+status: cluster-guard
+	@printf 'Context: %s\n' '$(CONTEXT)'
+	$(KUBECTL) get pods,svc,pvc
 
-restart:
-	kubectl -n $(NAMESPACE) rollout restart deployment/nestjs-api deployment/scraper-worker deployment/nex-web
-	kubectl -n $(NAMESPACE) rollout status deployment/nestjs-api
-	kubectl -n $(NAMESPACE) rollout status deployment/scraper-worker
-	kubectl -n $(NAMESPACE) rollout status deployment/nex-web
+restart: cluster-guard
+	$(KUBECTL) rollout restart deployment/nestjs-api deployment/scraper-worker deployment/nex-web
+	$(KUBECTL) rollout status deployment/nestjs-api
+	$(KUBECTL) rollout status deployment/scraper-worker
+	$(KUBECTL) rollout status deployment/nex-web
 
-logs:
+logs: cluster-guard
 	$(if $(DEPLOYMENT_$(SERVICE)),,$(error SERVICE must be web, api, worker, firecrawl, db or storage))
-	kubectl -n $(NAMESPACE) logs -f deployment/$(DEPLOYMENT_$(SERVICE))$(if $(CONTAINER_$(SERVICE)), -c $(CONTAINER_$(SERVICE)))
+	$(KUBECTL) logs -f deployment/$(DEPLOYMENT_$(SERVICE))$(if $(CONTAINER_$(SERVICE)), -c $(CONTAINER_$(SERVICE)))
 
-forward:
+forward: cluster-guard
 	$(if $(PORT_$(SERVICE)),,$(error SERVICE must be web, api, firecrawl, db or storage))
-	kubectl -n $(NAMESPACE) port-forward deployment/$(DEPLOYMENT_$(SERVICE)) $(LOCAL_PORT):$(PORT_$(SERVICE))
+	$(KUBECTL) port-forward deployment/$(DEPLOYMENT_$(SERVICE)) $(LOCAL_PORT):$(PORT_$(SERVICE))
 
-psql:
-	kubectl -n $(NAMESPACE) exec -it deployment/postgres -- psql -U postgres -d nex_scraper
+psql: cluster-guard
+	$(call pg,-it,psql)
 
-destroy:
+# Writes a pg_dump custom-format archive and a tarball of the RustFS volume (/data in
+# k8s/rustfs.yaml), streamed from the pods. Each file is written under a temporary name and
+# renamed once complete, so a failed run leaves no truncated backup behind.
+backup: cluster-guard
+	@set -e; umask 077; mkdir -p '$(BACKUP_DIR)'; stamp="$$(date +%Y%m%d-%H%M%S)"; \
+	db='$(BACKUP_DIR)'/nex-$$stamp.dump; files='$(BACKUP_DIR)'/rustfs-$$stamp.tar.gz; \
+	trap 'rm -f "$$db.partial" "$$files.partial"' EXIT; \
+	printf '==> Dumping the database to %s\n' "$$db"; \
+	$(call pg,,pg_dump -Fc) > "$$db.partial"; \
+	mv "$$db.partial" "$$db"; \
+	printf '==> Archiving uploads to %s\n' "$$files"; \
+	$(KUBECTL) exec deployment/rustfs -- tar -czf - -C /data . > "$$files.partial"; \
+	mv "$$files.partial" "$$files"; \
+	ls -lh "$$db" "$$files"
+
+# Restores FILE (from make backup) into DB, the pod's POSTGRES_DB unless set, in one transaction,
+# and/or RUSTFS_FILE into the RustFS volume, replacing everything in it.
+restore: cluster-guard
+	$(if $(FILE)$(RUSTFS_FILE),,$(error FILE=backups/nex-<stamp>.dump and/or RUSTFS_FILE=backups/rustfs-<stamp>.tar.gz is required))
+	@set -e; dump='$(FILE)'; uploads='$(RUSTFS_FILE)'; db='$(DB)'; \
+	for f in $$dump $$uploads; do [ -s "$$f" ] || { printf 'Error: %s is missing or empty.\n' "$$f" >&2; exit 1; }; done; \
+	if [ -n "$$dump" ] && [ -z "$$db" ]; then db="$$($(KUBECTL) exec deployment/postgres -- printenv POSTGRES_DB)"; fi; \
+	question() { \
+	  printf 'In namespace "%s" on context "%s", this replaces:\n' '$(NAMESPACE)' '$(CONTEXT)'; \
+	  if [ -n "$$dump" ]; then printf '  database "%s" with %s\n' "$$db" "$$dump"; fi; \
+	  if [ -n "$$uploads" ]; then printf '  all uploads in RustFS with %s\n' "$$uploads"; fi; \
+	  printf 'Continue? [y/N] '; \
+	}; \
+	$(call confirm,y|Y|yes,Aborted; nothing was changed.); \
+	if [ -n "$$dump" ]; then \
+	  printf '==> Restoring %s into database "%s"\n' "$$dump" "$$db"; \
+	  $(call pg,-i,pg_restore --clean --if-exists --no-owner --single-transaction) "$$db" < "$$dump"; \
+	fi; \
+	if [ -n "$$uploads" ]; then \
+	  printf '==> Restoring uploads from %s\n' "$$uploads"; \
+	  $(KUBECTL) exec -i deployment/rustfs -- sh -c 'find /data -mindepth 1 -delete && tar -xzf - -C /data' < "$$uploads"; \
+	  $(KUBECTL) rollout restart deployment/rustfs; \
+	  $(KUBECTL) rollout status deployment/rustfs --timeout=180s; \
+	fi; \
+	printf '==> Restored. Run make restart so the API and worker reconnect to the restored data.\n'
+
+destroy: cluster-guard
+	@question() { \
+	  printf 'This deletes namespace "%s" on context "%s": every pod, secret and both volumes,\n' '$(NAMESPACE)' '$(CONTEXT)'; \
+	  printf 'postgres-data (accounts, scrapes, chats) and rustfs-data (uploads). It cannot be undone.\n'; \
+	  printf 'Run make backup first to keep a copy.\nType the namespace name to confirm: '; \
+	}; \
+	$(call confirm,'$(NAMESPACE)',Aborted; nothing was deleted.)
 	@printf '==> Tearing down Kubernetes namespace "%s" and all associated resources...\n' "$(NAMESPACE)"
-	kubectl delete namespace $(NAMESPACE) --ignore-not-found=true
+	$(KUBECTL) delete namespace $(NAMESPACE) --ignore-not-found=true
 	@printf '==> Namespace "%s" and all resources (pods, volumes, secrets) destroyed.\n' "$(NAMESPACE)"
 
 scrape: export REQUEST_URL := $(value URL)

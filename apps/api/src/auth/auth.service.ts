@@ -13,23 +13,74 @@ export interface Session {
   expiresIn: number;
 }
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
+const emailRateLimitKey = (email: string) => tokenHash(`email:${email.trim().toLowerCase()}`);
+/** The key of the bucket every refusal counts towards; never a hash, so no email key can match it. */
+const TOTAL_RATE_LIMIT_KEY = 'all';
+const rateLimited = () => new HttpException('Too many sign-in attempts. Try again in a minute.', 429);
+
+/** Refused sign-ins and registrations allowed per minute for one email address. */
+export const EMAIL_FAILURE_LIMIT = 10;
+/** Refused sign-ins and registrations allowed per minute in all, across every email (see limitFailures). */
+export const TOTAL_FAILURE_LIMIT = 100;
 const dummyHash = `00000000000000000000000000000000:${'00'.repeat(64)}`;
 
 @Injectable()
 export class AuthService {
   constructor(private readonly jobs: JobsService) {}
 
-  async rateLimit(ip: string): Promise<void> {
+  /**
+   * Runs a sign-in or registration under the rate limits. Only refused attempts count: a wrong
+   * email or password, or registering an email that already has an account.
+   *
+   * Two buckets, each reset a minute after its first count:
+   * - per email: EMAIL_FAILURE_LIMIT. Each attempt takes a slot before it runs, so parallel
+   *   guesses can't overrun it; a success or an error that isn't a refusal gives it back.
+   * - in all: TOTAL_FAILURE_LIMIT, a backstop against guessing across many emails. It is one
+   *   bucket for everyone, not per client: browsers reach the API through the Next.js rewrite,
+   *   so the client address is always the web pod's. Only refusals count, so other people's
+   *   sign-ins never use it up.
+   */
+  async limitFailures<T>(email: string, attempt: () => Promise<T>): Promise<T> {
+    const emailKey = emailRateLimitKey(email);
+    const total = await this.jobs.pool.query(
+      'SELECT attempts FROM auth_rate_limits WHERE key = $1 AND resets_at >= now()',
+      [TOTAL_RATE_LIMIT_KEY],
+    );
+    if ((total.rows[0]?.attempts ?? 0) >= TOTAL_FAILURE_LIMIT) throw rateLimited();
+    if ((await this.count(emailKey)) > EMAIL_FAILURE_LIMIT) throw rateLimited();
+
+    try {
+      const result = await attempt();
+      await this.uncount(emailKey);
+      return result;
+    } catch (error) {
+      if (error instanceof UnauthorizedException || error instanceof ConflictException) {
+        await this.count(TOTAL_RATE_LIMIT_KEY);
+        await this.jobs.pool.query('DELETE FROM auth_rate_limits WHERE resets_at < now()');
+      } else {
+        await this.uncount(emailKey);
+      }
+      throw error;
+    }
+  }
+
+  /** Adds one to a bucket, starting a new minute if its last one is over; returns the count. */
+  private async count(key: string): Promise<number> {
     const result = await this.jobs.pool.query(
       `INSERT INTO auth_rate_limits(key, resets_at) VALUES ($1, now() + interval '1 minute')
        ON CONFLICT(key) DO UPDATE SET
          attempts = CASE WHEN auth_rate_limits.resets_at < now() THEN 1 ELSE auth_rate_limits.attempts + 1 END,
          resets_at = CASE WHEN auth_rate_limits.resets_at < now() THEN now() + interval '1 minute' ELSE auth_rate_limits.resets_at END
        RETURNING attempts`,
-      [tokenHash(ip)],
+      [key],
     );
-    if (result.rows[0].attempts > 20) throw new HttpException('Too many sign-in attempts. Try again in a minute.', 429);
-    await this.jobs.pool.query('DELETE FROM auth_rate_limits WHERE resets_at < now()');
+    return result.rows[0].attempts;
+  }
+
+  private async uncount(key: string): Promise<void> {
+    await this.jobs.pool.query('UPDATE auth_rate_limits SET attempts = attempts - 1 WHERE key = $1 AND attempts > 0', [
+      key,
+    ]);
   }
 
   async register(email: string, password: string) {

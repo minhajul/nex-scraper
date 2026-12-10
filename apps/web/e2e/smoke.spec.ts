@@ -1,15 +1,16 @@
 import { expect, test } from "@playwright/test";
+import { signUp } from "./account";
 
-// A throwaway account; `make e2e` removes accounts like this one after the run.
-const email = `e2e-${Date.now()}@example.test`;
-const password = "correct-horse-battery";
 const exampleText = "This domain is for use in documentation examples";
 
 test("sign up, scrape a page, find it, delete it and sign out", async ({ page }) => {
-  await page.goto("/register");
-  await page.getByLabel("Email address").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Create account" }).click();
+  await signUp(page);
+
+  // Signed in, the landing page leads back to the workspace and the sign-in page skips ahead.
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Open dashboard" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeHidden();
+  await page.goto("/login");
   await expect(page).toHaveURL(/\/dashboard$/);
 
   // Submitting opens the scrape's page, which polls until the job completes and then shows its Markdown.
@@ -42,4 +43,6 @@ test("sign up, scrape a page, find it, delete it and sign out", async ({ page })
   await expect(page).toHaveURL(/\/login$/);
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/login$/);
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
 });

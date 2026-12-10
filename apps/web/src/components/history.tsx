@@ -3,7 +3,6 @@ import type { JobResponse } from "@nex/shared";
 import { useState } from "react";
 import { active, api } from "@/lib/client";
 import { usePolled } from "@/lib/use-polled";
-import { Alert } from "./feedback";
 import { Icon } from "./icon";
 import { JobList } from "./job-list";
 import { btn, card, pageDescription, pageTitle } from "./ui";
@@ -11,12 +10,11 @@ import { btn, card, pageDescription, pageTitle } from "./ui";
 const PAGE_SIZE = 25;
 export function History() {
   const [page, setPage] = useState(0);
-  const [version, setVersion] = useState(0);
   // One extra row says whether there is a next page.
-  const { data, error, loading } = usePolled(
+  const { data, error, loading, retry } = usePolled(
     () => api<JobResponse[]>(`scrape?offset=${page * PAGE_SIZE}&limit=${PAGE_SIZE + 1}`),
     (result) => result.some(active),
-    [page, version],
+    [page],
   );
   const jobs = data?.slice(0, PAGE_SIZE) ?? [];
   const more = (data?.length ?? 0) > PAGE_SIZE;
@@ -27,24 +25,13 @@ export function History() {
           <h1 className={pageTitle}>All scrapes</h1>
           <p className={pageDescription}>Every URL, every result. All in one place.</p>
         </div>
-        <button
-          type="button"
-          className={btn("secondary", "sm")}
-          onClick={() => setVersion((v) => v + 1)}
-          disabled={loading}
-        >
+        <button type="button" className={btn("secondary", "sm")} onClick={retry} disabled={loading}>
           <Icon name="refresh" size={15} className={loading ? "animate-spin motion-reduce:animate-none" : ""} />
           Refresh
         </button>
       </div>
       <section className={`${card} overflow-hidden`}>
-        {error ? (
-          <div className="p-6">
-            <Alert>{error}</Alert>
-          </div>
-        ) : (
-          <JobList jobs={jobs} loading={loading} />
-        )}
+        <JobList jobs={jobs} loading={loading} error={error} onRetry={retry} />
         <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3.5 text-[13px] text-slate-500 max-md:px-4">
           <span>Page {page + 1}</span>
           <div className="flex gap-2">

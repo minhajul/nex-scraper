@@ -24,6 +24,8 @@ test('requests without the cookie, with an unknown token, or with a bearer token
     { cookie: 'nex_session=nope' },
     { cookie: 'other=1' },
     { authorization: `Bearer ${SESSION}` },
+    // Not valid percent-encoding: an unknown token, not a 500.
+    { cookie: 'nex_session=%E0%A4%A' },
   ]) {
     await assert.rejects(guard.canActivate(context(headers)), (e) => e.getStatus() === 401);
   }
@@ -35,6 +37,7 @@ test('the session cookie is HttpOnly and SameSite=Lax, Secure only for HTTPS, an
   assert.equal(sessionCookie('', 0, false), 'nex_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax');
   assert.equal(sessionToken('a=1; nex_session=abc'), 'abc');
   assert.equal(sessionToken('nex_session='), undefined);
+  assert.equal(sessionToken('nex_session=%E0%A4%A'), '%E0%A4%A');
   assert.equal(sessionToken(undefined), undefined);
 });
 
