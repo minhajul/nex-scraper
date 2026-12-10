@@ -1,4 +1,4 @@
-import { lookup } from 'node:dns/promises';
+import { Resolver } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import {
   registerDecorator,
@@ -114,29 +114,32 @@ function isBlockedAddress(address: string): boolean {
   return true;
 }
 
-/** How long to wait for DNS: lookups run on libuv's small thread pool, which scrypt shares. */
-export const DNS_LOOKUP_TIMEOUT_MS = 3_000;
+/** How long to wait for a DNS answer before treating the host as unresolvable. */
+export const DNS_TIMEOUT_MS = 3_000;
 
-/** Every address a host name resolves to; rejects after DNS_LOOKUP_TIMEOUT_MS. */
-async function resolveAddresses(host: string): Promise<string[]> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`DNS lookup for ${host} timed out`)), DNS_LOOKUP_TIMEOUT_MS);
-  });
-  try {
-    const records = await Promise.race([lookup(host, { all: true, verbatim: true }), timeout]);
-    return records.map((record) => record.address);
-  } finally {
-    clearTimeout(timer);
-  }
+/**
+ * Queries go through c-ares, not dns.lookup: getaddrinfo runs on libuv's small thread
+ * pool, which scrypt shares, and racing it against a timer only stops the wait while the
+ * lookup keeps holding a pool thread. c-ares runs off the pool and gives up on its own.
+ * It skips /etc/hosts, which is fine: the API pod's hosts file isn't the worker's.
+ */
+const dnsResolver = new Resolver({ timeout: DNS_TIMEOUT_MS, tries: 1 });
+
+type AddressResolver = Pick<Resolver, 'resolve4' | 'resolve6'>;
+
+/** Every IPv4 and IPv6 address a host name resolves to; empty if it has none or DNS fails. */
+async function resolveAddresses(host: string, resolver: AddressResolver): Promise<string[]> {
+  const results = await Promise.allSettled([resolver.resolve4(host), resolver.resolve6(host)]);
+  return results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
 }
 
 /**
  * Whether a URL is http(s) and its host, and every address the host resolves to, is
  * public: not private, loopback, link-local, reserved, or an internal host name.
- * Used for new scrapes (ScrapeRequestDto) and again when one is retried.
+ * Used for new scrapes (ScrapeRequestDto) and again when one is retried. `resolver` is
+ * there for tests.
  */
-export async function isPublicHttpUrl(url: string): Promise<boolean> {
+export async function isPublicHttpUrl(url: string, resolver: AddressResolver = dnsResolver): Promise<boolean> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -157,12 +160,8 @@ export async function isPublicHttpUrl(url: string): Promise<boolean> {
     return !isBlockedAddress(host);
   }
 
-  try {
-    const addresses = await resolveAddresses(host);
-    return addresses.length > 0 && addresses.every((address) => !isBlockedAddress(address));
-  } catch {
-    return false;
-  }
+  const addresses = await resolveAddresses(host, resolver);
+  return addresses.length > 0 && addresses.every((address) => !isBlockedAddress(address));
 }
 
 /** The 400 message for a URL that isPublicHttpUrl rejects. */
