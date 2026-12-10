@@ -75,18 +75,23 @@ spec:
                 secretKeyRef:
                   name: rustfs-credentials
                   key: STORAGE_SECRET_KEY
+          startupProbe:
+            httpGet:
+              path: /health
+              port: s3
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /health
               port: s3
-            initialDelaySeconds: 3
             periodSeconds: 10
             timeoutSeconds: 3
           livenessProbe:
             httpGet:
               path: /health
               port: s3
-            initialDelaySeconds: 20
             periodSeconds: 20
             timeoutSeconds: 3
           securityContext:

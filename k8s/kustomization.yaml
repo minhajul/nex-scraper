@@ -1,0 +1,7 @@
+# The whole stack, for reading or diffing (kubectl kustomize k8s). make run and make deploy apply the
+# two layers separately: data first, then app with the images deploy.sh built.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - data
+  - app

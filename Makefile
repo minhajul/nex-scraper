@@ -168,7 +168,7 @@ psql: cluster-guard ## Open a database shell
 
 ##@ Data
 # Writes a pg_dump custom-format archive and a tarball of the RustFS volume (/data in
-# k8s/rustfs.yaml), streamed from the pods. Each file is written under a temporary name and
+# k8s/data/rustfs.yaml), streamed from the pods. Each file is written under a temporary name and
 # renamed once complete, so a failed run leaves no truncated backup behind.
 backup: cluster-guard ## Dump the database and uploads to backups/
 	@set -e; umask 077; mkdir -p '$(BACKUP_DIR)'; stamp="$$(date +%Y%m%d-%H%M%S)"; \
