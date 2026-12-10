@@ -21,8 +21,8 @@ const loadJob = cache(async (id: string): Promise<JobResponse | null | undefined
 });
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  // A missing scrape gets the root layout's title: a not-found.tsx below the root can't set one.
   const job = await loadJob((await params).id);
-  if (job === null) return { title: "Scrape not found" };
   return { title: job ? job.title || job.fileName || job.url : "Scrape details" };
 }
 

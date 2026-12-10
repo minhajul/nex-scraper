@@ -2,7 +2,7 @@
 import type { JobAccepted, JobContent, JobResponse } from "@nex/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { active, api, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
 import { usePolled } from "@/lib/use-polled";
 import { useCapabilities } from "./capabilities";
@@ -170,7 +170,7 @@ export function Details({ id, initialJob }: { id: string; initialJob?: JobRespon
                   </>,
                 ],
                 ["database", "Markdown size", job.sizeBytes === null ? "—" : fileSize(job.sizeBytes)],
-                ["clock", "Created", date(job.createdAt)],
+                ["clock", "Created", <LocalDate key="created" value={job.createdAt} />],
               ] as const
             ).map(([icon, label, value]) => (
               <div key={label} className={`${card} px-5 py-4 max-md:px-4 max-md:py-3.5`}>
@@ -303,7 +303,11 @@ export function Details({ id, initialJob }: { id: string; initialJob?: JobRespon
               Job ID <code className={`${inlineCode} ml-1`}>{job.id}</code>
             </span>
             <span>Attempts: {job.attempts}</span>
-            {job.finishedAt && <span>Finished {date(job.finishedAt)}</span>}
+            {job.finishedAt && (
+              <span>
+                Finished <LocalDate value={job.finishedAt} />
+              </span>
+            )}
             {/* A running scrape can't be deleted until it finishes. */}
             {job.status !== "running" && (
               <button
@@ -343,4 +347,19 @@ function statusMessage(status: JobResponse["status"]) {
     case "failed":
       return "This scrape didn’t finish.";
   }
+}
+
+const noSubscription = () => () => {};
+
+/**
+ * A date in the browser's own locale and time zone. The server renders the page in its own, so
+ * the text waits for hydration rather than mismatch it.
+ */
+function LocalDate({ value }: { value: string }) {
+  const hydrated = useSyncExternalStore(
+    noSubscription,
+    () => true,
+    () => false,
+  );
+  return <time dateTime={value}>{hydrated ? date(value) : ""}</time>;
 }
