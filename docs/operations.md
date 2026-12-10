@@ -65,6 +65,10 @@ To enable rendering (no code changes):
 3. Chrome's sandbox needs user namespaces, which the default seccomp profile blocks. Install a profile allowing `clone`, `setns` and `unshare` (for example [Playwright's](https://raw.githubusercontent.com/microsoft/playwright/main/utils/docker/seccomp_profile.json)) under `/var/lib/kubelet/seccomp/profiles/` and set the sidecar's `securityContext.seccompProfile` to `{ type: Localhost, localhostProfile: profiles/<file>.json }`. Don't use `Unconfined`.
 4. Test on a JavaScript-heavy site: the warning should disappear. `make logs SERVICE=firecrawl` shows the sandbox error if step 3 is missing.
 
+## Images and rebuilds
+
+Compiling Firecrawl Local takes several minutes, so `deploy.sh` keeps the result. If the image `nex-scraper-firecrawl:<version>` (or `<version>-chrome`) is missing, it is loaded from `~/.cache/nex-scraper/nex-scraper-firecrawl_<version>.tar.gz` (under `$XDG_CACHE_HOME` when set), and only compiled when that file is missing too; a fresh build saves the file. Clearing Docker's images or build cache therefore doesn't mean compiling again. To force a rebuild, for example after editing `apps/firecrawl-local/Dockerfile`, remove both: `rm -rf ~/.cache/nex-scraper && docker rmi nex-scraper-firecrawl:0.1.0`.
+
 ## Local development details
 
 The API needs only `DATABASE_URL` and `API_KEY`; the worker also needs `FIRECRAWL_API_URL`.

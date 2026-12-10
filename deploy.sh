@@ -13,6 +13,28 @@ die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 kube() { kubectl --context "$CONTEXT" -n "$NAMESPACE" "$@"; }
 without_secret() { awk 'body {print} /^---$/ {body=1}' "$1"; }
 
+# Firecrawl helpers chain with || return, so a failure stops them even where set -e is off.
+build_firecrawl() {
+  docker build -t "$FIRECRAWL_IMAGE" \
+    --build-arg FIRECRAWL_LOCAL_VERSION="$FIRECRAWL_LOCAL_VERSION" \
+    --build-arg WITH_CHROME="$FIRECRAWL_WITH_CHROME" apps/firecrawl-local || return
+  printf 'Saving a copy to %s\n' "$FIRECRAWL_CACHE"
+  local tmp="$FIRECRAWL_CACHE.$$.tmp"
+  if mkdir -p "$CACHE_DIR" && docker save "$FIRECRAWL_IMAGE" | gzip > "$tmp" && mv "$tmp" "$FIRECRAWL_CACHE"; then
+    return 0
+  fi
+  rm -f "$tmp"
+  printf 'Warning: could not save %s; a Docker cache wipe will mean compiling again.\n' "$FIRECRAWL_CACHE"
+}
+load_firecrawl() {
+  if docker load -i "$FIRECRAWL_CACHE" && docker image inspect "$FIRECRAWL_IMAGE" >/dev/null 2>&1; then
+    return 0
+  fi
+  printf 'Could not load %s; removing it and building instead.\n' "$FIRECRAWL_CACHE"
+  rm -f "$FIRECRAWL_CACHE"
+  build_firecrawl
+}
+
 for cmd in docker kubectl openssl; do
   command -v "$cmd" >/dev/null || die "$cmd is required."
 done
@@ -31,8 +53,12 @@ IMAGE="nex-scraper-api:local-$(date +%s)-$(openssl rand -hex 3)"
 WEB_IMAGE="${IMAGE/nex-scraper-api/nex-scraper-web}"
 FIRECRAWL_IMAGE="nex-scraper-firecrawl:${FIRECRAWL_LOCAL_VERSION}"
 if [ "$FIRECRAWL_WITH_CHROME" = true ]; then FIRECRAWL_IMAGE="${FIRECRAWL_IMAGE}-chrome"; fi
+# A compressed copy of the compiled Firecrawl image, so clearing Docker's images or build
+# cache doesn't mean compiling it again. The tag names the version and variant.
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/nex-scraper"
+FIRECRAWL_CACHE="$CACHE_DIR/${FIRECRAWL_IMAGE//:/_}.tar.gz"
 TEMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TEMP_DIR"' EXIT
+trap 'rm -rf "$TEMP_DIR"; rm -f "$FIRECRAWL_CACHE.$$.tmp"' EXIT
 umask 077
 
 kubectl --context "$CONTEXT" get namespace "$NAMESPACE" >/dev/null 2>&1 || \
@@ -65,10 +91,15 @@ fi
 log "Building application for $CONTEXT"
 docker build -t "$IMAGE" apps/api
 docker build -t "$WEB_IMAGE" apps/web
-log "Building Firecrawl Local $FIRECRAWL_LOCAL_VERSION (first build compiles it and can take several minutes)"
-docker build -t "$FIRECRAWL_IMAGE" \
-  --build-arg FIRECRAWL_LOCAL_VERSION="$FIRECRAWL_LOCAL_VERSION" \
-  --build-arg WITH_CHROME="$FIRECRAWL_WITH_CHROME" apps/firecrawl-local
+if docker image inspect "$FIRECRAWL_IMAGE" >/dev/null 2>&1; then
+  log "Firecrawl Local image $FIRECRAWL_IMAGE is already built"
+elif [ -f "$FIRECRAWL_CACHE" ]; then
+  log "Loading Firecrawl Local from $FIRECRAWL_CACHE"
+  load_firecrawl
+else
+  log "Building Firecrawl Local $FIRECRAWL_LOCAL_VERSION (compiles it from source and can take several minutes)"
+  build_firecrawl
+fi
 case "$CONTEXT" in
   kind-*) kind load docker-image "$IMAGE" "$WEB_IMAGE" "$FIRECRAWL_IMAGE" --name "${CONTEXT#kind-}" ;;
   minikube) minikube image load "$IMAGE" "$WEB_IMAGE" "$FIRECRAWL_IMAGE" ;;
