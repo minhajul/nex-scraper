@@ -25,7 +25,7 @@ API and worker fail fast at boot when a required variable is missing or malforme
 | `FIRECRAWL_API_URL` | Firecrawl Local for scraping | `http://127.0.0.1:3002` |
 | `FIRECRAWL_API_KEY` | Only when Firecrawl Local runs with `--token` | not set |
 | `FIRECRAWL_CONVERT_URL` | Firecrawl Local for uploaded files | `http://127.0.0.1:3003` |
-| `STORAGE_*` | Same RustFS settings, to read uploads | `worker-config` + `rustfs-credentials` |
+| `STORAGE_*` | Same RustFS settings, to read uploads | `storage-config` + `rustfs-credentials` |
 
 **Next.js (`apps/web`)**:
 
@@ -46,6 +46,12 @@ The Kubernetes manifests are plain YAML assembled with kustomize, which is built
 | `k8s/.deploy/` | Written by `deploy.sh` on each deploy (not committed): `k8s/app` with the image tags it built and the secrets checksum | |
 
 `kubectl kustomize k8s` prints the whole stack, with untagged images; to compare the cluster with the manifests, use `kubectl diff -k k8s/data` and, after a deploy, `kubectl diff -k k8s/.deploy`. Each layer is applied with `kubectl apply -k`, which also removes Deployments, Services, ConfigMaps and network policies deleted from that layer's manifests; Secrets and volumes are never removed by an apply. The Secrets themselves (`postgres-credentials`, `rustfs-credentials`, `anthropic-credentials`) are not in the manifests: `deploy.sh` creates the first two, and `k8s/secrets.local.yaml` holds the third.
+
+## Health checks
+
+Every container has a startup probe, checked every second, so a pod is ready as soon as it is up; liveness and readiness start only after it passes, so a slow start is never killed. Postgres is allowed 5 minutes to start (crash recovery after an unclean stop) and is checked over TCP (`pg_isready -h 127.0.0.1`), which only answers once it accepts connections. HTTP probes time out after 3s; the API's readiness (`/health/ready`) waits up to 2s for Postgres, while its liveness (`/health`) never touches the database.
+
+The worker has no HTTP server: it writes `/tmp/worker-heartbeat` every 15s, and its liveness probe fails when the file is over a minute old. The heartbeat doesn't depend on Postgres, so a database outage doesn't restart the worker; its job loop logs the failures and resumes when Postgres is back.
 
 ## Timeouts and limits
 
