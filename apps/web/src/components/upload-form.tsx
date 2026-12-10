@@ -78,7 +78,7 @@ export function UploadForm() {
           setDragging(false);
           add(event.dataTransfer.files);
         }}
-        className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed bg-white px-6 py-8 text-center shadow-lifted transition-colors ${
+        className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed bg-white px-6 py-8 text-center shadow-lifted transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-400 ${
           dragging ? "border-brand-400 bg-brand-50/60" : "border-slate-200 hover:border-brand-300"
         }`}
       >
@@ -116,7 +116,7 @@ export function UploadForm() {
               >
                 <Icon name="files" size={15} className="shrink-0 text-slate-400" />
                 <span className="min-w-0 flex-1 truncate text-slate-800">{file.name}</span>
-                <span className={`shrink-0 text-xs ${file.size > MAX_BYTES ? "text-red-600" : "text-slate-400"}`}>
+                <span className={`shrink-0 text-xs ${file.size > MAX_BYTES ? "text-red-600" : "text-slate-500"}`}>
                   {fileSize(file.size)}
                 </span>
                 <button

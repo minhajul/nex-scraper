@@ -62,6 +62,12 @@ export function Workspace({
         : "Details";
   return (
     <div className="min-h-screen md:flex">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-brand-700 focus:shadow-lifted focus:ring-2 focus:ring-brand-400"
+      >
+        Skip to content
+      </a>
       <aside className="z-20 flex shrink-0 flex-col border-slate-200/70 max-md:sticky max-md:bg-white/90 max-md:backdrop-blur-sm md:bg-white max-md:top-0 max-md:flex-row max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:border-b max-md:px-4 max-md:py-3 md:fixed md:inset-y-0 md:left-0 md:w-64 md:border-r md:px-4 md:py-5">
         <Link href="/" className="rounded-lg md:px-2">
           <Brand />
@@ -69,11 +75,13 @@ export function Workspace({
         <p className="mt-8 mb-2 px-3 text-[11px] font-semibold tracking-wider text-slate-400 uppercase max-md:hidden">
           Workspace
         </p>
-        <nav className="flex flex-col gap-1 max-md:order-last max-md:basis-full max-md:flex-row">
+        <nav aria-label="Primary" className="flex flex-col gap-1 max-md:order-last max-md:basis-full max-md:flex-row">
           {nav.map((item) => (
             <Link
               key={item.label}
               href={item.href}
+              // "page" on the page itself; "true" on a section you are inside, such as a scrape under Scrapes.
+              aria-current={pathname === item.href ? "page" : item.selected ? "true" : undefined}
               className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors max-md:gap-1.5 max-md:px-2.5 max-md:py-1.5 max-md:text-[13px] ${
                 item.selected
                   ? "bg-brand-50 text-brand-700 ring-1 ring-brand-100 [&>svg]:text-brand-600"
@@ -148,7 +156,11 @@ export function Workspace({
             )}
           </div>
         </header>
-        <main className="mx-auto w-full flex-1 px-8 py-8 max-lg:px-6 max-md:px-4 max-md:py-6">
+        <main
+          id="main"
+          tabIndex={-1}
+          className="mx-auto w-full flex-1 px-8 py-8 outline-none max-lg:px-6 max-md:px-4 max-md:py-6"
+        >
           <CapabilitiesProvider value={capabilities}>{children}</CapabilitiesProvider>
         </main>
         <footer className="mx-auto flex w-full justify-between px-8 py-6 text-xs text-slate-400 max-lg:px-6 max-md:px-4">

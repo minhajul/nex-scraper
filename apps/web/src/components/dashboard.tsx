@@ -165,7 +165,9 @@ export function Dashboard() {
                   </label>
                 ))}
               </div>
-              <span className="text-[13px] text-slate-500">{MODES[mode].hint}</span>
+              <span id="mode-hint" className="text-[13px] text-slate-500">
+                {MODES[mode].hint}
+              </span>
             </fieldset>
 
             {mode === "upload" ? (
@@ -187,6 +189,8 @@ export function Dashboard() {
                       onChange={(e) => setUrl(e.target.value)}
                       required
                       disabled={busy}
+                      aria-invalid={error ? true : undefined}
+                      aria-describedby={error ? "mode-hint url-error" : "mode-hint"}
                     />
                   </div>
                   <button
@@ -222,7 +226,11 @@ export function Dashboard() {
                   ))}
                 </div>
 
-                {error && <Alert className="mt-4">{error}</Alert>}
+                {error && (
+                  <Alert id="url-error" className="mt-4">
+                    {error}
+                  </Alert>
+                )}
               </form>
             )}
           </div>

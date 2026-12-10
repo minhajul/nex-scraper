@@ -2,10 +2,11 @@
 import type { JobAccepted, JobContent, JobResponse } from "@nex/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { active, api, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
 import { usePolled } from "@/lib/use-polled";
 import { useCapabilities } from "./capabilities";
+import { ConfirmDialog } from "./confirm-dialog";
 import { Alert, EmptyState, Loading } from "./feedback";
 import { Icon } from "./icon";
 import { Status } from "./job-list";
@@ -54,13 +55,19 @@ export function Details({ id }: { id: string }) {
   const [copyError, setCopyError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // Says when the job moves on (queued, running, done or failed), for screen readers.
+  const [announcement, setAnnouncement] = useState("");
+  const status = job?.status;
+  const lastStatus = useRef(status);
+  useEffect(() => {
+    if (!status) return;
+    if (lastStatus.current && lastStatus.current !== status) setAnnouncement(statusMessage(status));
+    lastStatus.current = status;
+  }, [status]);
 
   async function remove() {
-    if (!job) return;
-    const name = job.title || job.fileName || job.url;
-    const what = job.kind === "upload" ? "its Markdown, the uploaded file" : "its Markdown";
-    if (!window.confirm(`Delete “${name}”?\n\nThis removes ${what} and any chats about it. It can't be undone.`))
-      return;
+    setConfirmingDelete(false);
     setDeleting(true);
     setDeleteError("");
     try {
@@ -96,10 +103,15 @@ export function Details({ id }: { id: string }) {
   const charCount = markdown ? markdown.length : 0;
 
   const toolbarLabel = "max-md:sr-only";
+  const jobName = job ? job.title || job.fileName || job.url : "";
   const chatNoun = job?.kind === "crawl" ? "website" : job?.kind === "upload" ? "file" : "page";
 
   return (
     <>
+      <p className="sr-only" role="status">
+        {announcement}
+      </p>
+
       <Link className={`${backLink} mb-6`} href="/scrapes">
         <Icon name="back" size={15} /> All scrapes
       </Link>
@@ -112,7 +124,7 @@ export function Details({ id }: { id: string }) {
               <Icon name="upload" size={14} />
               {/* The title is usually the file name already; don't repeat it. */}
               {job.title && job.title !== job.fileName ? job.fileName : "Uploaded file"}
-              {job.fileSize !== null && <span className="text-slate-400">· File size {fileSize(job.fileSize)}</span>}
+              {job.fileSize !== null && <span className="text-slate-500">· File size {fileSize(job.fileSize)}</span>}
             </p>
           ) : (
             job?.url && (
@@ -153,7 +165,7 @@ export function Details({ id }: { id: string }) {
                   "Pages collected",
                   <>
                     {job.pageCount}
-                    {job.pageTotal > 0 && <span className="font-normal text-slate-400"> / {job.pageTotal}</span>}
+                    {job.pageTotal > 0 && <span className="font-normal text-slate-500"> / {job.pageTotal}</span>}
                   </>,
                 ],
                 ["database", "Markdown size", job.sizeBytes === null ? "—" : fileSize(job.sizeBytes)],
@@ -170,7 +182,7 @@ export function Details({ id }: { id: string }) {
           </dl>
 
           {active(job) && (
-            <div className={`${alert("info", "center")} mb-6`} role="status">
+            <div className={`${alert("info", "center")} mb-6`}>
               <span className={pageLoader} />
               <div>
                 <strong className="font-semibold">
@@ -285,7 +297,7 @@ export function Details({ id }: { id: string }) {
             )}
           </section>
 
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-500">
             <span>
               Job ID <code className={`${inlineCode} ml-1`}>{job.id}</code>
             </span>
@@ -296,7 +308,7 @@ export function Details({ id }: { id: string }) {
               <button
                 type="button"
                 className={`${btn("danger", "sm")} ml-auto max-sm:ml-0`}
-                onClick={() => void remove()}
+                onClick={() => setConfirmingDelete(true)}
                 disabled={deleting}
               >
                 <Icon name="trash" size={14} /> {deleting ? "Deleting…" : "Delete"}
@@ -304,8 +316,30 @@ export function Details({ id }: { id: string }) {
             )}
           </div>
           {deleteError && <Alert className="mt-3">{deleteError}</Alert>}
+          <ConfirmDialog
+            open={confirmingDelete}
+            title={`Delete “${jobName}”?`}
+            onConfirm={() => void remove()}
+            onCancel={() => setConfirmingDelete(false)}
+          >
+            This removes {job.kind === "upload" ? "its Markdown, the uploaded file" : "its Markdown"} and any chats
+            about it. It can't be undone.
+          </ConfirmDialog>
         </>
       )}
     </>
   );
+}
+
+function statusMessage(status: JobResponse["status"]) {
+  switch (status) {
+    case "queued":
+      return "Your scrape is waiting in the queue.";
+    case "running":
+      return "Extracting content…";
+    case "completed":
+      return "Scrape complete. The Markdown is ready.";
+    case "failed":
+      return "This scrape didn’t finish.";
+  }
 }

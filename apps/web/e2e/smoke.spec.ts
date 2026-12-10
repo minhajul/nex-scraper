@@ -34,8 +34,10 @@ test("sign up, scrape a page, find it, delete it and sign out", async ({ page })
 
   // Deleting asks for confirmation, then returns to an empty history.
   await page.goto(scrapeUrl);
-  page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: "Delete" }).click();
+  const confirm = page.getByRole("dialog", { name: /^Delete “/ });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "Delete" }).click();
   await expect(page).toHaveURL(/\/scrapes$/);
   await expect(page.getByText("Your collection starts here")).toBeVisible();
 
