@@ -4,20 +4,20 @@
 
 API and worker fail fast at boot when a required variable is missing or malformed.
 
-**API (`apps/api/src/main.ts`)**: settings in `k8s/app/api.env` (ConfigMap `nestjs-config`), secrets as noted:
+**API (`apps/api/src/main.ts`)**: settings in `k8s/app/kustomization.yaml` (ConfigMaps `nestjs-config` and `storage-config`), secrets as noted:
 
 | Variable | Purpose |
 |---|---|
 | `PORT` | HTTP port (default `3000`) |
 | `DATABASE_URL` | Postgres DSN for jobs (which are also the queue) and pages; from the `postgres-credentials` Secret |
 | `COOKIE_SECURE` | `true` when served over HTTPS, so the session cookie is Secure (default `false`) |
-| `ALLOW_REGISTRATION` | Optional; `false` closes registration (`POST /api/auth/register` returns `403`), so only existing accounts can sign in. Default `true`; any value other than `true` or `false` stops the API at boot. Not set by default: add `ALLOW_REGISTRATION=false` to `k8s/app/api.env` to close registration |
+| `ALLOW_REGISTRATION` | Optional; `false` closes registration (`POST /api/auth/register` returns `403`), so only existing accounts can sign in. Default `true`; any value other than `true` or `false` stops the API at boot. Not set by default: add `ALLOW_REGISTRATION=false` to `nestjs-config` in `k8s/app/kustomization.yaml` to close registration |
 | `ANTHROPIC_API_KEY` | Optional; enables Ask; from the `anthropic-credentials` Secret |
 | `ANTHROPIC_MODEL` | Optional Ask model (default `claude-opus-5-5`) |
-| `STORAGE_ENDPOINT`, `STORAGE_BUCKET` | RustFS for uploads, from `k8s/app/storage.env`: `http://rustfs:9000`, `nex-uploads` |
+| `STORAGE_ENDPOINT`, `STORAGE_BUCKET` | RustFS for uploads, from `storage-config`: `http://rustfs:9000`, `nex-uploads` |
 | `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY` | RustFS credentials from the `rustfs-credentials` Secret; without them uploads are off |
 
-**Worker (`apps/api/src/worker.ts`)**, same image: settings in `k8s/app/worker.env` (ConfigMap `worker-config`):
+**Worker (`apps/api/src/worker.ts`)**, same image: settings in `k8s/app/kustomization.yaml` (ConfigMaps `worker-config` and `storage-config`):
 
 | Variable | Purpose | In cluster |
 |---|---|---|
@@ -42,7 +42,7 @@ The Kubernetes manifests are plain YAML assembled with kustomize, which is built
 | Path | What | Applied |
 |---|---|---|
 | `k8s/data/` | Network policies, Postgres and RustFS with their volumes | First, while the images build |
-| `k8s/app/` | The API, worker and Next.js, with their settings in `api.env`, `worker.env` and the shared `storage.env` | Once the images are built |
+| `k8s/app/` | The API, worker and Next.js, with their settings as ConfigMaps in `kustomization.yaml` | Once the images are built |
 | `k8s/.deploy/` | Written by `deploy.sh` on each deploy (not committed): `k8s/app` with the image tags it built and the secrets checksum | |
 
 `kubectl kustomize k8s` prints the whole stack, with untagged images; to compare the cluster with the manifests, use `kubectl diff -k k8s/data` and, after a deploy, `kubectl diff -k k8s/.deploy`. Each layer is applied with `kubectl apply -k`, which also removes Deployments, Services, ConfigMaps and network policies deleted from that layer's manifests; Secrets and volumes are never removed by an apply. The Secrets themselves (`postgres-credentials`, `rustfs-credentials`, `anthropic-credentials`) are not in the manifests: `deploy.sh` creates the first two, and `k8s/secrets.local.yaml` holds the third.
@@ -158,7 +158,7 @@ To enable rendering (no code changes):
 
 ## Images and rebuilds
 
-`deploy.sh` builds the API, web and Firecrawl images in parallel while the database and storage start, printing a line as each build finishes; a failed build prints the end of its log. The API and web images are always built, which takes a second or two when nothing changed, and are tagged by their image ID, so an unchanged app keeps its tag and its pods. The ConfigMaps are generated from `k8s/app/api.env`, `worker.env` and `storage.env` with a hash of their contents in their names, and the API's pods carry a checksum of `k8s/secrets.local.yaml`, so a changed setting or secret file restarts the pods that use it on the next `make run`.
+`deploy.sh` builds the API, web and Firecrawl images in parallel while the database and storage start, printing a line as each build finishes; a failed build prints the end of its log. The API and web images are always built, which takes a second or two when nothing changed, and are tagged by their image ID, so an unchanged app keeps its tag and its pods. The ConfigMaps are generated from the settings in `k8s/app/kustomization.yaml` with a hash of their contents in their names, and the API's pods carry a checksum of `k8s/secrets.local.yaml`, so a changed setting or secret file restarts the pods that use it on the next `make run`.
 
 Compiling Firecrawl Local takes several minutes, so its image is reused while its tag, `nex-scraper-firecrawl:<version>[-chrome]-<Dockerfile hash>`, exists. A compressed copy is kept in `~/.cache/nex-scraper/` (under `$XDG_CACHE_HOME` when set) and loaded when clearing Docker's images has removed the image, so a cache wipe doesn't mean compiling again. The compile also uses BuildKit cache mounts, which `docker build --no-cache` discards. Old copies in `~/.cache/nex-scraper/` can be deleted at any time.
 

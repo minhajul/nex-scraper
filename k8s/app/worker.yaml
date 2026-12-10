@@ -101,6 +101,8 @@ spec:
           envFrom:
             - configMapRef:
                 name: worker-config
+            - configMapRef:
+                name: storage-config
             - secretRef:
                 name: rustfs-credentials
                 optional: true
