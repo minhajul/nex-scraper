@@ -39,6 +39,8 @@ export async function requireUser(): Promise<User> {
   } catch {
     throw new Error("The API is unavailable. Please try again shortly.");
   }
+  // Without `next`: a layout can't read the path it is rendering (layouts don't re-render on
+  // navigation, so Next doesn't give them one). The browser's own 401s pass it (lib/client.ts).
   if (response.status === 401) redirect("/login");
   if (!response.ok) throw new Error("Unable to load your account. Please try again shortly.");
   return response.json();
