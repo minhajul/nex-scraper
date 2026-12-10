@@ -96,7 +96,6 @@ export class SearchController {
 
   /** Ask a question in a saved chat; the answer includes the chat's id. */
   @Post('ask')
-  @Post('search/ask')
   @HttpCode(200)
   ask(
     @Body() body: AskDto,
