@@ -1,8 +1,9 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const dns = require('node:dns/promises');
+const dgram = require('node:dgram');
+const { Resolver } = require('node:dns/promises');
 const {
-  DNS_LOOKUP_TIMEOUT_MS,
+  DNS_TIMEOUT_MS,
   IsPublicHttpUrlConstraint,
   isPublicHttpUrl,
 } = require('../dist/scrape/dto/is-public-url.validator');
@@ -128,34 +129,67 @@ test('accepts public IPv6 addresses, including ones that embed a public IPv4 add
   }
 });
 
+const notFound = (host) => Object.assign(new Error(`queryA ENOTFOUND ${host}`), { code: 'ENOTFOUND' });
+
 test('host names are checked by every address they resolve to', async (t) => {
-  const lookup = t.mock.method(dns, 'lookup', async (host) =>
-    host === 'mixed.example'
-      ? [
-          { address: '8.8.8.8', family: 4 },
-          { address: '64:ff9b::7f00:1', family: 6 },
-        ]
-      : [{ address: '2606:4700:4700::1111', family: 6 }],
+  const resolve4 = t.mock.method(Resolver.prototype, 'resolve4', async (host) =>
+    host === 'mixed.example' ? ['8.8.8.8'] : ['1.1.1.1'],
+  );
+  const resolve6 = t.mock.method(Resolver.prototype, 'resolve6', async (host) =>
+    host === 'mixed.example' ? ['64:ff9b::7f00:1'] : ['2606:4700:4700::1111'],
   );
   assert.equal(await isPublicHttpUrl('https://mixed.example/'), false);
   assert.equal(await isPublicHttpUrl('https://public.example/'), true);
-  assert.equal(lookup.mock.callCount(), 2);
+  assert.equal(resolve4.mock.callCount(), 2);
+  assert.equal(resolve6.mock.callCount(), 2);
 });
 
-test('a DNS lookup that hangs is given up after the timeout, rejecting the URL', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  t.mock.method(dns, 'lookup', () => new Promise(() => {}));
-  const result = isPublicHttpUrl('https://slow.example/');
-  t.mock.timers.tick(DNS_LOOKUP_TIMEOUT_MS - 1);
-  let settled = false;
-  result.then(() => {
-    settled = true;
+test('a host with addresses in only one family is checked by those', async (t) => {
+  t.mock.method(Resolver.prototype, 'resolve4', async (host) => {
+    if (host === 'v4.example') return ['10.0.0.1'];
+    throw Object.assign(new Error(`queryA ENODATA ${host}`), { code: 'ENODATA' });
   });
-  await Promise.resolve();
-  assert.equal(settled, false);
-  t.mock.timers.tick(1);
-  assert.equal(await result, false);
-  assert.equal(DNS_LOOKUP_TIMEOUT_MS, 3000);
+  t.mock.method(Resolver.prototype, 'resolve6', async (host) => {
+    if (host === 'v6.example') return ['2606:4700:4700::1111'];
+    throw Object.assign(new Error(`queryAaaa ENODATA ${host}`), { code: 'ENODATA' });
+  });
+  assert.equal(await isPublicHttpUrl('https://v4.example/'), false);
+  assert.equal(await isPublicHttpUrl('https://v6.example/'), true);
+});
+
+test('a host that does not resolve is rejected', async (t) => {
+  t.mock.method(Resolver.prototype, 'resolve4', async (host) => {
+    throw notFound(host);
+  });
+  t.mock.method(Resolver.prototype, 'resolve6', async (host) => {
+    throw notFound(host);
+  });
+  assert.equal(await isPublicHttpUrl('https://missing.example/'), false);
+});
+
+test('IP literals are checked without DNS', async (t) => {
+  const resolve4 = t.mock.method(Resolver.prototype, 'resolve4', async () => ['8.8.8.8']);
+  const resolve6 = t.mock.method(Resolver.prototype, 'resolve6', async () => ['2606:4700:4700::1111']);
+  assert.equal(await isPublicHttpUrl('https://8.8.8.8/'), true);
+  assert.equal(await isPublicHttpUrl('https://[::1]/'), false);
+  assert.equal(resolve4.mock.callCount() + resolve6.mock.callCount(), 0);
+});
+
+test('a DNS server that never answers is given up after the timeout, rejecting the URL', async (t) => {
+  // A local server that takes queries and never replies, and a resolver with a short timeout.
+  const server = dgram.createSocket('udp4');
+  let queries = 0;
+  server.on('message', () => queries++);
+  await new Promise((resolve) => server.bind(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const resolver = new Resolver({ timeout: 100, tries: 1 });
+  resolver.setServers([`127.0.0.1:${server.address().port}`]);
+
+  const started = Date.now();
+  assert.equal(await isPublicHttpUrl('https://slow.example/', resolver), false);
+  assert.ok(Date.now() - started < 2_000, 'gave up well before a test timeout');
+  assert.ok(queries >= 2, 'both families were queried');
+  assert.equal(DNS_TIMEOUT_MS, 3000);
 });
 
 test('a retry checks the URL again and refuses one that is no longer public', async () => {
