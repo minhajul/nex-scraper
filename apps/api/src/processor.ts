@@ -54,7 +54,7 @@ export class ScrapeProcessor {
       const result =
         job.kind === 'crawl'
           ? await this.firecrawl.crawlMarkdown(job.url, (completed) =>
-              this.repository.updateCrawlProgress(jobId, completed),
+              this.repository.updateCrawlProgress(jobId, job.attempts, completed),
             )
           : job.kind === 'upload'
             ? await this.convertUpload(job)
@@ -64,7 +64,7 @@ export class ScrapeProcessor {
         .filter((page) => page.markdown.trim())
         .map((page) => ({ url: page.url, title: page.title ?? page.url, markdown: page.markdown }));
       const sizeBytes = Buffer.byteLength(jobMarkdown(job.kind, pages), 'utf8');
-      const completed = await this.repository.markCompleted(jobId, job.ownerId, {
+      const completed = await this.repository.markCompleted(jobId, job.ownerId, job.attempts, {
         pages,
         sizeBytes,
         title: result.title,
@@ -78,7 +78,7 @@ export class ScrapeProcessor {
     } catch (error) {
       const reason = errorMessage(error);
       await this.repository
-        .markFailed(jobId, reason)
+        .markFailed(jobId, job.attempts, reason)
         .catch((saveError: unknown) =>
           logger.error(`Job ${jobId}: could not record the failure: ${errorMessage(saveError)}`),
         );

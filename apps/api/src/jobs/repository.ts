@@ -1,5 +1,5 @@
 import { Pool, PoolClient } from 'pg';
-import { STALE_JOB_SECONDS } from './policy';
+import { MAX_JOB_ATTEMPTS, STALE_JOB_SECONDS } from './policy';
 
 export type ScrapeJobStatus = 'queued' | 'running' | 'completed' | 'failed';
 export type ScrapeJobKind = 'scrape' | 'crawl' | 'upload';
@@ -231,8 +231,12 @@ export class JobsRepository {
     return result.rows[0] ? mapRow(result.rows[0]) : null;
   }
 
-  /** Stores a running job's result; false when the job is no longer running. */
-  async markCompleted(id: string, ownerId: string, result: CompletionResult): Promise<boolean> {
+  /**
+   * Stores a running job's result; false when the job is no longer running.
+   * `attempt` is the job's `attempts` when it was claimed: a run the reaper
+   * requeued, and another worker claimed again, can no longer write to the job.
+   */
+  async markCompleted(id: string, ownerId: string, attempt: number, result: CompletionResult): Promise<boolean> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -248,7 +252,7 @@ export class JobsRepository {
              error = NULL,
              finished_at = now(),
              updated_at = now()
-         WHERE id = $1 AND status = 'running'`,
+         WHERE id = $1 AND status = 'running' AND attempts = $7`,
         [
           id,
           result.sizeBytes,
@@ -256,6 +260,7 @@ export class JobsRepository {
           result.pages.length,
           result.pageTotal ?? result.pages.length,
           result.warning ? capMessage(withoutNul(result.warning)) : null,
+          attempt,
         ],
       );
       if (updated.rowCount !== 1) {
@@ -340,37 +345,49 @@ export class JobsRepository {
     };
   }
 
-  async updateCrawlProgress(id: string, completed: number): Promise<void> {
+  async updateCrawlProgress(id: string, attempt: number, completed: number): Promise<void> {
     const result = await this.pool.query(
       `UPDATE jobs SET page_count = $2, updated_at = now()
-       WHERE id = $1 AND status = 'running'`,
-      [id, completed],
+       WHERE id = $1 AND status = 'running' AND attempts = $3`,
+      [id, completed, attempt],
     );
     if (result.rowCount !== 1) throw new Error(`Job ${id} is no longer running`);
   }
 
-  async markFailed(id: string, error: string): Promise<boolean> {
+  async markFailed(id: string, attempt: number, error: string): Promise<boolean> {
     const result = await this.pool.query(
       `UPDATE jobs
        SET status = 'failed', error = $2, finished_at = now(), updated_at = now()
-       WHERE id = $1 AND status = 'running'`,
-      [id, capMessage(withoutNul(error))],
+       WHERE id = $1 AND status = 'running' AND attempts = $3`,
+      [id, capMessage(withoutNul(error)), attempt],
     );
     return result.rowCount === 1;
   }
 
-  async reapStaleRunning(): Promise<string[]> {
+  /**
+   * Recovers running jobs that stopped reporting for STALE_JOB_SECONDS (their
+   * worker was restarted or crashed). A job with attempts left goes back to the
+   * queue with its progress reset, keeping its place (its created_at), so a
+   * deploy that cuts a crawl reruns it. One interrupted MAX_JOB_ATTEMPTS times
+   * is failed, so a job that keeps crashing the worker stops. Pages are only
+   * written when a job completes, so an interrupted run leaves none behind.
+   */
+  async reapStaleRunning(): Promise<{ requeued: string[]; failed: string[] }> {
     const result = await this.pool.query(
       `UPDATE jobs
-       SET status = 'failed',
-           error = 'reaped: interrupted (worker restart or crash)',
-           finished_at = now(),
+       SET status = CASE WHEN attempts < $2 THEN 'queued' ELSE 'failed' END,
+           error = CASE WHEN attempts < $2 THEN NULL
+                        ELSE 'Interrupted ' || attempts || ' times (worker restart or crash); not retried again' END,
+           finished_at = CASE WHEN attempts < $2 THEN NULL ELSE now() END,
+           page_count = CASE WHEN attempts < $2 THEN 0 ELSE page_count END,
            updated_at = now()
        WHERE status = 'running' AND updated_at < now() - ($1 * interval '1 second')
-       RETURNING id`,
-      [STALE_JOB_SECONDS],
+       RETURNING id, status`,
+      [STALE_JOB_SECONDS, MAX_JOB_ATTEMPTS],
     );
-    return result.rows.map((row) => row.id as string);
+    const ids = (status: ScrapeJobStatus) =>
+      result.rows.filter((row) => row.status === status).map((row) => row.id as string);
+    return { requeued: ids('queued'), failed: ids('failed') };
   }
 }
 

@@ -57,10 +57,9 @@ async function main(): Promise<void> {
     const reapTimer = setInterval(() => {
       repository
         .reapStaleRunning()
-        .then((ids) => {
-          if (ids.length > 0) {
-            logger.warn(`Reaped ${ids.length} interrupted job(s): ${ids.join(', ')}`);
-          }
+        .then(({ requeued, failed }) => {
+          if (requeued.length) logger.warn(`Requeued ${requeued.length} interrupted job(s): ${requeued.join(', ')}`);
+          if (failed.length) logger.warn(`Failed ${failed.length} job(s) interrupted again: ${failed.join(', ')}`);
         })
         .catch((error: unknown) => logger.error(`Reaper failed: ${errorMessage(error)}`));
     }, REAP_INTERVAL_MS);
@@ -79,7 +78,7 @@ async function main(): Promise<void> {
       logger.info(`${signal} received — draining`);
       clearInterval(reapTimer);
       clearInterval(heartbeatTimer);
-      // Let the running job finish; one still running at the deadline is reaped later.
+      // Let the running job finish; one still running at the deadline is requeued by the reaper.
       await Promise.race([loop, sleep(WORKER_SHUTDOWN_TIMEOUT_MS, undefined, { ref: false })]);
       try {
         await runtime.close();
