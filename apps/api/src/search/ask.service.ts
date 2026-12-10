@@ -1,34 +1,16 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { MatchedPage, SearchService } from './search.service';
-import { ClaudeAnswerClient } from './llm.client';
+import type { Answer, Citation } from '@nex/shared';
 import { readAnswerConfig } from './config';
-
-export interface AskCitation {
-  /** The [n] marker this source has in the chat's answers. */
-  number: number;
-  id: string;
-  jobId: string;
-  title: string;
-  url: string;
-  text: string;
-}
+import { ClaudeAnswerClient } from './llm.client';
+import { MatchedPage, SearchService } from './search.service';
 
 /** An earlier question and answer of the chat, as the client received them. */
 export interface PreviousTurn {
   question: string;
   answer: string;
   /** Ids of the pages attached for that question (`sourceIds` of its response). */
-  sourceIds: string[];
-}
-
-export interface AskResponse {
-  question: string;
-  answer: string;
-  /** Sources cited in this answer. */
-  citations: AskCitation[];
-  /** Pages attached for this question; send them back with the turn for follow-ups. */
   sourceIds: string[];
 }
 
@@ -53,7 +35,15 @@ const bytes = (page: MatchedPage) => Buffer.byteLength(page.markdown, 'utf8');
 
 /** Stands in for a page deleted since an earlier turn, keeping later [n] numbers in place. */
 function missingPage(id: string): MatchedPage {
-  return { id, jobId: '', title: 'Page no longer available', url: '', text: '', score: 0, markdown: 'This page was deleted after it was used earlier in this chat.' };
+  return {
+    id,
+    jobId: '',
+    title: 'Page no longer available',
+    url: '',
+    text: '',
+    score: 0,
+    markdown: 'This page was deleted after it was used earlier in this chat.',
+  };
 }
 
 /**
@@ -72,7 +62,10 @@ function withinBudget(pages: MatchedPage[], budget: number, attached: number): M
     } else if (!chosen.length && !attached && budget > 0) {
       const kept = Buffer.from(page.markdown, 'utf8').subarray(0, budget).toString('utf8').replace(/�$/, '');
       const omitted = page.markdown.length - kept.length;
-      chosen.push({ ...page, markdown: `${kept}\n\n[The rest of this page, ${omitted} characters, was left out because it is too long.]` });
+      chosen.push({
+        ...page,
+        markdown: `${kept}\n\n[The rest of this page, ${omitted} characters, was left out because it is too long.]`,
+      });
       break;
     }
   }
@@ -92,7 +85,13 @@ export class AskService {
    * Answers a question about the owner's scraped pages. With `jobId`, the chat
    * is about that one scrape: all its pages are candidates, not only matches.
    */
-  async ask(question: string, ownerId: string, topK = 5, history: PreviousTurn[] = [], jobId?: string): Promise<AskResponse> {
+  async ask(
+    question: string,
+    ownerId: string,
+    topK = 5,
+    history: PreviousTurn[] = [],
+    jobId?: string,
+  ): Promise<Answer> {
     const { apiKey, model } = readAnswerConfig(this.config);
 
     if (!apiKey) {
@@ -102,8 +101,8 @@ export class AskService {
     // Re-attach each earlier turn's pages in their original order, so the
     // prompt prefix and the [n] numbers stay the same across the chat.
     const seen = new Set<string>();
-    const earlierIds = history.map(turn => turn.sourceIds.filter(id => !seen.has(id) && seen.add(id)));
-    const known = new Map((await this.searchService.pagesById(ownerId, [...seen])).map(page => [page.id, page]));
+    const earlierIds = history.map((turn) => turn.sourceIds.filter((id) => !seen.has(id) && seen.add(id)));
+    const known = new Map((await this.searchService.pagesById(ownerId, [...seen])).map((page) => [page.id, page]));
     // Replaying the budget turn by turn reproduces exactly the pages, and the
     // cut of an oversized first page, that each earlier question was sent.
     // Earlier questions and answers are replayed too, so they count against the
@@ -111,7 +110,11 @@ export class AskService {
     const attached: MatchedPage[] = [];
     let used = 0;
     const earlier = earlierIds.map((ids, index) => {
-      const pages = withinBudget(ids.map(id => known.get(id) ?? missingPage(id)), MAX_SOURCE_BYTES - used, attached.length);
+      const pages = withinBudget(
+        ids.map((id) => known.get(id) ?? missingPage(id)),
+        MAX_SOURCE_BYTES - used,
+        attached.length,
+      );
       attached.push(...pages);
       used += pages.reduce((total, page) => total + bytes(page), 0);
       used += Buffer.byteLength(history[index].question + history[index].answer, 'utf8');
@@ -120,7 +123,7 @@ export class AskService {
 
     // A follow-up such as "what about pricing?" is searched together with the
     // questions before it.
-    const searchText = [...history.slice(-SEARCH_CONTEXT_TURNS).map(turn => turn.question), question].join('\n');
+    const searchText = [...history.slice(-SEARCH_CONTEXT_TURNS).map((turn) => turn.question), question].join('\n');
     const matches = jobId
       ? await this.searchService.jobPages(searchText, ownerId, jobId, MAX_SCRAPE_PAGES, [...seen])
       : await this.searchService.matchPages(searchText, ownerId, topK, [...seen]);
@@ -130,7 +133,7 @@ export class AskService {
       return {
         question,
         answer: jobId
-          ? "This scrape has no pages to chat about. Only completed scrapes made while signed in can be used here."
+          ? 'This scrape has no pages to chat about. Only completed scrapes made while signed in can be used here.'
           : "I couldn't find anything in your scraped pages that matches this question. Try different words, or scrape a page that covers it.",
         citations: [],
         sourceIds: [],
@@ -146,11 +149,24 @@ export class AskService {
         ],
       });
       const sources = [...attached, ...pages];
-      const citations: AskCitation[] = [...answer.quotes].sort(([a], [b]) => a - b).flatMap(([index, quote]) => {
-        const page = sources[index];
-        return page?.jobId ? [{ number: index + 1, id: page.id, jobId: page.jobId, title: page.title, url: page.url, text: quote || page.text }] : [];
-      });
-      return { question, answer: answer.text, citations, sourceIds: pages.map(page => page.id) };
+      const citations: Citation[] = [...answer.quotes]
+        .sort(([a], [b]) => a - b)
+        .flatMap(([index, quote]) => {
+          const page = sources[index];
+          return page?.jobId
+            ? [
+                {
+                  number: index + 1,
+                  id: page.id,
+                  jobId: page.jobId,
+                  title: page.title,
+                  url: page.url,
+                  text: quote || page.text,
+                },
+              ]
+            : [];
+        });
+      return { question, answer: answer.text, citations, sourceIds: pages.map((page) => page.id) };
     } catch (error) {
       const detail = describeError(error);
       this.logger.error(`AI Q&A generation failed: ${detail}`);
@@ -160,8 +176,10 @@ export class AskService {
 }
 
 function describeError(error: unknown): string {
-  if (error instanceof Anthropic.AuthenticationError) return 'The Anthropic API key was rejected. Check ANTHROPIC_API_KEY.';
+  if (error instanceof Anthropic.AuthenticationError)
+    return 'The Anthropic API key was rejected. Check ANTHROPIC_API_KEY.';
   if (error instanceof Anthropic.RateLimitError) return 'Claude is rate limited right now. Try again shortly.';
-  if (error instanceof Anthropic.APIError) return `Claude API error${error.status ? ` ${error.status}` : ''}: ${error.message}`;
+  if (error instanceof Anthropic.APIError)
+    return `Claude API error${error.status ? ` ${error.status}` : ''}: ${error.message}`;
   return error instanceof Error ? error.message : 'AI generation failed';
 }

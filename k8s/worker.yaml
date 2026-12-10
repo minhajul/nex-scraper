@@ -32,6 +32,8 @@ spec:
     metadata:
       annotations:
         kubectl.kubernetes.io/default-container: worker
+        # Replaced by deploy.sh with a checksum of the config and secrets, so a change rolls the pods.
+        nex-scraper/config-checksum: CONFIG_CHECKSUM
       labels:
         app.kubernetes.io/name: scraper-worker
         app.kubernetes.io/component: worker

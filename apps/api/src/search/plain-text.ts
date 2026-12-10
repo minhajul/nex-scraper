@@ -13,20 +13,22 @@ export function plainText(markdown: string): string {
  * noise there, and quotes taken from them should read as sentences.
  */
 export function readableMarkdown(markdown: string): string {
-  return markdown
-    // Images, including linked images: ![alt](src) and [![alt](src)](href)
-    .replace(/\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)/g, '')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    // Links keep their text: [text](href) -> text
-    .replace(/\[([^\]]+)\]\((?:[^()]|\([^)]*\))*\)/g, '$1')
-    // Snippets can start or end inside a link: drop the cut-off parts.
-    .replace(/\]\((?:[^()\s]|\([^)]*\))*\)/g, '')
-    .replace(/!?\[[^\]\n]*$/, '')
-    .replace(/^[^\[\n]*?\]\(\S*$/, '')
-    // Lines left empty by removed images
-    .replace(/^[ \t]+$/gm, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  return (
+    markdown
+      // Images, including linked images: ![alt](src) and [![alt](src)](href)
+      .replace(/\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)/g, '')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      // Links keep their text: [text](href) -> text
+      .replace(/\[([^\]]+)\]\((?:[^()]|\([^)]*\))*\)/g, '$1')
+      // Snippets can start or end inside a link: drop the cut-off parts.
+      .replace(/\]\((?:[^()\s]|\([^)]*\))*\)/g, '')
+      .replace(/!?\[[^\]\n]*$/, '')
+      .replace(/^[^[\n]*?\]\(\S*$/, '')
+      // Lines left empty by removed images
+      .replace(/^[ \t]+$/gm, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+  );
 }
 
 function stripMarkdown(markdown: string): string {

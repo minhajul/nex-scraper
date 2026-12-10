@@ -20,3 +20,7 @@ k8s/secrets.local.yaml
 
 # Screenshots and browser profile from ayna UI reviews
 .ayna/
+
+# Playwright output
+test-results/
+playwright-report/

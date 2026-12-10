@@ -1,17 +1,11 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Header,
-  HttpCode,
-  Post,
-  Req,
-  UnauthorizedException,
-  UseGuards,
-} from "@nestjs/common";
-import { IsEmail, IsString, MaxLength, MinLength } from "class-validator";
-import { AuthService } from "./auth.service";
-import { ApiKeyGuard, AuthRequest } from "./api-key.guard";
+import { Body, Controller, Get, Header, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { AuthResponse, User } from '@nex/shared';
+import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import type { FastifyReply } from 'fastify';
+import { AuthService, Session } from './auth.service';
+import { AuthRequest, SessionGuard } from './session.guard';
+import { readCookieSecure, sessionCookie, sessionToken } from './session-cookie';
 
 class CredentialsDto {
   @IsEmail()
@@ -24,40 +18,55 @@ class CredentialsDto {
   password!: string;
 }
 
-@Controller("api/auth")
+@Controller('api/auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly config: ConfigService,
+  ) {}
 
-  @Post("register")
-  @Header("Cache-Control", "no-store")
-  async register(@Body() dto: CredentialsDto, @Req() request: { ip: string }) {
-    await this.auth.rateLimit(request.ip);
-    return this.auth.register(dto.email, dto.password);
+  /** Signs the browser in: the session token goes only into an HttpOnly cookie. */
+  private signIn(reply: FastifyReply, session: Session): AuthResponse {
+    reply.header('set-cookie', sessionCookie(session.token, session.expiresIn, readCookieSecure(this.config)));
+    return { user: session.user };
   }
 
-  @Post("login")
+  @Post('register')
+  @Header('Cache-Control', 'no-store')
+  async register(
+    @Body() dto: CredentialsDto,
+    @Req() request: { ip: string },
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    await this.auth.rateLimit(request.ip);
+    return this.signIn(reply, await this.auth.register(dto.email, dto.password));
+  }
+
+  @Post('login')
   @HttpCode(200)
-  @Header("Cache-Control", "no-store")
-  async login(@Body() dto: CredentialsDto, @Req() request: { ip: string }) {
+  @Header('Cache-Control', 'no-store')
+  async login(
+    @Body() dto: CredentialsDto,
+    @Req() request: { ip: string },
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
     await this.auth.rateLimit(request.ip);
-    return this.auth.login(dto.email, dto.password);
+    return this.signIn(reply, await this.auth.login(dto.email, dto.password));
   }
 
-  @Get("me")
-  @UseGuards(ApiKeyGuard)
-  @Header("Cache-Control", "no-store")
-  me(@Req() request: AuthRequest) {
-    if (!request.user)
-      throw new UnauthorizedException("Sign in with a user account");
+  @Get('me')
+  @UseGuards(SessionGuard)
+  @Header('Cache-Control', 'no-store')
+  me(@Req() request: AuthRequest): User {
     return request.user;
   }
 
-  @Post("logout")
-  @UseGuards(ApiKeyGuard)
+  /** Ends the session if there is one and always clears the cookie. */
+  @Post('logout')
   @HttpCode(204)
-  async logout(@Req() request: AuthRequest) {
-    await this.auth.logout(
-      request.headers.authorization?.slice(7).trim() ?? "",
-    );
+  async logout(@Req() request: { headers: { cookie?: string } }, @Res({ passthrough: true }) reply: FastifyReply) {
+    const token = sessionToken(request.headers.cookie);
+    if (token) await this.auth.logout(token);
+    reply.header('set-cookie', sessionCookie('', 0, readCookieSecure(this.config)));
   }
 }

@@ -3,8 +3,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/client";
-import { Brand, Icon } from "./icon";
 import { Alert, Glow } from "./feedback";
+import { Brand, Icon } from "./icon";
 import { backLink, btn, field, fieldLabel, iconTile, link, loader, pill } from "./ui";
 
 const FEATURES = [
@@ -50,12 +50,10 @@ export function AuthForm({ register = false }: { register?: boolean }) {
             <Icon name="sparkles" size={13} /> Your content, collected
           </span>
           <h1 className="mt-5 max-w-[460px] text-[40px] leading-[1.15] font-bold tracking-tight">
-            A little less browsing.{" "}
-            <span className="text-brand-600">A lot more building.</span>
+            A little less browsing. <span className="text-brand-600">A lot more building.</span>
           </h1>
           <p className="mt-4 max-w-[400px] text-[15px] leading-relaxed text-slate-600">
-            Bring the pages you need into one workspace. Clean Markdown, clear
-            progress, and a history that stays yours.
+            Bring the pages you need into one workspace. Clean Markdown, clear progress, and a history that stays yours.
           </p>
           <ul className="mt-8 flex flex-col gap-3">
             {FEATURES.map(([icon, text]) => (
@@ -68,26 +66,17 @@ export function AuthForm({ register = false }: { register?: boolean }) {
             ))}
           </ul>
         </div>
-        <span className="relative text-xs text-slate-500">
-          Nex Scraper · A simpler scraping workflow
-        </span>
+        <span className="relative text-xs text-slate-500">Nex Scraper · A simpler scraping workflow</span>
       </div>
       <div className="relative flex items-center justify-center px-10 py-24 max-md:px-6">
-        <Link
-          className={`${backLink} absolute top-8 left-10 max-md:left-6`}
-          href="/"
-        >
+        <Link className={`${backLink} absolute top-8 left-10 max-md:left-6`} href="/">
           <Icon name="back" size={15} /> Home
         </Link>
         <div className="w-full max-w-[380px] animate-fade-up">
           <Brand className="mb-10 lg:hidden" />
-          <h2 className="text-[28px] font-bold tracking-tight">
-            {register ? "Create your account" : "Welcome back"}
-          </h2>
+          <h2 className="text-[28px] font-bold tracking-tight">{register ? "Create your account" : "Welcome back"}</h2>
           <p className="mt-2 text-sm text-slate-500">
-            {register
-              ? "A workspace for the web content you need."
-              : "Sign in to pick up where you left off."}
+            {register ? "A workspace for the web content you need." : "Sign in to pick up where you left off."}
           </p>
           <form onSubmit={submit} className="mt-8 flex flex-col gap-5">
             <div>
@@ -117,21 +106,13 @@ export function AuthForm({ register = false }: { register?: boolean }) {
                 autoComplete={register ? "new-password" : "current-password"}
                 minLength={10}
                 maxLength={128}
-                placeholder={
-                  register ? "At least 10 characters" : "Your password"
-                }
+                placeholder={register ? "At least 10 characters" : "Your password"}
                 required
               />
-              {register && (
-                <span className="mt-1.5 block text-xs text-slate-500">
-                  Use at least 10 characters.
-                </span>
-              )}
+              {register && <span className="mt-1.5 block text-xs text-slate-500">Use at least 10 characters.</span>}
             </div>
-            {error && (
-              <Alert>{error}</Alert>
-            )}
-            <button className={`${btn("primary", "lg")} mt-1 w-full`} disabled={busy}>
+            {error && <Alert>{error}</Alert>}
+            <button type="submit" className={`${btn("primary", "lg")} mt-1 w-full`} disabled={busy}>
               {busy ? (
                 <>
                   <span className={loader} /> Please wait…
@@ -146,10 +127,7 @@ export function AuthForm({ register = false }: { register?: boolean }) {
           </form>
           <p className="mt-8 text-center text-sm text-slate-500">
             {register ? "Already have an account?" : "New to Nex Scraper?"}{" "}
-            <Link
-              className={link}
-              href={register ? "/login" : "/register"}
-            >
+            <Link className={link} href={register ? "/login" : "/register"}>
               {register ? "Sign in" : "Create an account"}
             </Link>
           </p>

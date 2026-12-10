@@ -1,0 +1,12 @@
+{
+  "name": "nex-scraper",
+  "private": true,
+  "description": "Repo-wide tooling; each app in apps/ has its own package.json.",
+  "scripts": {
+    "lint": "biome check .",
+    "format": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10"
+  }
+}

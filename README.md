@@ -3,7 +3,7 @@
 Self-hosted scraping platform. Submit a URL, crawl a site (up to 25 pages) or upload documents; get clean **Markdown** you can search and chat with.
 
 - **Next.js** web app (`apps/web`): accounts, dashboard, private history, search and Ask.
-- **NestJS API** (`apps/api`): accepts jobs and queues them in Postgres (pg-boss).
+- **NestJS API** (`apps/api`): saves each job as a queued row in Postgres.
 - **Worker** (same image): drives **[Firecrawl Local](https://docs.firecrawl.dev/quickstarts/firecrawl-local)** sidecars and saves Markdown and searchable pages to **PostgreSQL**.
 - **[RustFS](https://rustfs.com)**: S3-compatible storage for uploads.
 
@@ -12,8 +12,8 @@ Everything runs in the `nex-scraper` namespace on your local Kubernetes cluster.
 ## Architecture
 
 ```
-  Browser ──▶ Next.js :3000 ──/api/*──▶ NestJS API ──enqueue──▶ Postgres (jobs, queue, pages)
-                                                                        │ consume
+  Browser ──▶ Next.js :3000 ──/api/*──▶ NestJS API ──enqueue──▶ Postgres (jobs, pages)
+                                                                        │ claim
                                          ┌──────────────────────────────▼──────────────┐
                                          │ scraper-worker pod                          │
                                          │  worker ──▶ firecrawl-local :3002 (scrape) ─┼──▶ websites
@@ -35,13 +35,12 @@ make run
 This builds the images, generates credentials, deploys everything and forwards **http://localhost:3000**, where you create an account. The first run compiles Firecrawl Local and takes several minutes.
 
 - Ctrl+C stops forwarding only; the app and its data keep running.
-- `make run` again rebuilds after code changes; `make forward` reconnects without rebuilding.
+- `make run` again rebuilds and restarts only the apps whose code changed; `make forward` reconnects without rebuilding.
 
-From the command line:
+From the command line, as your account (it asks for the password):
 
 ```bash
-make scrape URL=https://example.com
-curl -H "Authorization: Bearer $(make -s key)" http://localhost:3000/api/scrape/<job-id>
+make scrape URL=https://example.com EMAIL=you@example.com
 ```
 
 ## Features
@@ -67,21 +66,22 @@ Each account only sees its own jobs. This is a local proof of concept: no email 
 | `make restart` | Rolling-restart web, API and worker |
 | `make forward SERVICE=db LOCAL_PORT=5433` | Forward a service (default `web` on 3000) |
 | `make psql` | psql inside the Postgres pod |
-| `make key` | Show the operator API key |
 | `make test` | Type-check, build and run tests |
+| `make e2e` | Browser smoke test (Playwright) against the running app on :3000 |
+| `make lint` / `make format` | Check / fix formatting and lint with Biome |
 
 ## Local development
 
 ```bash
-cp apps/api/.env.example apps/api/.env          # set DATABASE_URL, API_KEY, FIRECRAWL_API_URL
+cp apps/api/.env.example apps/api/.env          # set DATABASE_URL, FIRECRAWL_API_URL
 cp apps/web/.env.example apps/web/.env.local
 
 make dev-api      # API on :3001
-make dev          # Next.js on :3000, proxying to :3001
+make dev          # Next.js on :3000, rewriting /api to :3001
 make dev-worker   # scrape worker
 ```
 
-You can use your cluster's database and Firecrawl via `make forward SERVICE=db` and `make forward SERVICE=firecrawl`. Startup creates the schema and queue automatically. See [operations](docs/operations.md#local-development-details) for details.
+You can use your cluster's database and Firecrawl via `make forward SERVICE=db` and `make forward SERVICE=firecrawl`. Startup creates the schema automatically. See [operations](docs/operations.md#local-development-details) for details.
 
 ## Documentation
 

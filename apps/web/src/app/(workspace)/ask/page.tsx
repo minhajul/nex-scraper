@@ -1,4 +1,4 @@
-import { Ask } from "@/components/search";
+import { Ask } from "@/components/ask/ask";
 export const metadata = { title: "Ask AI" };
 
 /**

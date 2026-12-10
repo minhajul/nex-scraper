@@ -36,7 +36,13 @@ const TEXT: Record<string, string> = {
 };
 
 /** Extensions accepted, for the file picker. */
-export const UPLOAD_EXTENSIONS = ['pdf', 'rtf', ...Object.keys(OFFICE_ZIP), ...Object.keys(OFFICE_OLE), ...Object.keys(TEXT)];
+export const UPLOAD_EXTENSIONS = [
+  'pdf',
+  'rtf',
+  ...Object.keys(OFFICE_ZIP),
+  ...Object.keys(OFFICE_OLE),
+  ...Object.keys(TEXT),
+];
 
 const startsWith = (body: Buffer, bytes: number[]) => bytes.every((byte, i) => body[i] === byte);
 
@@ -54,13 +60,19 @@ export function detectUploadType(fileName: string, body: Buffer): UploadType | u
   const extension = extensionOf(fileName);
   if (!body.length) return undefined;
   if (extension === 'pdf') {
-    return startsWith(body, [0x25, 0x50, 0x44, 0x46, 0x2d]) ? { extension, contentType: 'application/pdf', text: false } : undefined;
+    return startsWith(body, [0x25, 0x50, 0x44, 0x46, 0x2d])
+      ? { extension, contentType: 'application/pdf', text: false }
+      : undefined;
   }
   if (extension === 'rtf') {
-    return body.subarray(0, 5).toString('latin1') === '{\\rtf' ? { extension, contentType: 'application/rtf', text: false } : undefined;
+    return body.subarray(0, 5).toString('latin1') === '{\\rtf'
+      ? { extension, contentType: 'application/rtf', text: false }
+      : undefined;
   }
   if (OFFICE_ZIP[extension]) {
-    return startsWith(body, [0x50, 0x4b, 0x03, 0x04]) ? { extension, contentType: OFFICE_ZIP[extension], text: false } : undefined;
+    return startsWith(body, [0x50, 0x4b, 0x03, 0x04])
+      ? { extension, contentType: OFFICE_ZIP[extension], text: false }
+      : undefined;
   }
   if (OFFICE_OLE[extension]) {
     return startsWith(body, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
@@ -83,6 +95,11 @@ export function detectUploadType(fileName: string, body: Buffer): UploadType | u
 /** A file name safe for an object key and display: no path, no control characters. */
 export function safeFileName(fileName: string): string {
   const base = fileName.split(/[\\/]/).pop() ?? '';
-  const cleaned = base.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const cleaned = base
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: file names must not carry control characters.
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 200);
   return cleaned || 'file';
 }
