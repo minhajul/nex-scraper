@@ -120,13 +120,19 @@ export const chipRowLabel = "mr-1 text-xs text-slate-500";
 export const chip =
   "rounded-full bg-white px-3 py-1 text-xs text-slate-600 ring-1 ring-slate-200 transition-colors not-disabled:hover:bg-brand-50 not-disabled:hover:text-brand-700 not-disabled:hover:ring-brand-200";
 
-export const segmented =
-  "inline-flex items-center gap-1 rounded-xl bg-slate-100/80 p-1 ring-1 ring-slate-200/60 ring-inset";
+type SegmentSize = "md" | "sm";
 
-export function segment(selected: boolean) {
-  return `inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
-    selected ? "bg-white text-slate-900 shadow-soft ring-1 ring-slate-200/70" : "text-slate-500 hover:text-slate-800"
+/** A row of mutually exclusive options. "sm" is as tall as `btn(…, "sm")` and toolbar buttons, to sit beside them. */
+export function segmented(size: SegmentSize = "md") {
+  return `inline-flex items-center bg-slate-100/80 ring-1 ring-slate-200/60 ring-inset ${
+    size === "sm" ? "h-8 gap-0.5 rounded-lg p-0.5" : "gap-1 rounded-xl p-1"
   }`;
+}
+
+export function segment(selected: boolean, size: SegmentSize = "md") {
+  return `inline-flex items-center justify-center text-[13px] font-medium transition-colors ${
+    size === "sm" ? "h-7 gap-1.5 rounded-md px-2.5" : "gap-2 rounded-lg px-3.5 py-1.5"
+  } ${selected ? "bg-white text-slate-900 shadow-soft ring-1 ring-slate-200/70" : "text-slate-500 hover:text-slate-800"}`;
 }
 
 export const inlineCode = "rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-600";

@@ -248,15 +248,15 @@ export function Details({ id, initialJob }: { id: string; initialJob?: JobRespon
                 </p>
               </div>
               {markdown !== null && (
-                <div className="flex flex-wrap gap-2">
-                  <fieldset className={segmented}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <fieldset className={segmented("sm")}>
                     <legend className="sr-only">Show the Markdown</legend>
                     {(["preview", "raw"] as const).map((option) => (
                       <button
                         key={option}
                         type="button"
                         aria-pressed={view === option}
-                        className={segment(view === option)}
+                        className={segment(view === option, "sm")}
                         onClick={() => setView(option)}
                       >
                         {option === "preview" ? "Preview" : "Raw"}
