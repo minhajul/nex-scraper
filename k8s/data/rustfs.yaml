@@ -1,7 +1,4 @@
 # RustFS (https://rustfs.com): self-hosted S3-compatible storage for uploaded files.
-# Only the API (stores uploads) and the worker (converts them) can reach it; see
-# network-policies.yaml. Credentials come from the rustfs-credentials Secret,
-# which deploy.sh generates.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

@@ -24,7 +24,6 @@ const STEPS = [
 ] as const;
 
 export default async function Home() {
-  // Signed-in visitors get a way back to their workspace instead of sign-in and sign-up links.
   const signedIn = (await currentUser()) !== null;
   const start = signedIn ? "/dashboard" : "/register";
   return (

@@ -3,7 +3,6 @@ export const CRAWL_PAGE_LIMIT = 25;
 export const CRAWL_TIMEOUT_MS = 600_000;
 export const DATABASE_TIMEOUT_MS = 5_000;
 
-/** How often an idle worker looks for a queued job. */
 export const POLL_INTERVAL_MS = 1_000;
 export const WORKER_SHUTDOWN_TIMEOUT_MS = 150_000;
 export const STALE_JOB_SECONDS = 210;

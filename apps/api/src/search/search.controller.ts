@@ -51,12 +51,11 @@ export class AskDto {
   @Max(20)
   topK?: number;
 
-  /** Continue this saved chat; without it a new chat is started. */
   @IsOptional()
   @IsUUID()
   chatId?: string;
 
-  /** For a new chat: limit it to one scrape (job id). A saved chat keeps its own scope. */
+  /** Scopes a new chat to one scrape; a saved chat keeps its own scope. */
   @IsOptional()
   @IsUUID()
   jobId?: string;
@@ -78,9 +77,8 @@ export class ListChatsDto {
 }
 
 /**
- * Aborts once the client has gone: its connection closed before the response
- * was sent. A response that was sent normally never aborts it.
- * Fastify's request.signal won't do: it aborts as soon as the request body has been read (Fastify 5.12).
+ * Aborts if the connection closes before the response was sent. Fastify's request.signal
+ * won't do: it aborts as soon as the request body has been read (Fastify 5.12).
  */
 export function clientGone(response: ServerResponse): AbortSignal {
   const controller = new AbortController();
@@ -107,10 +105,6 @@ export class SearchController {
     return this.searchService.search(body.query, ownerId, body.limit);
   }
 
-  /**
-   * Ask a question in a saved chat; the answer includes the chat's id. If the
-   * client disconnects first, Claude is stopped and nothing is saved.
-   */
   @Post('ask')
   @HttpCode(200)
   ask(
@@ -127,7 +121,6 @@ export class SearchController {
     });
   }
 
-  /** The owner's saved chats, most recently used first. */
   @Get('chats')
   listChats(@Query() query: ListChatsDto, @Req() request: AuthRequest): Promise<ChatSummary[]> {
     const ownerId = request.user.id;

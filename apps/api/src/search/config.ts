@@ -7,7 +7,6 @@ const clean = (value?: string) =>
     .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
     .trim();
 
-/** Claude settings for grounded Q&A answers. */
 export function readAnswerConfig(config: ConfigService) {
   return {
     // The secrets template's placeholder counts as no key.

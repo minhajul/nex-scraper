@@ -1,11 +1,8 @@
-# Node / build output
 node_modules/
 dist/
 
-# Local env files
 .env
 
-# TypeScript incremental build cache
 *.tsbuildinfo
 
 /.idea
@@ -21,7 +18,6 @@ k8s/secrets.local.yaml
 # Screenshots and browser profile from ayna UI reviews
 .ayna/
 
-# Playwright output
 test-results/
 playwright-report/
 

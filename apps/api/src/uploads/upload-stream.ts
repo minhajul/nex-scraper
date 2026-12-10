@@ -4,7 +4,6 @@ import { TextCheck } from './file-types';
 /** A multipart file stream; busboy marks it `truncated` when it went over the size limit. */
 export type FileStream = Readable & { truncated?: boolean };
 
-/** The file went over the size limit while it was stored. */
 export class FileTooLargeError extends Error {}
 
 /** A text file turned out not to be UTF-8 text past its first bytes. */
@@ -12,10 +11,7 @@ export class NotTextError extends Error {}
 
 const interrupted = () => new Error('The upload was interrupted.');
 
-/**
- * Reads the start of `file`: at least `size` bytes, or all of it when it is
- * shorter. The file is left paused, the rest unread.
- */
+/** At least `size` bytes, or all of a shorter file; the file is left paused, the rest unread. */
 export function readHead(file: FileStream, size: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -38,11 +34,7 @@ export function readHead(file: FileStream, size: number): Promise<Buffer> {
   });
 }
 
-/**
- * The bytes to store: `head`, already read, then the rest of `file` as it
- * arrives. The body fails, so the store fails and keeps nothing, when the file
- * goes over the size limit or (with `text`) stops being valid text.
- */
+/** The body fails, so the store keeps nothing, when the file is too large or (with `text`) stops being text. */
 export function uploadBody(head: Buffer, file: FileStream, text: boolean): { body: Transform; size: () => number } {
   const check = text ? new TextCheck() : undefined;
   let size = 0;
@@ -69,11 +61,7 @@ export function uploadBody(head: Buffer, file: FileStream, text: boolean): { bod
   return { body, size: () => size };
 }
 
-/**
- * Reads the rest of `file` and throws it away (stopping `body`, if it was
- * being stored), so the request's next file can be read. Destroying the file
- * stream instead would end the whole multipart request.
- */
+/** Drains `file` so the request's next file can be read: destroying it would end the whole multipart request. */
 export function discard(file: FileStream, body?: Transform): Promise<void> {
   if (body) {
     file.unpipe(body);

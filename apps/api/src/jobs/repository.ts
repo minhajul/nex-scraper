@@ -160,7 +160,6 @@ function mapRow(row: Record<string, unknown>): ScrapeJobRow {
   };
 }
 
-/** A file stored in RustFS for an upload job. */
 export interface UploadedFile {
   name: string;
   key: string;
@@ -185,10 +184,8 @@ export interface CompletionResult {
   warning?: string;
 }
 
-/** Statement timeout while saving a completed job and its pages. */
 const COMPLETION_TIMEOUT = '60s';
 
-/** Longest warning or error text stored on a job. */
 const MAX_MESSAGE_LENGTH = 1_000;
 const capMessage = (text: string): string => text.slice(0, MAX_MESSAGE_LENGTH);
 
@@ -217,7 +214,6 @@ export class JobsRepository {
     return result.rows.map(mapRow);
   }
 
-  /** How many jobs the owner has queued or running (see MAX_ACTIVE_JOBS_PER_USER). */
   async countActiveJobs(ownerId: string): Promise<number> {
     const result = await this.pool.query(
       `SELECT count(*)::int AS active FROM jobs WHERE owner_id = $1 AND status IN ('queued', 'running')`,
@@ -227,22 +223,14 @@ export class JobsRepository {
   }
 
   /**
-   * Marks the next queued job running and returns it, or null when none is queued.
+   * Fair across users: the oldest queued job whose owner has nothing running yet, so one
+   * user's 20 queued scrapes don't hold up everyone else's; failing that, the oldest queued
+   * job overall. SKIP LOCKED lets several workers claim at once without ever taking the same
+   * job (two may still start jobs of one owner together: fairness is best effort).
    *
-   * Fair across users: the oldest queued job whose owner has nothing running
-   * yet, so one user's 20 queued scrapes don't hold up everyone else's. When
-   * every owner with queued work already has a job running, the oldest queued
-   * job overall. SKIP LOCKED lets several workers claim at once without ever
-   * taking the same job (two may still start jobs of one owner together;
-   * fairness is best effort, never a double claim).
-   *
-   * Plan (checked with EXPLAIN ANALYZE on Postgres 16, 200k jobs): each
-   * subquery walks idx_jobs_queued in (created_at, id) order and stops at its
-   * first match, as the single query before did. The NOT EXISTS is an anti
-   * join against the running rows, read once through idx_jobs_status (one per
-   * worker at most). COALESCE evaluates its arguments lazily, so the fallback
-   * subquery only runs, and only locks a row, when no fair candidate was found
-   * (its InitPlan shows "never executed" otherwise).
+   * Each subquery walks idx_jobs_queued in (created_at, id) order and stops at its first
+   * match. COALESCE evaluates lazily, so the fallback subquery only runs, and only locks a
+   * row, when no fair candidate was found.
    */
   async claimNextJob(): Promise<ScrapeJobRow | null> {
     const result = await this.pool.query(
@@ -262,9 +250,8 @@ export class JobsRepository {
   }
 
   /**
-   * Stores a running job's result; false when the job is no longer running.
-   * `attempt` is the job's `attempts` when it was claimed: a run the reaper
-   * requeued, and another worker claimed again, can no longer write to the job.
+   * `attempt` is the job's `attempts` when it was claimed: a run the reaper requeued, and
+   * another worker claimed again, can no longer write to the job.
    */
   async markCompleted(id: string, ownerId: string, attempt: number, result: CompletionResult): Promise<boolean> {
     const client = await this.pool.connect();
@@ -308,11 +295,7 @@ export class JobsRepository {
     }
   }
 
-  /**
-   * Deletes a job that isn't running, with its searchable pages and any chats
-   * about it (both by cascade). Returns null when the owner has no such job. `fileKey` is the job's uploaded file, `fileInUse` whether another
-   * job (a retry of the same upload) still points at it.
-   */
+  /** Pages and chats go by cascade. `fileInUse`: another job (a retry of the same upload) still uses the file. */
   async deleteJob(
     id: string,
     ownerId: string,
@@ -352,7 +335,6 @@ export class JobsRepository {
     }
   }
 
-  /** A job's status and kind with its pages in order, if it exists and belongs to the owner. */
   async getContent(
     id: string,
     ownerId: string,
@@ -395,12 +377,10 @@ export class JobsRepository {
   }
 
   /**
-   * Recovers running jobs that stopped reporting for STALE_JOB_SECONDS (their
-   * worker was restarted or crashed). A job with attempts left goes back to the
-   * queue with its progress reset, keeping its place (its created_at), so a
-   * deploy that cuts a crawl reruns it. One interrupted MAX_JOB_ATTEMPTS times
-   * is failed, so a job that keeps crashing the worker stops. Pages are only
-   * written when a job completes, so an interrupted run leaves none behind.
+   * A stale job (its worker restarted or crashed) with attempts left is requeued in its old
+   * place (its created_at), so a deploy that cuts a crawl reruns it; one interrupted
+   * MAX_JOB_ATTEMPTS times fails, so a job that keeps crashing the worker stops. Pages are
+   * only written on completion, so an interrupted run leaves none behind.
    */
   async reapStaleRunning(): Promise<{ requeued: string[]; failed: string[] }> {
     const stale = `status = 'running' AND updated_at < now() - ($1 * interval '1 second')`;

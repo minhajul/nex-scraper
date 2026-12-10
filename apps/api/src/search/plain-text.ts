@@ -1,16 +1,11 @@
-/**
- * Markdown made readable as plain text: images removed, links reduced to their
- * text, heading, quote, list and emphasis markers dropped, whitespace collapsed.
- * Used for search snippets and quoted passages, which are shown as text.
- */
+/** For search snippets and quoted passages, which are shown as text. */
 export function plainText(markdown: string): string {
   return stripMarkdown(markdown).replace(/\s+/g, ' ').trim();
 }
 
 /**
- * The same clean-up, keeping line breaks and Markdown structure (headings,
- * lists, emphasis), for the pages Claude reads: image links and link URLs are
- * noise there, and quotes taken from them should read as sentences.
+ * Keeps line breaks and Markdown structure, for the pages Claude reads: image and link
+ * URLs are noise there, and quotes taken from them should read as sentences.
  */
 export function readableMarkdown(markdown: string): string {
   return (

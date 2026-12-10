@@ -15,9 +15,8 @@ const FEATURES = [
 ] as const;
 
 /**
- * The sign-in or create-account page. `next` is the path to open after signing in, already checked
- * with safeNextPath (the dashboard without one). `closed`: new accounts can't be created, so the
- * create-account page says so instead of showing a form that can only fail.
+ * `next` is already checked with safeNextPath. `closed` says registration is closed instead of
+ * showing a form that can only fail.
  */
 export function AuthForm({
   register = false,
@@ -169,7 +168,7 @@ export function AuthForm({
   );
 }
 
-/** The create-account page while registration is closed (ALLOW_REGISTRATION=false on the API). */
+/** Shown while ALLOW_REGISTRATION=false on the API. */
 function RegistrationClosed({ next }: { next?: string }) {
   return (
     <>

@@ -16,9 +16,8 @@ const FALLBACK_MODELS = new Set([
 const EFFORT_MODELS = /^claude-(fable|mythos|opus-5|opus-4-[5-8]|sonnet-5|sonnet-4-6|haiku-5)/;
 
 /**
- * Whole budget for one answer. It stays inside the web proxy's 200s wait for
- * Ask (apps/web/src/app/api/[...path]/route.ts), so the browser never gives up
- * on a request that is still running and billing.
+ * Stays inside the web proxy's 200s wait for Ask (apps/web/src/app/api/[...path]/route.ts),
+ * so the browser never gives up on a request that is still running and billing.
  */
 const ANSWER_BUDGET_MS = 180_000;
 
@@ -31,7 +30,6 @@ export interface SourcePage {
   markdown: string;
 }
 
-/** One question of a chat, with the pages attached for it and, for earlier turns, the answer. */
 export interface ChatTurn {
   question: string;
   sources: SourcePage[];
@@ -46,7 +44,6 @@ export interface AnswerRequest {
   signal?: AbortSignal;
 }
 
-/** Tokens one answer used, as Claude reported them. */
 export interface AnswerUsage {
   inputTokens: number;
   outputTokens: number;
@@ -65,12 +62,8 @@ export interface Answer {
 type MessagesClient = Pick<Anthropic, 'beta'>;
 
 /**
- * Answers questions about whole scraped pages with Claude. Each page is a
- * document with citations enabled, so answers point at exact passages.
- *
- * A chat is replayed append-only: earlier turns keep their pages and answers
- * in the same order, so citation numbers stay stable across the chat and the
- * cached prompt prefix is reused for follow-up questions.
+ * A chat is replayed append-only: earlier turns keep their pages and answers in the same
+ * order, so citation numbers stay stable and the cached prompt prefix is reused.
  */
 export class ClaudeAnswerClient {
   constructor(

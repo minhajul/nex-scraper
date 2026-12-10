@@ -31,15 +31,10 @@ const QUEUE_FAILED = 'it could not be queued. Try again shortly.';
 /** A file of the upload that was refused; its message is the reason shown to the user. */
 class Rejected extends Error {}
 
-/** Errors @fastify/multipart raises when a request goes over its limits. */
 const hasCode = (error: unknown, code: string) =>
   typeof error === 'object' && error !== null && (error as { code?: unknown }).code === code;
 
-/**
- * File uploads: each file is checked, stored in RustFS and queued as its own
- * job, which the worker converts to Markdown like a scraped page. A file that
- * fails is reported in `rejected`; the others still go through.
- */
+/** Each file is queued as its own job; one that fails is reported in `rejected`, the others still go through. */
 @Controller('api/uploads')
 @UseGuards(SessionGuard)
 export class UploadsController {
@@ -96,10 +91,8 @@ export class UploadsController {
   }
 
   /**
-   * Takes one file of the request: checks there is room for another waiting job,
-   * stores the file and queues its job. Throws Rejected, with the reason for the
-   * user, at whichever step it fails; the file has then been read to its end, so
-   * the request's next file can still be read.
+   * Throws Rejected, with the reason for the user, at whichever step it fails; the file
+   * has then been read to its end, so the request's next file can still be read.
    */
   private async accept(
     storage: StorageClient,
@@ -127,11 +120,6 @@ export class UploadsController {
     }
   }
 
-  /**
-   * Judges a file's type from its first bytes, then streams it into storage,
-   * so a file is never held whole in memory. A file that can't be stored is
-   * read to its end and dropped (Rejected), so the request's next file still can be.
-   */
   private async store(
     storage: StorageClient,
     key: string,

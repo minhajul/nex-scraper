@@ -7,11 +7,7 @@ export interface RateLimitWindow {
   limit?: number;
 }
 
-/**
- * Counts one use of the bucket `key` in the auth_rate_limits table, starting a
- * new window if its last one is over. Returns the bucket's count including this
- * use, or null when `limit` was already reached (that use is not counted).
- */
+/** The bucket's count including this use, or null when `limit` was already reached (that use isn't counted). */
 export async function takeRateLimit(
   db: Pool | PoolClient,
   key: string,
@@ -29,16 +25,11 @@ export async function takeRateLimit(
   return result.rows[0]?.attempts ?? null;
 }
 
-/** Gives back one use of the bucket `key` (see takeRateLimit). */
 export async function releaseRateLimit(db: Pool | PoolClient, key: string): Promise<void> {
   await db.query('UPDATE auth_rate_limits SET attempts = attempts - 1 WHERE key = $1 AND attempts > 0', [key]);
 }
 
-/**
- * Deletes buckets whose window ended over an hour ago; an expired bucket
- * already counts as empty, so this only keeps the table small. The worker
- * runs it with its reaper.
- */
+/** Housekeeping only: an expired bucket already counts as empty. */
 export async function deleteExpiredRateLimits(db: Pool | PoolClient): Promise<void> {
   await db.query(`DELETE FROM auth_rate_limits WHERE resets_at < now() - interval '1 hour'`);
 }

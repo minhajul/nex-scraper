@@ -10,16 +10,12 @@ import { ChatList } from "./chat-list";
 // Lowercase: the web proxy only forwards lowercase ids.
 const validId = (id?: string) => (id && UUID.test(id) ? id.toLowerCase() : undefined);
 
-/** Which chat is shown. `nonce` changes whenever the chat panel should start over. */
+/** `nonce` changes whenever the chat panel should start over. */
 type View = { chatId?: string; scope?: string; nonce: number };
 
 const askUrl = (view: Omit<View, "nonce">) =>
   view.chatId ? `/ask?chat=${view.chatId}` : view.scope ? `/ask?scrape=${view.scope}` : "/ask";
 
-/**
- * The Ask page: saved chats on the side, the open chat in the middle.
- * `/ask?chat=<id>` opens a saved chat; `/ask?scrape=<id>` starts one about a scrape.
- */
 export function Ask({ scrapeId, chatId }: { scrapeId?: string; chatId?: string }) {
   const answersEnabled = useCapabilities().search.model !== null;
   const [view, setView] = useState<View>(() => ({ chatId: validId(chatId), scope: validId(scrapeId), nonce: 0 }));

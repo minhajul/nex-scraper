@@ -51,7 +51,7 @@ make scrape URL=https://example.com EMAIL=you@example.com
 - **Search** across everything you've collected (Postgres full-text).
 - **Ask** Claude about your pages, with cited sources and saved chats, or chat with a single scrape.
 
-Each account only sees its own jobs. This is a local proof of concept: no email verification or password reset, and JavaScript-heavy pages need [Chrome enabled](docs/operations.md#javascript-pages-chrome).
+Each account only sees its own jobs. This is a local proof of concept: no email verification or password reset, and JavaScript-heavy pages come back incomplete, because the Firecrawl image leaves Chrome out.
 
 ## Commands
 
@@ -85,12 +85,7 @@ make dev          # Next.js on :3000, rewriting /api to :3001
 make dev-worker   # scrape worker
 ```
 
-You can use your cluster's database and Firecrawl via `make forward SERVICE=db` and `make forward SERVICE=firecrawl`. Startup creates the schema automatically. See [operations](docs/operations.md#local-development-details) for details.
-
-## Documentation
-
-- [API reference](docs/api.md): auth, scrapes, crawls, uploads, search, Ask, health
-- [Operations](docs/operations.md): configuration, Kubernetes manifests (kustomize), health checks, timeouts, storage, data and backups, enabling Chrome
+You can use your cluster's database and Firecrawl via `make forward SERVICE=db` and `make forward SERVICE=firecrawl`. Startup creates the schema automatically.
 
 ## Roadmap
 

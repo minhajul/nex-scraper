@@ -114,7 +114,6 @@ function isBlockedAddress(address: string): boolean {
   return true;
 }
 
-/** How long to wait for a DNS answer before treating the host as unresolvable. */
 export const DNS_TIMEOUT_MS = 3_000;
 
 /**
@@ -127,18 +126,12 @@ const dnsResolver = new Resolver({ timeout: DNS_TIMEOUT_MS, tries: 1 });
 
 type AddressResolver = Pick<Resolver, 'resolve4' | 'resolve6'>;
 
-/** Every IPv4 and IPv6 address a host name resolves to; empty if it has none or DNS fails. */
 async function resolveAddresses(host: string, resolver: AddressResolver): Promise<string[]> {
   const results = await Promise.allSettled([resolver.resolve4(host), resolver.resolve6(host)]);
   return results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
 }
 
-/**
- * Whether a URL is http(s) and its host, and every address the host resolves to, is
- * public: not private, loopback, link-local, reserved, or an internal host name.
- * Used for new scrapes (ScrapeRequestDto) and again when one is retried. `resolver` is
- * there for tests.
- */
+/** Every address the host resolves to must be public too. `resolver` is there for tests. */
 export async function isPublicHttpUrl(url: string, resolver: AddressResolver = dnsResolver): Promise<boolean> {
   let parsed: URL;
   try {
@@ -164,7 +157,6 @@ export async function isPublicHttpUrl(url: string, resolver: AddressResolver = d
   return addresses.length > 0 && addresses.every((address) => !isBlockedAddress(address));
 }
 
-/** The 400 message for a URL that isPublicHttpUrl rejects. */
 export const publicUrlMessage = (property: string) =>
   `${property} must be a publicly reachable http(s) URL (private, reserved and unresolvable hosts are rejected)`;
 

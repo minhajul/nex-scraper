@@ -12,14 +12,12 @@ async function browserCookies(): Promise<string> {
   return (await headers()).get("cookie") ?? "";
 }
 
-/** Sends a signed-out browser to sign in, coming back afterwards to the page it asked for (as
- * src/proxy.ts passed it on: a layout can't otherwise tell which page it is rendering). Call it
- * outside any try/catch: redirect() works by throwing. */
+/** Comes back to the page src/proxy.ts passed on, as a layout can't tell which page it renders.
+ * Call it outside any try/catch: redirect() works by throwing. */
 async function redirectToLogin(): Promise<never> {
   redirect(loginUrl(safeNextPath((await headers()).get(NEXT_PATH_HEADER))));
 }
 
-/** A GET to the API on behalf of the browser. */
 function apiGet(path: string, cookie: string, timeoutMs: number): Promise<Response> {
   return fetch(`${API_URL}/api/${path}`, {
     headers: { cookie },

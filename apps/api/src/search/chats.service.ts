@@ -13,7 +13,6 @@ const SUMMARY_SQL = `
          (SELECT count(*) FROM chat_turns t WHERE t.chat_id = c.id)::int AS turn_count
   FROM chats c LEFT JOIN jobs j ON j.id = c.job_id`;
 
-/** First line of the first question, shortened, as the chat's title. */
 function titleFrom(question: string): string {
   const line = question.trim().split('\n')[0];
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
@@ -31,7 +30,6 @@ function toSummary(row: Record<string, unknown>): ChatSummary {
   };
 }
 
-/** Saved Ask chats: each question and answer is stored, and follow-ups replay them. */
 @Injectable()
 export class ChatsService {
   constructor(
@@ -40,10 +38,8 @@ export class ChatsService {
   ) {}
 
   /**
-   * Answers a question in a saved chat. Without `chatId` a new chat is started
-   * (about `jobId` when given); it is saved only once the first answer exists.
-   * Questions that go to Claude count against the asker's hourly limit. When
-   * `signal` aborts (the asker left), Claude is stopped and nothing is saved.
+   * A new chat is saved only once its first answer exists. When `signal` aborts
+   * (the asker left), Claude is stopped and nothing is saved.
    */
   async ask(
     question: string,
