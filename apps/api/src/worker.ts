@@ -13,6 +13,7 @@ import {
 import { openJobsRuntime } from './jobs/runtime';
 import { errorMessage, logger } from './logger';
 import { ScrapeProcessor } from './processor';
+import { deleteExpiredRateLimits } from './rate-limit';
 import { readStorageConfig, StorageClient } from './storage/storage.client';
 
 async function main(): Promise<void> {
@@ -62,6 +63,10 @@ async function main(): Promise<void> {
           if (failed.length) logger.warn(`Failed ${failed.length} job(s) interrupted again: ${failed.join(', ')}`);
         })
         .catch((error: unknown) => logger.error(`Reaper failed: ${errorMessage(error)}`));
+      // Sign-in and Ask limits leave a row per bucket; expired ones are cleared here.
+      deleteExpiredRateLimits(runtime.pool).catch((error: unknown) =>
+        logger.error(`Clearing expired rate limits failed: ${errorMessage(error)}`),
+      );
     }, REAP_INTERVAL_MS);
 
     const beat = (): Promise<void> =>

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { ConflictException, HttpException, Injectable, UnauthorizedException } from '@nestjs/common';
 import type { User } from '@nex/shared';
+import { releaseRateLimit, takeRateLimit } from '../rate-limit';
 import { JobsService } from '../scrape/jobs.service';
 import { hashPassword, verifyPassword } from './password';
 
@@ -22,6 +23,8 @@ const rateLimited = () => new HttpException('Too many sign-in attempts. Try agai
 export const EMAIL_FAILURE_LIMIT = 10;
 /** Refused sign-ins and registrations allowed per minute in all, across every email (see limitFailures). */
 export const TOTAL_FAILURE_LIMIT = 100;
+/** Both sign-in buckets reset a minute after their first count. */
+const RATE_LIMIT_WINDOW = { windowSeconds: 60 };
 const dummyHash = `00000000000000000000000000000000:${'00'.repeat(64)}`;
 
 @Injectable()
@@ -47,40 +50,23 @@ export class AuthService {
       [TOTAL_RATE_LIMIT_KEY],
     );
     if ((total.rows[0]?.attempts ?? 0) >= TOTAL_FAILURE_LIMIT) throw rateLimited();
-    if ((await this.count(emailKey)) > EMAIL_FAILURE_LIMIT) throw rateLimited();
+    // Uncapped, so the count is always returned: an attempt refused here still keeps its slot.
+    if (((await takeRateLimit(this.jobs.pool, emailKey, RATE_LIMIT_WINDOW)) ?? 0) > EMAIL_FAILURE_LIMIT) {
+      throw rateLimited();
+    }
 
     try {
       const result = await attempt();
-      await this.uncount(emailKey);
+      await releaseRateLimit(this.jobs.pool, emailKey);
       return result;
     } catch (error) {
       if (error instanceof UnauthorizedException || error instanceof ConflictException) {
-        await this.count(TOTAL_RATE_LIMIT_KEY);
-        await this.jobs.pool.query('DELETE FROM auth_rate_limits WHERE resets_at < now()');
+        await takeRateLimit(this.jobs.pool, TOTAL_RATE_LIMIT_KEY, RATE_LIMIT_WINDOW);
       } else {
-        await this.uncount(emailKey);
+        await releaseRateLimit(this.jobs.pool, emailKey);
       }
       throw error;
     }
-  }
-
-  /** Adds one to a bucket, starting a new minute if its last one is over; returns the count. */
-  private async count(key: string): Promise<number> {
-    const result = await this.jobs.pool.query(
-      `INSERT INTO auth_rate_limits(key, resets_at) VALUES ($1, now() + interval '1 minute')
-       ON CONFLICT(key) DO UPDATE SET
-         attempts = CASE WHEN auth_rate_limits.resets_at < now() THEN 1 ELSE auth_rate_limits.attempts + 1 END,
-         resets_at = CASE WHEN auth_rate_limits.resets_at < now() THEN now() + interval '1 minute' ELSE auth_rate_limits.resets_at END
-       RETURNING attempts`,
-      [key],
-    );
-    return result.rows[0].attempts;
-  }
-
-  private async uncount(key: string): Promise<void> {
-    await this.jobs.pool.query('UPDATE auth_rate_limits SET attempts = attempts - 1 WHERE key = $1 AND attempts > 0', [
-      key,
-    ]);
   }
 
   async register(email: string, password: string) {

@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const { DatabaseError } = require('pg');
 const { ChatsService, MAX_CHAT_TURNS } = require('../dist/search/chats.service');
 const { ASK_LIMIT_PER_HOUR } = require('../dist/search/ask-limit');
+const { fakeRateLimitTable } = require('./helpers.cjs');
 
 const answer = (question, extra = {}) => ({
   question,
@@ -148,33 +149,40 @@ test('chats are listed, opened and deleted only for their owner', async () => {
 });
 
 test("a question that goes to Claude counts against the asker's hourly limit", async () => {
-  const counted = [];
-  let full = false;
+  const { pool: limits, clock, rows } = fakeRateLimitTable();
   const pool = {
-    query: async (sql, params) => {
-      counted.push([sql, params]);
-      return { rows: full ? [] : [{ attempts: 1 }] };
-    },
+    query: limits.query,
     connect: async () => ({ query: async () => ({ rows: [{ id: 'new-chat' }] }), release: () => {} }),
   };
+  let asked = 0;
   const service = new ChatsService(
     { pool },
     {
       ask: async (question, _owner, _topK, _history, _jobId, options) => {
         await options.beforeAnswer();
+        asked++;
         return answer(question);
       },
     },
   );
-  await service.ask('Q1', 'alice');
-  assert.match(counted[0][0], /INSERT INTO auth_rate_limits/);
-  assert.deepEqual(counted[0][1], ['ask:alice', ASK_LIMIT_PER_HOUR]);
+  const overLimit = (e) =>
+    e.getStatus() === 429 && e.message === "You've asked a lot of questions this hour. Try again later.";
 
-  full = true;
-  await assert.rejects(
-    service.ask('Q2', 'alice'),
-    (e) => e.getStatus() === 429 && e.message === "You've asked a lot of questions this hour. Try again later.",
+  // Questions sent at once can't get past the limit.
+  const results = await Promise.allSettled(
+    Array.from({ length: ASK_LIMIT_PER_HOUR + 5 }, (_, i) => service.ask(`Q${i}`, 'alice')),
   );
+  assert.equal(asked, ASK_LIMIT_PER_HOUR);
+  assert.equal(results.filter((r) => r.status === 'rejected' && overLimit(r.reason)).length, 5);
+  assert.equal(rows.get('ask:alice').attempts, ASK_LIMIT_PER_HOUR);
+  // Each asker has their own hour.
+  await service.ask('Q', 'bob');
+
+  clock.now += 60 * 60_000 - 1;
+  await assert.rejects(service.ask('Q', 'alice'), overLimit);
+  clock.now += 2;
+  await service.ask('Q', 'alice');
+  assert.equal(rows.get('ask:alice').attempts, 1);
 });
 
 test('a question whose asker disconnected saves nothing', async () => {
