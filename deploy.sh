@@ -35,6 +35,53 @@ load_firecrawl() {
   build_firecrawl
 }
 
+# Image builds run in the background, each writing to its own log. JOBS holds name:pid:start
+# entries; wait_jobs reports each job as it finishes and collects its exit status with wait.
+JOBS=""
+say() { printf '    %-10s %s\n' "$1" "$2"; }
+start_job() { # start_job NAME DESCRIPTION COMMAND...
+  local name="$1"
+  say "$name" "$2"
+  shift 2
+  "$@" > "$TEMP_DIR/$name.log" 2>&1 &
+  JOBS="$JOBS $name:$!:$SECONDS"
+}
+wait_jobs() {
+  local job name pid running failed=""
+  while [ -n "$JOBS" ]; do
+    running=""
+    for job in $JOBS; do
+      name="${job%%:*}" pid="${job#*:}"; pid="${pid%%:*}"
+      if kill -0 "$pid" 2>/dev/null; then running="$running $job"; continue; fi
+      if wait "$pid"; then
+        say "$name" "done in $((SECONDS - ${job##*:}))s"
+      else
+        say "$name" "failed after $((SECONDS - ${job##*:}))s"
+        failed="$failed $name"
+      fi
+    done
+    JOBS="$running"
+    if [ -n "$JOBS" ]; then sleep 1; fi
+  done
+  [ -n "$failed" ] || return 0
+  for name in $failed; do
+    printf '\n--- %s: last 40 lines of %s ---\n' "$name" "$TEMP_DIR/$name.log" >&2
+    tail -n 40 "$TEMP_DIR/$name.log" >&2
+  done
+  die "image build failed:$failed"
+}
+# Bash ignores Ctrl+C in background jobs, so stop any that are still running on exit.
+cleanup() {
+  local job pid
+  for job in $JOBS; do
+    pid="${job#*:}"; pid="${pid%%:*}"
+    pkill -TERM -P "$pid" 2>/dev/null || true
+    kill "$pid" 2>/dev/null || true
+  done
+  rm -rf "$TEMP_DIR"
+  rm -f "$FIRECRAWL_CACHE.$$.tmp"
+}
+
 for cmd in docker kubectl openssl; do
   command -v "$cmd" >/dev/null || die "$cmd is required."
 done
@@ -58,7 +105,8 @@ if [ "$FIRECRAWL_WITH_CHROME" = true ]; then FIRECRAWL_IMAGE="${FIRECRAWL_IMAGE}
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/nex-scraper"
 FIRECRAWL_CACHE="$CACHE_DIR/${FIRECRAWL_IMAGE//:/_}.tar.gz"
 TEMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TEMP_DIR"; rm -f "$FIRECRAWL_CACHE.$$.tmp"' EXIT
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 umask 077
 
 kubectl --context "$CONTEXT" get namespace "$NAMESPACE" >/dev/null 2>&1 || \
@@ -88,18 +136,17 @@ if ! kube get secret postgres-credentials >/dev/null 2>&1; then
   kube create secret generic postgres-credentials --from-env-file="$TEMP_DIR/db.env"
 fi
 
-log "Building application for $CONTEXT"
-docker build -t "$IMAGE" apps/api
-docker build -t "$WEB_IMAGE" apps/web
+log "Building images for $CONTEXT (logs in $TEMP_DIR)"
+start_job api "building $IMAGE" docker build -t "$IMAGE" apps/api
+start_job web "building $WEB_IMAGE" docker build -t "$WEB_IMAGE" apps/web
 if docker image inspect "$FIRECRAWL_IMAGE" >/dev/null 2>&1; then
-  log "Firecrawl Local image $FIRECRAWL_IMAGE is already built"
+  say firecrawl "$FIRECRAWL_IMAGE is already built"
 elif [ -f "$FIRECRAWL_CACHE" ]; then
-  log "Loading Firecrawl Local from $FIRECRAWL_CACHE"
-  load_firecrawl
+  start_job firecrawl "loading $FIRECRAWL_IMAGE from $FIRECRAWL_CACHE" load_firecrawl
 else
-  log "Building Firecrawl Local $FIRECRAWL_LOCAL_VERSION (compiles it from source and can take several minutes)"
-  build_firecrawl
+  start_job firecrawl "building $FIRECRAWL_IMAGE (compiles Firecrawl Local; several minutes)" build_firecrawl
 fi
+wait_jobs
 case "$CONTEXT" in
   kind-*) kind load docker-image "$IMAGE" "$WEB_IMAGE" "$FIRECRAWL_IMAGE" --name "${CONTEXT#kind-}" ;;
   minikube) minikube image load "$IMAGE" "$WEB_IMAGE" "$FIRECRAWL_IMAGE" ;;
