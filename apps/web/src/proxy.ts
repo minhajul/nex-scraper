@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { NEXT_PATH_HEADER } from "@/lib/next-path";
 
 /** A per-request nonce Content-Security-Policy. Next reads the nonce from the request's
  * header and puts it on every script and style tag it renders. */
@@ -22,6 +23,11 @@ export function proxy(request: NextRequest) {
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("Content-Security-Policy", policy);
+  // The page being rendered, for lib/server.ts to come back to after signing in. Next strips its
+  // own `_rsc` before this runs; dropping it here too keeps it out of the URL either way.
+  const url = request.nextUrl.clone();
+  url.searchParams.delete("_rsc");
+  requestHeaders.set(NEXT_PATH_HEADER, url.pathname + url.search);
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", policy);
   return response;

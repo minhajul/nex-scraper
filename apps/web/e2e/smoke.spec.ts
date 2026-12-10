@@ -48,8 +48,9 @@ test("sign up, scrape a page, find it, delete it and sign out", async ({ page })
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login$/);
-  await page.goto("/dashboard");
-  await expect(page).toHaveURL(/\/login$/);
+  // A page opened while signed out comes back after signing in.
+  await page.goto("/scrapes?q=x");
+  await expect(page).toHaveURL(/\/login\?next=%2Fscrapes%3Fq%3Dx$/);
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
 });

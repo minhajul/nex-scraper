@@ -1,4 +1,5 @@
 import type { Capabilities, JobKind, JobResponse } from "@nex/shared";
+import { loginUrl } from "./next-path";
 
 /** How long a request may take before it fails, unless the caller passes its own `timeout`. */
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -48,8 +49,7 @@ export async function api<T>(
   if (response.status === 204) return undefined as T;
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith("auth/")) {
-      const here = window.location.pathname + window.location.search;
-      window.location.assign(`/login?next=${encodeURIComponent(here)}`);
+      window.location.assign(loginUrl(window.location.pathname + window.location.search));
       return new Promise<T>(() => {});
     }
     const { message } = (body ?? {}) as { message?: string | string[] };
