@@ -11,6 +11,7 @@ API and worker fail fast at boot when a required variable is missing or malforme
 | `PORT` | HTTP port (default `3000`) |
 | `DATABASE_URL` | Postgres DSN for jobs (which are also the queue) and pages; from the `postgres-credentials` Secret |
 | `COOKIE_SECURE` | `true` when served over HTTPS, so the session cookie is Secure (default `false`) |
+| `ALLOW_REGISTRATION` | Optional; `false` closes registration (`POST /api/auth/register` returns `403`), so only existing accounts can sign in. Default `true`; any value other than `true` or `false` stops the API at boot. Not in the `nestjs-config` ConfigMap by default: add it there to close registration |
 | `ANTHROPIC_API_KEY` | Optional; enables Ask; from the `anthropic-credentials` Secret |
 | `ANTHROPIC_MODEL` | Optional Ask model (default `claude-opus-5-5`) |
 | `STORAGE_ENDPOINT`, `STORAGE_BUCKET` | RustFS for uploads: `http://rustfs.nex-scraper.svc.cluster.local:9000`, `nex-uploads` |

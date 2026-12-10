@@ -23,6 +23,16 @@ function optionalString(config: Record<string, unknown>, key: string): string | 
   return cleaned || undefined;
 }
 
+/** "true" or "false" (any case), or `fallback` when unset or empty; anything else is a typo and stops the boot. */
+function optionalBoolean(config: Record<string, unknown>, key: string, fallback: boolean): boolean {
+  const value = optionalString(config, key)?.toLowerCase();
+  if (value === undefined) return fallback;
+  if (value !== 'true' && value !== 'false') {
+    throw new Error(`Environment variable ${key} must be "true" or "false", got "${String(config[key])}"`);
+  }
+  return value === 'true';
+}
+
 function requireUrl(config: Record<string, unknown>, key: string): string {
   const value = requireString(config, key);
   let parsed: URL;
@@ -56,6 +66,8 @@ export interface ApiEnv {
   DATABASE_URL: string;
   /** Mark the session cookie Secure; set it when the app is served over HTTPS. */
   COOKIE_SECURE: boolean;
+  /** Whether new accounts can register; "false" closes POST /api/auth/register. */
+  ALLOW_REGISTRATION: boolean;
 }
 
 export function validateApiEnv(config: Record<string, unknown>): Record<string, unknown> {
@@ -68,6 +80,7 @@ export function validateApiEnv(config: Record<string, unknown>): Record<string, 
     PORT: port,
     DATABASE_URL: requirePostgresUrl(config, 'DATABASE_URL'),
     COOKIE_SECURE: optionalString(config, 'COOKIE_SECURE') === 'true',
+    ALLOW_REGISTRATION: optionalBoolean(config, 'ALLOW_REGISTRATION', true),
   };
   return { ...config, ...env };
 }

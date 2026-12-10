@@ -43,6 +43,11 @@ export interface JobContent {
   markdown: string;
 }
 
+/** Whether new accounts can register (ALLOW_REGISTRATION): GET /api/auth/registration, no session needed. */
+export interface RegistrationStatus {
+  open: boolean;
+}
+
 /** What this deployment has set up: GET /api/capabilities. */
 export interface Capabilities {
   /** Keyword search is always on; `model` is set when answers (Claude) are configured. */
