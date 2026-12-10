@@ -67,6 +67,17 @@ export class UploadsController {
       })) {
         files++;
         const fileName = safeFileName(part.filename);
+        // Each file is a job, so it counts toward the user's waiting jobs; a file over the
+        // limit is never stored, and the files around it still go through.
+        const full = await this.jobs.assertCanQueue(ownerId).then(
+          () => null,
+          (error: unknown) => (error instanceof HttpException ? error.message : QUEUE_FAILED),
+        );
+        if (full) {
+          await discard(part.file);
+          rejected.push({ fileName, reason: full });
+          continue;
+        }
         const key = `uploads/${ownerId}/${randomUUID()}/${fileName}`;
         const stored = await this.store(storage, key, fileName, part.file);
         if ('reason' in stored) {

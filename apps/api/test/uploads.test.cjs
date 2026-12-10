@@ -98,11 +98,16 @@ const readAll = async (body) => {
 };
 
 /** The controller with a storage stub that reads each body as RustFS would. */
-function controller({ failPut, failQueue } = {}) {
+function controller({ failPut, failQueue, waitingLimit = Infinity } = {}) {
   const stored = [];
   const queued = [];
   const deleted = [];
   const jobs = {
+    // Like JobsService.assertCanQueue: a 429 once the user has `waitingLimit` jobs waiting.
+    assertCanQueue: async () => {
+      if (queued.length >= waitingLimit)
+        throw new HttpException('You have 20 scrapes waiting. Let some finish first.', 429);
+    },
     enqueueScrape: async (url, kind, owner, file) => {
       if (failQueue?.(url)) throw failQueue(url);
       queued.push({ url, kind, owner, file });
@@ -221,6 +226,25 @@ test('a stored file that fails to queue is deleted again', async () => {
     { fileName: 'c.pdf', reason: 'Too many scrapes' },
   ]);
   assert.deepEqual(deleted, [stored[1].key, stored[2].key]);
+});
+
+test('files past the waiting-jobs limit are refused without being stored; the others go through', async () => {
+  const { uploads, stored, queued } = controller({ waitingLimit: 1 });
+  const res = await uploads.upload(
+    request([
+      { name: 'first.pdf', body: pdf },
+      { name: 'second.pdf', body: pdf },
+    ]),
+  );
+  assert.deepEqual(
+    res.accepted.map((file) => file.fileName),
+    ['first.pdf'],
+  );
+  assert.deepEqual(res.rejected, [
+    { fileName: 'second.pdf', reason: 'You have 20 scrapes waiting. Let some finish first.' },
+  ]);
+  assert.equal(stored.length, 1);
+  assert.equal(queued.length, 1);
 });
 
 test('uploads need multipart files and stop at the file limit', async () => {
