@@ -24,7 +24,8 @@ import {
   pageTitle,
 } from "./ui";
 
-export function Details({ id }: { id: string }) {
+/** A scrape's page. `initialJob` is the job as the server loaded it, when it could. */
+export function Details({ id, initialJob }: { id: string; initialJob?: JobResponse }) {
   const router = useRouter();
   const capabilities = useCapabilities();
   const searchEnabled = capabilities.search.enabled;
@@ -35,7 +36,7 @@ export function Details({ id }: { id: string }) {
     error: loadError,
     loading,
     retry: retryLoad,
-  } = usePolled(() => api<JobResponse>(`scrape/${id}`), active, [id]);
+  } = usePolled(() => api<JobResponse>(`scrape/${id}`), active, [id], initialJob);
   // The Markdown, once the job has completed.
   const completed = job?.status === "completed";
   const {

@@ -14,26 +14,38 @@ const DELAYS_MS = [2_500, 2_500, 5_000, 10_000, 30_000];
  * backoff (2.5s, 5s, 10s, then every 30s) as long as there is no data yet or the last good
  * result still wanted polling; the next success clears the error. Polling pauses while the
  * tab is hidden and loads again as soon as it is visible. `retry()` loads again right away.
+ *
+ * `initialData`, such as a result the server already loaded, is shown from the first render
+ * instead of loading it again; polling starts only if `keepPolling(initialData)`. It is used
+ * until `deps` first change.
  */
 export function usePolled<T>(
   load: () => Promise<T>,
   keepPolling: (result: T) => boolean,
   deps: DependencyList,
+  initialData?: T,
 ): { data: T | null; error: string; loading: boolean; retry: () => void } {
-  const [data, setData] = useState<T | null>(null);
+  const [data, setData] = useState<T | null>(initialData ?? null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(initialData === undefined);
   const loadNow = useRef(() => {});
+  // `initialData` stands for the first `deps` only (Strict Mode runs the effect twice with them).
+  const firstDeps = useRef(deps);
+  const depsChanged = useRef(false);
   useEffect(() => {
+    if (!sameDeps(firstDeps.current, deps)) depsChanged.current = true;
+    const start = depsChanged.current ? undefined : initialData;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let inFlight = false;
     // Whether to load again: true until a good result says it is final.
-    let wanted = true;
+    let wanted = start === undefined || keepPolling(start);
     let failures = 0;
-    setData(null);
-    setError("");
-    setLoading(true);
+    if (start === undefined) {
+      setData(null);
+      setError("");
+      setLoading(true);
+    }
 
     function tick() {
       // While the tab is hidden the load waits for `visibilitychange`.
@@ -73,7 +85,8 @@ export function usePolled<T>(
       void poll();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
-    void poll();
+    if (start === undefined) void poll();
+    else if (wanted) timer = setTimeout(tick, DELAYS_MS[0]);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -83,3 +96,6 @@ export function usePolled<T>(
   const retry = useCallback(() => loadNow.current(), []);
   return { data, error, loading, retry };
 }
+
+const sameDeps = (a: DependencyList, b: DependencyList) =>
+  a.length === b.length && a.every((value, i) => Object.is(value, b[i]));

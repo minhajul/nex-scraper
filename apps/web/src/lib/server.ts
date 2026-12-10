@@ -44,6 +44,27 @@ export async function requireUser(): Promise<User> {
   return response.json();
 }
 
+/**
+ * A JSON GET to the API on behalf of the browser. `data` is the body when the API answered 2xx,
+ * otherwise null with the `status` it answered (0 when it couldn't be reached), so a page can
+ * show its not-found UI on 404 and leave other failures to the browser. A signed-out browser is
+ * sent to sign in.
+ */
+export async function apiGetJson<T>(path: string, timeoutMs = 10_000): Promise<{ data: T | null; status: number }> {
+  const cookie = await browserCookies();
+  let response: Response;
+  let data: T | null = null;
+  try {
+    response = await apiGet(path, cookie, timeoutMs);
+    if (response.ok) data = await response.json();
+  } catch {
+    return { data: null, status: 0 };
+  }
+  // Outside the try/catch: redirect() works by throwing.
+  if (response.status === 401) redirect("/login");
+  return { data, status: response.status };
+}
+
 export async function getCapabilities(): Promise<Capabilities> {
   const cookie = await browserCookies();
   try {
