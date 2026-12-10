@@ -46,7 +46,7 @@ export default async function Home() {
             </a>
             {signedIn ? (
               <Link className={btn("primary", "sm")} href="/dashboard">
-                Open dashboard <Icon name="arrow" size={15} />
+                Dashboard <Icon name="arrow" size={15} />
               </Link>
             ) : (
               <>
