@@ -12,6 +12,20 @@ log() { printf '\n==> %s\n' "$*"; }
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 kube() { kubectl --context "$CONTEXT" -n "$NAMESPACE" "$@"; }
 without_secret() { awk 'body {print} /^---$/ {body=1}' "$1"; }
+image_exists() { docker image inspect "$1" >/dev/null 2>&1; }
+
+# First 12 hex characters of a hash over the names and contents of the files under a directory:
+# tracked files with uncommitted changes and untracked files Git doesn't ignore. Tracked files
+# deleted from the working tree are skipped.
+source_hash() {
+  local sha=(shasum -a 256)
+  command -v shasum >/dev/null || sha=(sha256sum)
+  git ls-files -z -co --exclude-standard -- "$1" | LC_ALL=C sort -zu |
+    while IFS= read -r -d '' file; do
+      if [ -f "$file" ]; then printf '%s\0' "$file"; fi
+    done |
+    xargs -0 "${sha[@]}" | "${sha[@]}" | cut -c1-12
+}
 
 # Firecrawl helpers chain with || return, so a failure stops them even where set -e is off.
 build_firecrawl() {
@@ -96,8 +110,15 @@ K8S_MINOR="$(kubectl --context "$CONTEXT" get --raw /version | sed -n 's/.*"mino
 [ "${K8S_MINOR:-0}" -ge 29 ] || die "Kubernetes 1.29 or newer is required (found 1.${K8S_MINOR:-unknown})."
 if [ "$CONTEXT" = minikube ]; then command -v minikube >/dev/null; fi
 if [[ "$CONTEXT" = kind-* ]]; then command -v kind >/dev/null; fi
-IMAGE="nex-scraper-api:local-$(date +%s)-$(openssl rand -hex 3)"
-WEB_IMAGE="${IMAGE/nex-scraper-api/nex-scraper-web}"
+# The API and web images are tagged by a hash of their sources, so unchanged code reuses the
+# image and Kubernetes keeps its pods. Outside a Git checkout every run gets a new tag.
+if command -v git >/dev/null && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  IMAGE="nex-scraper-api:$(source_hash apps/api)"
+  WEB_IMAGE="nex-scraper-web:$(source_hash apps/web)"
+else
+  IMAGE="nex-scraper-api:local-$(date +%s)-$(openssl rand -hex 3)"
+  WEB_IMAGE="${IMAGE/nex-scraper-api/nex-scraper-web}"
+fi
 FIRECRAWL_IMAGE="nex-scraper-firecrawl:${FIRECRAWL_LOCAL_VERSION}"
 if [ "$FIRECRAWL_WITH_CHROME" = true ]; then FIRECRAWL_IMAGE="${FIRECRAWL_IMAGE}-chrome"; fi
 # A compressed copy of the compiled Firecrawl image, so clearing Docker's images or build
@@ -117,8 +138,13 @@ kubectl --context "$CONTEXT" label namespace "$NAMESPACE" --overwrite \
   pod-security.kubernetes.io/audit=restricted >/dev/null
 
 log "Preparing credentials (existing secrets are reused)"
+# Pods only restart when their image changes, so a changed secret (such as a newly added
+# Anthropic key) restarts the API and worker after the manifests are applied.
+SECRETS_CHANGED=false
 if [ -f "k8s/secrets.local.yaml" ]; then
-  kube apply -f k8s/secrets.local.yaml
+  SECRETS_OUTPUT="$(kube apply -f k8s/secrets.local.yaml)"
+  printf '%s\n' "$SECRETS_OUTPUT"
+  if grep -Eq '^secret/.* (configured|created)$' <<< "$SECRETS_OUTPUT"; then SECRETS_CHANGED=true; fi
 fi
 if ! kube get secret api-auth >/dev/null 2>&1; then
   awk '{print} /^---$/ {exit}' k8s/nestjs.yaml > "$TEMP_DIR/api.yaml"
@@ -137,9 +163,17 @@ if ! kube get secret postgres-credentials >/dev/null 2>&1; then
 fi
 
 log "Building images for $CONTEXT (logs in $TEMP_DIR)"
-start_job api "building $IMAGE" docker build -t "$IMAGE" apps/api
-start_job web "building $WEB_IMAGE" docker build -t "$WEB_IMAGE" apps/web
-if docker image inspect "$FIRECRAWL_IMAGE" >/dev/null 2>&1; then
+if image_exists "$IMAGE"; then
+  say api "$IMAGE is up to date"
+else
+  start_job api "building $IMAGE" docker build -t "$IMAGE" apps/api
+fi
+if image_exists "$WEB_IMAGE"; then
+  say web "$WEB_IMAGE is up to date"
+else
+  start_job web "building $WEB_IMAGE" docker build -t "$WEB_IMAGE" apps/web
+fi
+if image_exists "$FIRECRAWL_IMAGE"; then
   say firecrawl "$FIRECRAWL_IMAGE is already built"
 elif [ -f "$FIRECRAWL_CACHE" ]; then
   start_job firecrawl "loading $FIRECRAWL_IMAGE from $FIRECRAWL_CACHE" load_firecrawl
@@ -148,8 +182,16 @@ else
 fi
 wait_jobs
 case "$CONTEXT" in
+  # kind compares image IDs and only copies images its nodes don't already have.
   kind-*) kind load docker-image "$IMAGE" "$WEB_IMAGE" "$FIRECRAWL_IMAGE" --name "${CONTEXT#kind-}" ;;
-  minikube) minikube image load "$IMAGE" "$WEB_IMAGE" "$FIRECRAWL_IMAGE" ;;
+  minikube)
+    MINIKUBE_IMAGES="$(minikube image ls)"
+    MISSING=()
+    for image in "$IMAGE" "$WEB_IMAGE" "$FIRECRAWL_IMAGE"; do
+      if ! grep -Fqx -e "$image" -e "docker.io/library/$image" <<< "$MINIKUBE_IMAGES"; then MISSING+=("$image"); fi
+    done
+    if [ "${#MISSING[@]}" -gt 0 ]; then minikube image load "${MISSING[@]}"; fi
+    ;;
 esac
 
 log "Applying network policies"
@@ -162,10 +204,21 @@ kube rollout status deployment/postgres --timeout=180s
 kube rollout status deployment/rustfs --timeout=180s
 
 log "Starting API, worker and Next.js"
+RESTART=()
+if [ "$SECRETS_CHANGED" = true ]; then
+  # Deployments created by this run start with the new secrets already.
+  for deployment in nestjs-api scraper-worker; do
+    if kube get deployment "$deployment" >/dev/null 2>&1; then RESTART+=("deployment/$deployment"); fi
+  done
+fi
 without_secret k8s/nestjs.yaml | sed "s|ghcr.io/your-org/nex-scraper-api:0.1.0|$IMAGE|g" | kube apply -f -
 sed -e "s|ghcr.io/your-org/nex-scraper-api:0.1.0|$IMAGE|g" \
   -e "s|ghcr.io/your-org/nex-scraper-firecrawl:0.1.0|$FIRECRAWL_IMAGE|g" k8s/worker.yaml | kube apply -f -
 sed "s|ghcr.io/your-org/nex-scraper-web:0.1.0|$WEB_IMAGE|g" k8s/web.yaml | kube apply -f -
+if [ "${#RESTART[@]}" -gt 0 ]; then
+  log "Restarting the API and worker to pick up the changed secrets"
+  kube rollout restart "${RESTART[@]}"
+fi
 kube rollout status deployment/nex-web --timeout=300s
 kube rollout status deployment/nestjs-api --timeout=300s
 kube rollout status deployment/scraper-worker --timeout=300s
