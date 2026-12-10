@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { Job, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
+import type { JobResponse, JobStatus } from "@nex/shared";
+import { date, fileSize, kindIcon, kindLabel } from "@/lib/client";
 import { Icon } from "./icon";
 import { EmptyState, Loading } from "./feedback";
 import { link, statusDot, statusPill } from "./ui";
@@ -18,7 +19,7 @@ export function Status({
   label,
   className = "",
 }: {
-  status: Job["status"];
+  status: JobStatus;
   label?: string;
   className?: string;
 }) {
@@ -36,7 +37,7 @@ const bodyCell =
   "px-4 py-3.5 text-[13px] first:pl-6 last:pr-6 max-md:first:pl-4 max-md:last:pr-4";
 const hideOnMobile = "max-md:hidden";
 
-export function JobList({ jobs, loading }: { jobs: Job[]; loading: boolean }) {
+export function JobList({ jobs, loading }: { jobs: JobResponse[]; loading: boolean }) {
   if (loading && jobs.length === 0) return <Loading label="Loading your scrapes…" />;
   if (!jobs.length)
     return (

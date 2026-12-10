@@ -1,13 +1,13 @@
 "use client";
 import Link from "next/link";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { api, type Job } from "@/lib/client";
+import type { Answer, AskResponse, JobKind, JobResponse, SavedChat, SearchResponse } from "@nex/shared";
+import { api } from "@/lib/client";
 import { Alert } from "../feedback";
 import { btn, loader, segment, segmented } from "../ui";
 import { Icon } from "../icon";
 import { EmptyState, LIBRARY_SUGGESTIONS, SCRAPE_SUGGESTIONS } from "./empty-state";
 import { AssistantMessage, AssistantShell, Passages, UserMessage } from "./messages";
-import type { AskResponse, ChatTurn, SavedChat, SearchResponse } from "./types";
 
 type Mode = "chat" | "search";
 
@@ -15,7 +15,7 @@ type Mode = "chat" | "search";
 const MAX_CHAT_TURNS = 10;
 
 /** What a scrape-scoped chat is about, in words. */
-const scopeNoun = (kind: Job["kind"] | null) =>
+const scopeNoun = (kind: JobKind | null) =>
   kind === "crawl" ? "website" : kind === "upload" ? "file" : kind === "scrape" ? "page" : "source";
 
 export function Chat({
@@ -39,10 +39,10 @@ export function Chat({
   // The scrape this chat is about: from the URL for a new chat, from the saved chat otherwise.
   const [scope, setScope] = useState(scrapeId);
   const [scopeTitle, setScopeTitle] = useState<string | null>(null);
-  const [scopeKind, setScopeKind] = useState<Job["kind"] | null>(null);
+  const [scopeKind, setScopeKind] = useState<JobKind | null>(null);
   const [scopeError, setScopeError] = useState("");
   const [input, setInput] = useState("");
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [turns, setTurns] = useState<Answer[]>([]);
   const [pending, setPending] = useState<string | null>(null);
   const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
   const [busy, setBusy] = useState(false);
@@ -70,7 +70,7 @@ export function Chat({
   // The scraped page, website or file this chat is about.
   useEffect(() => {
     if (!scope) return;
-    api<Job>(`scrape/${scope}`)
+    api<JobResponse>(`scrape/${scope}`)
       .then((job) => {
         setScopeTitle(job.title || job.fileName || job.url);
         setScopeKind(job.kind);

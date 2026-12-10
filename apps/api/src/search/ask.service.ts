@@ -4,31 +4,13 @@ import { ConfigService } from '@nestjs/config';
 import { MatchedPage, SearchService } from './search.service';
 import { ClaudeAnswerClient } from './llm.client';
 import { readAnswerConfig } from './config';
-
-export interface AskCitation {
-  /** The [n] marker this source has in the chat's answers. */
-  number: number;
-  id: string;
-  jobId: string;
-  title: string;
-  url: string;
-  text: string;
-}
+import type { Answer, Citation } from '@nex/shared';
 
 /** An earlier question and answer of the chat, as the client received them. */
 export interface PreviousTurn {
   question: string;
   answer: string;
   /** Ids of the pages attached for that question (`sourceIds` of its response). */
-  sourceIds: string[];
-}
-
-export interface AskResponse {
-  question: string;
-  answer: string;
-  /** Sources cited in this answer. */
-  citations: AskCitation[];
-  /** Pages attached for this question; send them back with the turn for follow-ups. */
   sourceIds: string[];
 }
 
@@ -92,7 +74,7 @@ export class AskService {
    * Answers a question about the owner's scraped pages. With `jobId`, the chat
    * is about that one scrape: all its pages are candidates, not only matches.
    */
-  async ask(question: string, ownerId: string, topK = 5, history: PreviousTurn[] = [], jobId?: string): Promise<AskResponse> {
+  async ask(question: string, ownerId: string, topK = 5, history: PreviousTurn[] = [], jobId?: string): Promise<Answer> {
     const { apiKey, model } = readAnswerConfig(this.config);
 
     if (!apiKey) {
@@ -146,7 +128,7 @@ export class AskService {
         ],
       });
       const sources = [...attached, ...pages];
-      const citations: AskCitation[] = [...answer.quotes].sort(([a], [b]) => a - b).flatMap(([index, quote]) => {
+      const citations: Citation[] = [...answer.quotes].sort(([a], [b]) => a - b).flatMap(([index, quote]) => {
         const page = sources[index];
         return page?.jobId ? [{ number: index + 1, id: page.id, jobId: page.jobId, title: page.title, url: page.url, text: quote || page.text }] : [];
       });

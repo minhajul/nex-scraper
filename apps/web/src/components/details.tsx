@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, Job, active, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
+import type { JobAccepted, JobContent, JobResponse } from "@nex/shared";
+import { api, active, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
 import { usePolled } from "@/lib/use-polled";
 import { useCapabilities } from "./capabilities";
 import { Icon } from "./icon";
@@ -28,7 +29,7 @@ export function Details({ id }: { id: string }) {
   const searchEnabled = capabilities.search.enabled;
   const answersEnabled = capabilities.search.model !== null;
   const [version, setVersion] = useState(0);
-  const { data: job, error: loadError } = usePolled(() => api<Job>(`scrape/${id}`), active, [id, version]);
+  const { data: job, error: loadError } = usePolled(() => api<JobResponse>(`scrape/${id}`), active, [id, version]);
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [contentError, setContentError] = useState("");
@@ -59,7 +60,7 @@ export function Details({ id }: { id: string }) {
     setContentError("");
     if (!completed) return;
     let cancelled = false;
-    api<{ markdown: string }>(`scrape/${id}/content`)
+    api<JobContent>(`scrape/${id}/content`)
       .then((content) => !cancelled && setMarkdown(content.markdown))
       .catch((err: Error) => !cancelled && setContentError(err.message));
     return () => {
@@ -70,7 +71,7 @@ export function Details({ id }: { id: string }) {
     setBusy(true);
     setError("");
     try {
-      const result = await api<Job>(`scrape/${id}/retry`, { method: "POST" });
+      const result = await api<JobAccepted>(`scrape/${id}/retry`, { method: "POST" });
       router.push(`/scrapes/${result.id}`);
     } catch (error) {
       setError((error as Error).message);

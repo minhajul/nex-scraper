@@ -1,22 +1,9 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { JobsService } from '../scrape/jobs.service';
 import { plainText } from './plain-text';
+import type { SearchResponse, SearchResult } from '@nex/shared';
 
-export interface SearchResultItem {
-  id: string;
-  score: number;
-  text: string;
-  jobId: string;
-  title: string;
-  url: string;
-}
-
-export interface SearchResponse {
-  query: string;
-  results: SearchResultItem[];
-}
-
-export interface MatchedPage extends SearchResultItem {
+export interface MatchedPage extends SearchResult {
   markdown: string;
 }
 
@@ -116,7 +103,7 @@ export class SearchService {
   }
 }
 
-function toItem(row: Record<string, unknown>, text: unknown): SearchResultItem {
+function toItem(row: Record<string, unknown>, text: unknown): SearchResult {
   return {
     id: row.id as string,
     score: Number(row.score),

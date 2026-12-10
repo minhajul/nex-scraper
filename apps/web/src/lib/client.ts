@@ -1,22 +1,4 @@
-export type Job = {
-  id: string;
-  url: string;
-  status: "queued" | "running" | "completed" | "failed";
-  kind: "scrape" | "crawl" | "upload";
-  title: string | null;
-  /** For uploads: the original file name and size in bytes. */
-  fileName: string | null;
-  fileSize: number | null;
-  pageCount: number;
-  pageTotal: number;
-  warning: string | null;
-  error: string | null;
-  sizeBytes: number | null;
-  attempts: number;
-  createdAt: string;
-  updatedAt: string;
-  finishedAt: string | null;
-};
+import type { Capabilities, JobKind, JobResponse } from "@nex/shared";
 
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api/${path}`, {
@@ -52,13 +34,8 @@ export const date = (value: string) =>
     hour: "2-digit",
     minute: "2-digit",
   });
-export const active = (job: Job) =>
+export const active = (job: JobResponse) =>
   job.status === "queued" || job.status === "running";
-
-export type Capabilities = {
-  search: { enabled: boolean; model: string | null };
-  uploads?: { enabled: boolean };
-};
 
 export const NO_CAPABILITIES: Capabilities = {
   search: { enabled: false, model: null },
@@ -66,8 +43,8 @@ export const NO_CAPABILITIES: Capabilities = {
 };
 
 /** Icon and label for a job's kind. */
-export const kindIcon = (kind: Job["kind"]) => (kind === "crawl" ? "globe" : kind === "upload" ? "upload" : "files");
-export const kindLabel = (kind: Job["kind"]) =>
+export const kindIcon = (kind: JobKind) => (kind === "crawl" ? "globe" : kind === "upload" ? "upload" : "files");
+export const kindLabel = (kind: JobKind) =>
   kind === "crawl" ? "Website crawl" : kind === "upload" ? "Uploaded file" : "Single page";
 
 /** Size in KB or MB for display. */

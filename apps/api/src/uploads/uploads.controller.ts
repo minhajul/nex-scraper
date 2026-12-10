@@ -11,23 +11,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
+import type { UploadAccepted, UploadRejected, UploadResponse } from '@nex/shared';
 import { SessionGuard, AuthRequest } from '../auth/session.guard';
 import { JobsService } from '../scrape/jobs.service';
 import { StorageService } from '../storage/storage.service';
 import { detectUploadType, MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES, safeFileName } from './file-types';
 import { errorMessage } from '../logger';
-
-export interface UploadAccepted {
-  id: string;
-  status: string;
-  fileName: string;
-  statusUrl: string;
-}
-
-export interface UploadRejected {
-  fileName: string;
-  reason: string;
-}
 
 const UNSUPPORTED =
   'not a supported document. Upload PDF, Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, text, Markdown or CSV files.';
@@ -52,7 +41,7 @@ export class UploadsController {
 
   @Post()
   @HttpCode(HttpStatus.ACCEPTED)
-  async upload(@Req() request: AuthRequest & FastifyRequest): Promise<{ accepted: UploadAccepted[]; rejected: UploadRejected[] }> {
+  async upload(@Req() request: AuthRequest & FastifyRequest): Promise<UploadResponse> {
     const ownerId = request.user.id;
     if (!request.isMultipart()) throw new BadRequestException('Send files as multipart/form-data.');
     const storage = this.storageService.get();

@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext } from "react";
-import { Capabilities, NO_CAPABILITIES } from "@/lib/client";
+import type { Capabilities } from "@nex/shared";
+import { NO_CAPABILITIES } from "@/lib/client";
 
 const CapabilitiesContext = createContext<Capabilities>(NO_CAPABILITIES);
 

@@ -14,6 +14,7 @@ import { ScrapeJobKind, ScrapeJobRow, UploadedFile } from "../jobs/repository";
 import { JobsRuntime, openJobsRuntime } from "../jobs/runtime";
 import { jobMarkdown } from "../jobs/content";
 import { errorMessage } from "../logger";
+import type { JobContent } from "@nex/shared";
 
 @Injectable()
 export class JobsService implements OnModuleInit, OnModuleDestroy {
@@ -74,7 +75,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
   async getContent(
     id: string,
     ownerId: string,
-  ): Promise<{ markdown: string }> {
+  ): Promise<JobContent> {
     const job = await this.runtime.repository.getContent(id, ownerId);
     if (!job) throw new NotFoundException("Scrape job not found");
     if (job.status !== "completed") {

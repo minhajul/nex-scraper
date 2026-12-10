@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { api, Job, active } from "@/lib/client";
+import type { JobResponse } from "@nex/shared";
+import { api, active } from "@/lib/client";
 import { usePolled } from "@/lib/use-polled";
 import { JobList } from "./job-list";
 import { Icon } from "./icon";
@@ -13,7 +14,7 @@ export function History() {
   const [version, setVersion] = useState(0);
   // One extra row says whether there is a next page.
   const { data, error, loading } = usePolled(
-    () => api<Job[]>(`scrape?offset=${page * PAGE_SIZE}&limit=${PAGE_SIZE + 1}`),
+    () => api<JobResponse[]>(`scrape?offset=${page * PAGE_SIZE}&limit=${PAGE_SIZE + 1}`),
     (result) => result.some(active),
     [page, version],
   );

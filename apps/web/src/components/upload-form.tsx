@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import type { UploadResponse } from "@nex/shared";
 import { api, fileSize } from "@/lib/client";
 import { Alert } from "./feedback";
 import { btn, loader } from "./ui";
@@ -12,11 +13,6 @@ const MAX_FILES = 10;
 const MAX_BYTES = 25 * 1024 * 1024;
 const ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.epub,.txt,.md,.markdown,.csv";
 
-type UploadResult = {
-  accepted: { id: string; fileName: string }[];
-  rejected: { fileName: string; reason: string }[];
-};
-
 /** Pick or drop up to 10 documents; each becomes its own job, converted to Markdown. */
 export function UploadForm() {
   const router = useRouter();
@@ -25,7 +21,7 @@ export function UploadForm() {
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<UploadResult | null>(null);
+  const [result, setResult] = useState<UploadResponse | null>(null);
 
   function add(list: FileList | null) {
     if (!list) return;
@@ -52,7 +48,7 @@ export function UploadForm() {
     try {
       const form = new FormData();
       for (const file of files) form.append("files", file, file.name);
-      const res = await api<UploadResult>("uploads", { method: "POST", body: form });
+      const res = await api<UploadResponse>("uploads", { method: "POST", body: form });
       setFiles([]);
       if (res.accepted.length === 1 && !res.rejected.length) {
         router.push(`/scrapes/${res.accepted[0].id}`);

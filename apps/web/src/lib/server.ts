@@ -2,7 +2,8 @@ import "server-only";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { API_URL } from "./api-url";
-import { Capabilities, NO_CAPABILITIES } from "./client";
+import type { Capabilities, User } from "@nex/shared";
+import { NO_CAPABILITIES } from "./client";
 
 /** The browser's cookies, to pass its session on to the API. Reading request headers
  * also marks the page as rendered per request, so call this outside any try/catch. */
@@ -19,7 +20,7 @@ function apiGet(path: string, cookie: string, timeoutMs: number): Promise<Respon
   });
 }
 
-export async function requireUser(): Promise<{ id: string; email: string }> {
+export async function requireUser(): Promise<User> {
   const cookie = await browserCookies();
   let response: Response;
   try {

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { btn, loader } from "../ui";
 import { Icon } from "../icon";
-import type { ChatSummary } from "./types";
+import type { ChatSummary } from "@nex/shared";
 
 const ago = (value: string) => {
   const minutes = Math.round((Date.now() - new Date(value).getTime()) / 60_000);

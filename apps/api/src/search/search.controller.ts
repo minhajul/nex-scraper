@@ -17,6 +17,7 @@ import { Transform, Type } from 'class-transformer';
 import { SessionGuard, AuthRequest } from '../auth/session.guard';
 import { SearchService } from './search.service';
 import { ChatsService } from './chats.service';
+import type { AskResponse, ChatSummary, SavedChat, SearchResponse } from '@nex/shared';
 
 export class SearchDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -89,7 +90,7 @@ export class SearchController {
   search(
     @Body() body: SearchDto,
     @Req() request: AuthRequest,
-  ) {
+  ): Promise<SearchResponse> {
     const ownerId = request.user.id;
     return this.searchService.search(body.query, ownerId, body.limit);
   }
@@ -100,7 +101,7 @@ export class SearchController {
   ask(
     @Body() body: AskDto,
     @Req() request: AuthRequest,
-  ) {
+  ): Promise<AskResponse> {
     const ownerId = request.user.id;
     return this.chatsService.ask(body.question, ownerId, { chatId: body.chatId, jobId: body.jobId, topK: body.topK });
   }
@@ -110,7 +111,7 @@ export class SearchController {
   listChats(
     @Query() query: ListChatsDto,
     @Req() request: AuthRequest,
-  ) {
+  ): Promise<ChatSummary[]> {
     const ownerId = request.user.id;
     return this.chatsService.list(ownerId, query.limit, query.offset);
   }
@@ -119,7 +120,7 @@ export class SearchController {
   async getChat(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Req() request: AuthRequest,
-  ) {
+  ): Promise<SavedChat> {
     const chat = await this.chatsService.get(request.user.id, id);
     if (!chat) throw new NotFoundException('Chat not found');
     return chat;
