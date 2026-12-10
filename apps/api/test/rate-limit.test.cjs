@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 require('reflect-metadata');
 const { ConflictException, UnauthorizedException } = require('@nestjs/common');
-const { AuthService, CONNECTION_FAILURE_LIMIT, EMAIL_FAILURE_LIMIT } = require('../dist/auth/auth.service');
+const { AuthService, TOTAL_FAILURE_LIMIT, EMAIL_FAILURE_LIMIT } = require('../dist/auth/auth.service');
 
 /** An in-memory auth_rate_limits table for the statements AuthService runs; `clock.now` is in ms. */
 function fakeRateLimits() {
@@ -42,33 +42,32 @@ const tooMany = (error) => error.getStatus() === 429 && /Too many sign-in attemp
 
 test('successful sign-ins do not use up anyone’s budget', async () => {
   const { auth } = fakeRateLimits();
-  // Everyone arrives from the web pod's address.
-  for (let i = 0; i < 3 * CONNECTION_FAILURE_LIMIT; i++) {
-    assert.equal(await auth.limitFailures('web', `user${i % 7}@ex.com`, ok), 'session');
+  for (let i = 0; i < 3 * TOTAL_FAILURE_LIMIT; i++) {
+    assert.equal(await auth.limitFailures(`user${i % 7}@ex.com`, ok), 'session');
   }
   for (let i = 0; i < EMAIL_FAILURE_LIMIT; i++) {
-    await assert.rejects(auth.limitFailures('web', 'user1@ex.com', wrongPassword), UnauthorizedException);
+    await assert.rejects(auth.limitFailures('user1@ex.com', wrongPassword), UnauthorizedException);
   }
-  assert.equal(await auth.limitFailures('web', 'user2@ex.com', ok), 'session');
+  assert.equal(await auth.limitFailures('user2@ex.com', ok), 'session');
 });
 
-test('an email is locked for a minute after repeated refusals, whatever the connection', async () => {
+test('an email is locked for a minute after repeated refusals', async () => {
   const { auth, clock } = fakeRateLimits();
   for (let i = 0; i < EMAIL_FAILURE_LIMIT; i++) {
     const email = i % 2 ? 'alice@ex.com' : ' Alice@Ex.com';
-    await assert.rejects(auth.limitFailures(`ip${i}`, email, wrongPassword), UnauthorizedException);
+    await assert.rejects(auth.limitFailures(email, wrongPassword), UnauthorizedException);
   }
   let ran = false;
   const correct = async () => {
     ran = true;
     return 'session';
   };
-  await assert.rejects(auth.limitFailures('web', 'alice@ex.com', correct), tooMany);
+  await assert.rejects(auth.limitFailures('alice@ex.com', correct), tooMany);
   assert.equal(ran, false, 'a locked email is not even tried');
-  assert.equal(await auth.limitFailures('web', 'bob@ex.com', ok), 'session');
+  assert.equal(await auth.limitFailures('bob@ex.com', ok), 'session');
 
   clock.now += 60_001;
-  assert.equal(await auth.limitFailures('web', 'alice@ex.com', correct), 'session');
+  assert.equal(await auth.limitFailures('alice@ex.com', correct), 'session');
 });
 
 test('parallel guesses for one email cannot get past its limit', async () => {
@@ -80,25 +79,27 @@ test('parallel guesses for one email cannot get past its limit', async () => {
     throw new UnauthorizedException('Email or password is incorrect');
   };
   const results = await Promise.allSettled(
-    Array.from({ length: 5 * EMAIL_FAILURE_LIMIT }, () => auth.limitFailures('web', 'alice@ex.com', slowWrong)),
+    Array.from({ length: 5 * EMAIL_FAILURE_LIMIT }, () => auth.limitFailures('alice@ex.com', slowWrong)),
   );
   assert.equal(tried, EMAIL_FAILURE_LIMIT);
   assert.equal(results.filter((r) => r.status === 'rejected' && tooMany(r.reason)).length, 4 * EMAIL_FAILURE_LIMIT);
 });
 
-test('the shared connection bucket stops a run of refusals across many emails', async () => {
+test('the total bucket stops a run of refusals across many emails, for everyone', async () => {
   const { auth, clock } = fakeRateLimits();
-  for (let i = 0; i < CONNECTION_FAILURE_LIMIT; i++) {
+  for (let i = 0; i < TOTAL_FAILURE_LIMIT; i++) {
     await assert.rejects(
-      auth.limitFailures('web', `guess${i}@ex.com`, i % 2 ? wrongPassword : emailTaken),
+      auth.limitFailures(`guess${i}@ex.com`, i % 2 ? wrongPassword : emailTaken),
       (error) => error.getStatus() !== 429,
     );
   }
-  await assert.rejects(auth.limitFailures('web', 'new@ex.com', ok), tooMany);
-  assert.equal(await auth.limitFailures('other-ip', 'new@ex.com', ok), 'session');
+  await assert.rejects(auth.limitFailures('new@ex.com', ok), tooMany);
+  await assert.rejects(auth.limitFailures('guess0@ex.com', ok), tooMany);
 
   clock.now += 60_001;
-  assert.equal(await auth.limitFailures('web', 'new@ex.com', ok), 'session');
+  assert.equal(await auth.limitFailures('new@ex.com', ok), 'session');
+  assert.equal(TOTAL_FAILURE_LIMIT, 100);
+  assert.equal(EMAIL_FAILURE_LIMIT, 10);
 });
 
 test('errors that are not refusals, such as a database outage, are not counted', async () => {
@@ -107,7 +108,7 @@ test('errors that are not refusals, such as a database outage, are not counted',
     throw new Error('database down');
   };
   for (let i = 0; i < 3 * EMAIL_FAILURE_LIMIT; i++) {
-    await assert.rejects(auth.limitFailures('web', 'alice@ex.com', broken), /database down/);
+    await assert.rejects(auth.limitFailures('alice@ex.com', broken), /database down/);
   }
-  assert.equal(await auth.limitFailures('web', 'alice@ex.com', ok), 'session');
+  assert.equal(await auth.limitFailures('alice@ex.com', ok), 'session');
 });

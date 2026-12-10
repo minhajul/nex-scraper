@@ -33,28 +33,16 @@ export class AuthController {
 
   @Post('register')
   @Header('Cache-Control', 'no-store')
-  async register(
-    @Body() dto: CredentialsDto,
-    @Req() request: { ip: string },
-    @Res({ passthrough: true }) reply: FastifyReply,
-  ) {
-    const session = await this.auth.limitFailures(request.ip, dto.email, () =>
-      this.auth.register(dto.email, dto.password),
-    );
+  async register(@Body() dto: CredentialsDto, @Res({ passthrough: true }) reply: FastifyReply) {
+    const session = await this.auth.limitFailures(dto.email, () => this.auth.register(dto.email, dto.password));
     return this.signIn(reply, session);
   }
 
   @Post('login')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  async login(
-    @Body() dto: CredentialsDto,
-    @Req() request: { ip: string },
-    @Res({ passthrough: true }) reply: FastifyReply,
-  ) {
-    const session = await this.auth.limitFailures(request.ip, dto.email, () =>
-      this.auth.login(dto.email, dto.password),
-    );
+  async login(@Body() dto: CredentialsDto, @Res({ passthrough: true }) reply: FastifyReply) {
+    const session = await this.auth.limitFailures(dto.email, () => this.auth.login(dto.email, dto.password));
     return this.signIn(reply, session);
   }
 
