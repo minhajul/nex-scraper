@@ -23,7 +23,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: web
-          image: ghcr.io/your-org/nex-scraper-web:0.1.0
+          image: nex-scraper-web
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -33,17 +33,20 @@ spec:
               path: /healthz
               port: http
             periodSeconds: 2
+            timeoutSeconds: 3
             failureThreshold: 30
           readinessProbe:
             httpGet:
               path: /healthz
               port: http
             periodSeconds: 10
+            timeoutSeconds: 3
           livenessProbe:
             httpGet:
               path: /healthz
               port: http
             periodSeconds: 20
+            timeoutSeconds: 3
           resources:
             requests:
               cpu: 100m

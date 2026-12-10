@@ -30,3 +30,6 @@ backups/
 
 # Temporary git worktrees made by Claude Code agents
 .claude/worktrees/
+
+# Written by deploy.sh for each deploy
+k8s/.deploy/

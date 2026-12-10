@@ -1,0 +1,14 @@
+# Network policies, Postgres and RustFS: applied first, since they need no images.
+# Their Secrets are created by deploy.sh, never by these manifests.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: nex-scraper
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: nex-scraper
+      # deploy.sh prunes by layer, so applying one layer never removes the other's objects.
+      nex-scraper/layer: data
+resources:
+  - network-policies.yaml
+  - postgres.yaml
+  - rustfs.yaml
