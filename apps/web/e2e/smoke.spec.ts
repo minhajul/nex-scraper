@@ -6,6 +6,13 @@ const exampleText = "This domain is for use in documentation examples";
 test("sign up, scrape a page, find it, delete it and sign out", async ({ page }) => {
   await signUp(page);
 
+  // Signed in, the landing page leads back to the workspace and the sign-in page skips ahead.
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Open dashboard" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeHidden();
+  await page.goto("/login");
+  await expect(page).toHaveURL(/\/dashboard$/);
+
   // Submitting opens the scrape's page, which polls until the job completes and then shows its Markdown.
   await page.getByPlaceholder("https://example.com/docs").fill("https://example.com/");
   await page.getByRole("button", { name: "Scrape page" }).click();
@@ -36,4 +43,6 @@ test("sign up, scrape a page, find it, delete it and sign out", async ({ page })
   await expect(page).toHaveURL(/\/login$/);
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/login$/);
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
 });
