@@ -153,7 +153,7 @@ Minor updates come with the image (`pgvector/pgvector:pg16` follows 16.x). A new
 
 ## JavaScript pages (Chrome)
 
-Firecrawl Local runs with `FIRECRAWL_CLOUD=off` (nothing is sent to Firecrawl Cloud) and `FIRECRAWL_LOCAL_BROWSER=auto` (Chrome only when installed and needed). The default image has no Chrome: server-rendered sites work, PDFs and Office files are parsed, but single-page apps come back incomplete with the warning *"This page builds its content with JavaScript, so this result is probably incomplete."* Crawls of such sites miss links added by JavaScript.
+Firecrawl Local runs with `FIRECRAWL_CLOUD=off` (nothing is sent to Firecrawl Cloud; required, since without it `serve` passes pages it cannot load to Firecrawl Cloud) and `FIRECRAWL_LOCAL_BROWSER=auto` (Chrome only when installed and needed). The default image has no Chrome: server-rendered sites work, PDFs and Office files are parsed, but single-page apps come back incomplete with a warning that starts *"This page builds its content with JavaScript, so this result is probably incomplete."* and says why Crawls of such sites miss links added by JavaScript.
 
 To enable rendering (no code changes):
 
@@ -173,7 +173,7 @@ Compiling Firecrawl Local takes several minutes, so its image is reused while it
 The API needs only `DATABASE_URL`; the worker also needs `FIRECRAWL_API_URL`.
 
 - Forward cluster dependencies: `make forward SERVICE=db` (localhost:5432) and `make forward SERVICE=firecrawl` (localhost:3002). If 5432 is taken, add `LOCAL_PORT=5433`. URL-encode reserved characters in the DSN's user and password.
-- Or run Firecrawl Local directly: `cargo install firecrawl-local --version 0.1.0 --locked`, then `FIRECRAWL_CLOUD=off firecrawl-local serve` (renders JavaScript if Chrome is installed).
+- Or run Firecrawl Local directly: `cargo install firecrawl-local --version 0.1.1 --locked`, then `FIRECRAWL_CLOUD=off firecrawl-local serve` (renders JavaScript if Chrome is installed).
 - Frontend only: `make forward SERVICE=api LOCAL_PORT=3001` and `make dev`; no local database or worker needed.
 
 The Postgres image is pgvector-capable, but the app doesn't use the vector extension.
