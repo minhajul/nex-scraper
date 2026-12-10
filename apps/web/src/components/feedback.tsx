@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Icon } from "./icon";
-import { alert, AlertVariant, iconTile, pageLoader } from "./ui";
+import { type AlertVariant, alert, iconTile, pageLoader } from "./ui";
 
 export function Alert({
   variant = "error",
@@ -34,22 +34,14 @@ export function Loading({ label }: { label: string }) {
   );
 }
 
-export function EmptyState({
-  title,
-  children,
-}: {
-  title?: string;
-  children: ReactNode;
-}) {
+export function EmptyState({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <div className="flex flex-col items-center px-6 py-14 text-center">
       <span className={iconTile("lg")}>
         <Icon name="files" size={22} />
       </span>
       {title && <h3 className="mt-4 text-[15px] font-semibold">{title}</h3>}
-      <div className={`${title ? "mt-1" : "mt-4"} text-[13px] text-slate-500`}>
-        {children}
-      </div>
+      <div className={`${title ? "mt-1" : "mt-4"} text-[13px] text-slate-500`}>{children}</div>
     </div>
   );
 }

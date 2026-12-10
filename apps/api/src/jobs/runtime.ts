@@ -1,6 +1,6 @@
 import { Pool } from 'pg';
-import { ensureSchema, JobsRepository } from './repository';
 import { DATABASE_TIMEOUT_MS } from './policy';
+import { ensureSchema, JobsRepository } from './repository';
 
 export async function openJobsRuntime(
   connectionString: string,
@@ -8,13 +8,15 @@ export async function openJobsRuntime(
   maxConnections = 10,
 ) {
   const pool = new Pool({
-    connectionString, max: maxConnections,
-    connectionTimeoutMillis: DATABASE_TIMEOUT_MS, statement_timeout: DATABASE_TIMEOUT_MS,
+    connectionString,
+    max: maxConnections,
+    connectionTimeoutMillis: DATABASE_TIMEOUT_MS,
+    statement_timeout: DATABASE_TIMEOUT_MS,
   });
   pool.on('error', (error: Error) => onError(`postgres: ${error.message}`));
 
   let closing: Promise<void> | undefined;
-  const close = () => closing ??= pool.end();
+  const close = () => (closing ??= pool.end());
 
   try {
     await ensureSchema(pool);

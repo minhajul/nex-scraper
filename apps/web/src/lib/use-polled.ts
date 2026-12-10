@@ -1,5 +1,6 @@
+// biome-ignore-all lint/correctness/useExhaustiveDependencies: the caller's `deps` say when to start over; `load` and `keepPolling` are new every render.
 "use client";
-import { useEffect, useState, type DependencyList } from "react";
+import { type DependencyList, useEffect, useState } from "react";
 
 const POLL_MS = 2_500;
 
@@ -40,8 +41,6 @@ export function usePolled<T>(
       cancelled = true;
       clearTimeout(timer);
     };
-    // `load` and `keepPolling` are recreated every render; `deps` says when to start over.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
   return { data, error, loading };
 }

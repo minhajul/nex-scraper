@@ -7,15 +7,12 @@ type Variant = "primary" | "secondary" | "ghost" | "inverse" | "danger";
 type Size = "lg" | "md" | "sm" | "icon" | "toolbar";
 
 const variants: Record<Variant, string> = {
-  primary:
-    "bg-brand-600 text-white shadow-glow not-disabled:hover:bg-brand-700 not-disabled:active:bg-brand-800",
+  primary: "bg-brand-600 text-white shadow-glow not-disabled:hover:bg-brand-700 not-disabled:active:bg-brand-800",
   secondary:
     "bg-white text-slate-700 shadow-soft ring-1 ring-slate-200 ring-inset not-disabled:hover:bg-slate-50 not-disabled:hover:text-slate-900",
-  ghost:
-    "text-slate-600 not-disabled:hover:bg-slate-100 not-disabled:hover:text-slate-900",
+  ghost: "text-slate-600 not-disabled:hover:bg-slate-100 not-disabled:hover:text-slate-900",
   // For use on brand-colored surfaces.
-  inverse:
-    "bg-white text-brand-700 shadow-soft not-disabled:hover:bg-brand-50",
+  inverse: "bg-white text-brand-700 shadow-soft not-disabled:hover:bg-brand-50",
   // Destructive actions such as deleting.
   danger:
     "bg-white text-rose-600 shadow-soft ring-1 ring-rose-200 ring-inset not-disabled:hover:bg-rose-50 not-disabled:hover:text-rose-700",
@@ -48,8 +45,7 @@ export const field =
 
 export const fieldLabel = "mb-1.5 block text-[13px] font-medium text-slate-700";
 
-const loaderBase =
-  "inline-block shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent";
+const loaderBase = "inline-block shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent";
 
 // Inherits the surrounding text color, sized for buttons.
 export const loader = `${loaderBase} size-4 opacity-80`;
@@ -57,8 +53,7 @@ export const loader = `${loaderBase} size-4 opacity-80`;
 // Standalone page or panel spinner.
 export const pageLoader = `${loaderBase} size-5 text-brand-500`;
 
-export const card =
-  "rounded-2xl border border-slate-200/70 bg-white shadow-soft";
+export const card = "rounded-2xl border border-slate-200/70 bg-white shadow-soft";
 
 export const cardHeader =
   "flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-slate-100 px-6 py-4.5 max-sm:px-4";
@@ -79,15 +74,11 @@ const tileSizes = {
   lg: "size-12 rounded-xl",
 };
 
-export function iconTile(
-  size: keyof typeof tileSizes = "md",
-  tone: keyof typeof tileTones = "brand",
-) {
+export function iconTile(size: keyof typeof tileSizes = "md", tone: keyof typeof tileTones = "brand") {
   return `grid shrink-0 place-items-center ring-1 ${tileSizes[size]} ${tileTones[tone]}`;
 }
 
-export const pageTitle =
-  "text-2xl font-bold tracking-tight sm:text-[28px]";
+export const pageTitle = "text-2xl font-bold tracking-tight sm:text-[28px]";
 
 export const pageDescription = "mt-1.5 text-sm text-slate-500";
 
@@ -134,15 +125,11 @@ export const segmented =
 
 export function segment(selected: boolean) {
   return `inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
-    selected
-      ? "bg-white text-slate-900 shadow-soft ring-1 ring-slate-200/70"
-      : "text-slate-500 hover:text-slate-800"
+    selected ? "bg-white text-slate-900 shadow-soft ring-1 ring-slate-200/70" : "text-slate-500 hover:text-slate-800"
   }`;
 }
 
-export const inlineCode =
-  "rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-600";
+export const inlineCode = "rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-600";
 
 // Bordered result card used in search answers and passage lists.
-export const resultCard =
-  "rounded-xl border border-slate-200/80 bg-white transition-colors hover:border-brand-200";
+export const resultCard = "rounded-xl border border-slate-200/80 bg-white transition-colors hover:border-brand-200";

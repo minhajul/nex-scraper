@@ -16,12 +16,9 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
     message: "The API is unavailable. Please try again shortly.",
   }));
   if (!response.ok) {
-    if (response.status === 401 && !path.startsWith("auth/"))
-      window.location.assign("/login");
+    if (response.status === 401 && !path.startsWith("auth/")) window.location.assign("/login");
     throw new Error(
-      Array.isArray(body.message)
-        ? body.message.join(". ")
-        : body.message || "Something went wrong. Try again.",
+      Array.isArray(body.message) ? body.message.join(". ") : body.message || "Something went wrong. Try again.",
     );
   }
   return body as T;
@@ -34,8 +31,7 @@ export const date = (value: string) =>
     hour: "2-digit",
     minute: "2-digit",
   });
-export const active = (job: JobResponse) =>
-  job.status === "queued" || job.status === "running";
+export const active = (job: JobResponse) => job.status === "queued" || job.status === "running";
 
 export const NO_CAPABILITIES: Capabilities = {
   search: { enabled: false, model: null },

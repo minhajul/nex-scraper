@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { Brand, Icon } from "@/components/icon";
 import { Glow } from "@/components/feedback";
+import { Brand, Icon } from "@/components/icon";
 import { Status } from "@/components/job-list";
 import { btn, card, iconTile, link, pill } from "@/components/ui";
 
@@ -63,9 +63,8 @@ export default function Home() {
               </span>
             </h1>
             <p className="mt-6 max-w-[460px] text-lg leading-relaxed text-slate-500 max-md:text-base">
-              Turn web pages into clean Markdown. Scrape a page or explore a
-              website, follow every job, and keep your content in one calm
-              workspace.
+              Turn web pages into clean Markdown. Scrape a page or explore a website, follow every job, and keep your
+              content in one calm workspace.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link className={btn("primary", "lg")} href="/register">
@@ -100,9 +99,7 @@ export default function Home() {
                 <Status status="completed" label="Ready" />
               </div>
               <div className="p-6 max-sm:p-5">
-                <span className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-                  Source URL
-                </span>
+                <span className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Source URL</span>
                 <div className="mt-2 flex items-center gap-2.5 rounded-xl bg-slate-50 px-3.5 py-3 text-sm text-slate-700 ring-1 ring-slate-200/70">
                   <Icon name="globe" size={17} className="text-brand-500" />
                   https://example.com
@@ -125,12 +122,9 @@ export default function Home() {
                     <span className="text-brand-500">#</span> Example Domain
                   </div>
                   <div className="mt-3 text-slate-500">
-                    This domain is for use in illustrative examples in
-                    documents.
+                    This domain is for use in illustrative examples in documents.
                   </div>
-                  <div className="mt-3 text-sky-600">
-                    [Learn more](https://iana.org/domains)
-                  </div>
+                  <div className="mt-3 text-sky-600">[Learn more](https://iana.org/domains)</div>
                 </div>
                 <div className="mt-4 flex justify-between text-xs text-slate-400">
                   <span className="flex items-center gap-1.5">
@@ -145,12 +139,8 @@ export default function Home() {
 
         <section id="how-it-works" className="mx-auto max-w-6xl scroll-mt-20 px-6 pb-24 max-md:pb-16">
           <div className="mx-auto mb-12 max-w-[560px] text-center">
-            <span className="text-[13px] font-semibold text-brand-600">
-              A small workflow. A useful result.
-            </span>
-            <h2 className="mt-2 text-4xl font-bold tracking-tight max-md:text-3xl">
-              Less setup. More content.
-            </h2>
+            <span className="text-[13px] font-semibold text-brand-600">A small workflow. A useful result.</span>
+            <h2 className="mt-2 text-4xl font-bold tracking-tight max-md:text-3xl">Less setup. More content.</h2>
           </div>
           <div className="grid grid-cols-3 gap-5 max-md:grid-cols-1">
             {STEPS.map((step, index) => (
@@ -162,9 +152,7 @@ export default function Home() {
                   <span className={iconTile("lg")}>
                     <Icon name={step.icon} />
                   </span>
-                  <span className="font-display text-sm font-semibold text-slate-300">
-                    0{index + 1}
-                  </span>
+                  <span className="font-display text-sm font-semibold text-slate-300">0{index + 1}</span>
                 </div>
                 <h3 className="text-lg font-semibold">{step.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-slate-500">{step.text}</p>
@@ -181,14 +169,9 @@ export default function Home() {
               <h2 className="text-3xl font-bold tracking-tight text-white max-md:text-2xl">
                 Your next project starts with a URL.
               </h2>
-              <p className="mt-2 text-brand-100">
-                Keep the collection simple. Keep the content close.
-              </p>
+              <p className="mt-2 text-brand-100">Keep the collection simple. Keep the content close.</p>
             </div>
-            <Link
-              className={`${btn("inverse", "lg")} relative`}
-              href="/register"
-            >
+            <Link className={`${btn("inverse", "lg")} relative`} href="/register">
               Create your account <Icon name="arrow" size={17} />
             </Link>
           </div>

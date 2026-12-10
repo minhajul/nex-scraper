@@ -10,13 +10,13 @@ import {
   ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
-import type { FastifyRequest } from 'fastify';
 import type { UploadAccepted, UploadRejected, UploadResponse } from '@nex/shared';
-import { SessionGuard, AuthRequest } from '../auth/session.guard';
+import type { FastifyRequest } from 'fastify';
+import { AuthRequest, SessionGuard } from '../auth/session.guard';
+import { errorMessage } from '../logger';
 import { JobsService } from '../scrape/jobs.service';
 import { StorageService } from '../storage/storage.service';
 import { detectUploadType, MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES, safeFileName } from './file-types';
-import { errorMessage } from '../logger';
 
 const UNSUPPORTED =
   'not a supported document. Upload PDF, Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, text, Markdown or CSV files.';
@@ -45,13 +45,16 @@ export class UploadsController {
     const ownerId = request.user.id;
     if (!request.isMultipart()) throw new BadRequestException('Send files as multipart/form-data.');
     const storage = this.storageService.get();
-    if (!storage) throw new ServiceUnavailableException('File uploads are not set up. Configure STORAGE_* for the API.');
+    if (!storage)
+      throw new ServiceUnavailableException('File uploads are not set up. Configure STORAGE_* for the API.');
 
     const accepted: UploadAccepted[] = [];
     const rejected: UploadRejected[] = [];
     let files = 0;
     try {
-      for await (const part of request.parts({ limits: { fileSize: MAX_UPLOAD_BYTES, files: MAX_UPLOAD_FILES, fields: 0 } })) {
+      for await (const part of request.parts({
+        limits: { fileSize: MAX_UPLOAD_BYTES, files: MAX_UPLOAD_FILES, fields: 0 },
+      })) {
         if (part.type !== 'file') continue;
         files++;
         const fileName = safeFileName(part.filename);
@@ -76,7 +79,10 @@ export class UploadsController {
           throw new ServiceUnavailableException('File storage is unavailable. Try again shortly.');
         }
         const job = await this.jobs.enqueueScrape(fileName, 'upload', ownerId, {
-          name: fileName, key, size: body.length, type: type.contentType,
+          name: fileName,
+          key,
+          size: body.length,
+          type: type.contentType,
         });
         accepted.push({ id: job.id, status: job.status, fileName, statusUrl: `/api/scrape/${job.id}` });
       }
@@ -92,5 +98,4 @@ export class UploadsController {
     if (!files) throw new BadRequestException('Choose at least one file to upload.');
     return { accepted, rejected };
   }
-
 }

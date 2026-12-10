@@ -1,10 +1,10 @@
 "use client";
-import Link from "next/link";
-import { useState, type ReactNode } from "react";
-import { btn, link, resultCard, statusPill } from "../ui";
-import { Icon } from "../icon";
-import { CitationBadge, Markdown } from "./markdown";
 import type { Answer, SearchResponse } from "@nex/shared";
+import Link from "next/link";
+import { type ReactNode, useState } from "react";
+import { Icon } from "../icon";
+import { btn, link, resultCard, statusPill } from "../ui";
+import { CitationBadge, Markdown } from "./markdown";
 
 export function UserMessage({ text }: { text: string }) {
   return (
@@ -105,6 +105,7 @@ export function Passages({ response }: { response: SearchResponse }) {
       </p>
       <div className="flex flex-col gap-3">
         {response.results.map((result, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: one result can repeat; the list is never reordered.
           <article className={`${resultCard} px-5 py-4 max-sm:px-4`} key={`${result.id}-${index}`}>
             <div className="flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2.5">

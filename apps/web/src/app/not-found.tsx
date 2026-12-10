@@ -8,12 +8,8 @@ export default function NotFound() {
       <span className="bg-linear-to-br from-brand-500 to-sky-400 bg-clip-text font-display text-7xl font-extrabold tracking-tight text-transparent">
         404
       </span>
-      <h1 className="mt-4 text-2xl font-bold tracking-tight">
-        This page isn’t here.
-      </h1>
-      <p className="mt-2 text-sm text-slate-500">
-        It may have moved, or the link might be mistyped.
-      </p>
+      <h1 className="mt-4 text-2xl font-bold tracking-tight">This page isn’t here.</h1>
+      <p className="mt-2 text-sm text-slate-500">It may have moved, or the link might be mistyped.</p>
       <Link className={`${btn("primary")} mt-8`} href="/dashboard">
         Go to dashboard <Icon name="arrow" size={16} />
       </Link>

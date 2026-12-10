@@ -27,7 +27,9 @@ test("sign up, scrape a page, find it, delete it and sign out", async ({ page })
 
   // The Ask page opens on chat or on keyword search, depending on whether Claude is set up.
   await page.goto("/ask");
-  await expect(page.getByRole("heading", { name: /Ask anything about your scrapes|Search your scraped pages/ })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /Ask anything about your scrapes|Search your scraped pages/ }),
+  ).toBeVisible();
 
   // Deleting asks for confirmation, then returns to an empty history.
   await page.goto(scrapeUrl);

@@ -23,7 +23,7 @@ PORT_storage := 9000
 LOCAL_PORT ?= $(PORT_$(SERVICE))
 
 .DEFAULT_GOAL := help
-.PHONY: help run install dev dev-api dev-worker build start clean test e2e image deploy status restart logs forward psql scrape destroy secrets
+.PHONY: help run install dev dev-api dev-worker build start clean test e2e lint format image deploy status restart logs forward psql scrape destroy secrets
 
 help:
 	@printf '%s\n' \
@@ -40,6 +40,7 @@ help:
 	  '' 'Checks' \
 	  '  make test                Run focused tests' \
 	  '  make e2e                 Browser smoke test against localhost:3000 (needs make run or make forward)' \
+	  '  make lint / format       Check / fix formatting and lint (Biome)' \
 	  '' 'Deployment' \
 	  '  make secrets             Apply credentials from k8s/secrets.local.yaml' \
 	  '  make image               Build image (IMAGE=name:tag)' \
@@ -83,6 +84,15 @@ clean:
 test: $(APP_DIR)/node_modules/.package-lock.json $(WEB_DIR)/node_modules/.package-lock.json
 	$(NPM) test
 	$(WEB_NPM) run typecheck
+
+node_modules/.package-lock.json: package-lock.json
+	npm ci --no-fund --no-audit
+
+lint: node_modules/.package-lock.json
+	npx biome check .
+
+format: node_modules/.package-lock.json
+	npx biome check --write .
 
 # Signs up a throwaway e2e-*@example.test account per run, then deletes those accounts and their scrapes.
 e2e: $(WEB_DIR)/node_modules/.package-lock.json

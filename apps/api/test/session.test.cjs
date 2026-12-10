@@ -5,8 +5,8 @@ const { SessionGuard } = require('../dist/auth/session.guard');
 const { isSameOrigin, sessionCookie, sessionToken } = require('../dist/auth/session-cookie');
 
 const SESSION = 'a'.repeat(64);
-const auth = { userForToken: async token => (token === SESSION ? { id: 'alice', email: 'a@ex.com' } : null) };
-const context = headers => {
+const auth = { userForToken: async (token) => (token === SESSION ? { id: 'alice', email: 'a@ex.com' } : null) };
+const context = (headers) => {
   const request = { headers };
   return { request, switchToHttp: () => ({ getRequest: () => request }) };
 };
@@ -19,8 +19,13 @@ test('the session cookie signs the request in as its user', async () => {
 
 test('requests without the cookie, with an unknown token, or with a bearer token are refused', async () => {
   const guard = new SessionGuard(auth);
-  for (const headers of [{}, { cookie: 'nex_session=nope' }, { cookie: 'other=1' }, { authorization: `Bearer ${SESSION}` }]) {
-    await assert.rejects(guard.canActivate(context(headers)), e => e.getStatus() === 401);
+  for (const headers of [
+    {},
+    { cookie: 'nex_session=nope' },
+    { cookie: 'other=1' },
+    { authorization: `Bearer ${SESSION}` },
+  ]) {
+    await assert.rejects(guard.canActivate(context(headers)), (e) => e.getStatus() === 401);
   }
 });
 

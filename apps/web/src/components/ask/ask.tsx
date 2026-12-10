@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Alert } from "../feedback";
 import { useCapabilities } from "../capabilities";
+import { Alert } from "../feedback";
 import { card, inlineCode } from "../ui";
 import { Chat } from "./chat";
 import { ChatList } from "./chat-list";
@@ -78,8 +78,8 @@ function AnswersSetup() {
   return (
     <Alert variant="warning" className="mb-4">
       AI answers aren’t set up yet. Add your Anthropic API key to the{" "}
-      <code className={inlineCode}>anthropic-credentials</code> secret and redeploy. Keyword search
-      below works without it.
+      <code className={inlineCode}>anthropic-credentials</code> secret and redeploy. Keyword search below works without
+      it.
     </Alert>
   );
 }

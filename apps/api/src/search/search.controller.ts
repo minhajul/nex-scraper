@@ -12,12 +12,12 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
-import { Transform, Type } from 'class-transformer';
-import { SessionGuard, AuthRequest } from '../auth/session.guard';
-import { SearchService } from './search.service';
-import { ChatsService } from './chats.service';
 import type { AskResponse, ChatSummary, SavedChat, SearchResponse } from '@nex/shared';
+import { Transform, Type } from 'class-transformer';
+import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { AuthRequest, SessionGuard } from '../auth/session.guard';
+import { ChatsService } from './chats.service';
+import { SearchService } from './search.service';
 
 export class SearchDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -32,7 +32,6 @@ export class SearchDto {
   @Min(1)
   @Max(50)
   limit?: number;
-
 }
 
 export class AskDto {
@@ -48,7 +47,6 @@ export class AskDto {
   @Min(1)
   @Max(20)
   topK?: number;
-
 
   /** Continue this saved chat; without it a new chat is started. */
   @IsOptional()
@@ -74,7 +72,6 @@ export class ListChatsDto {
   @IsInt()
   @Min(0)
   offset?: number;
-
 }
 
 @Controller('api')
@@ -87,10 +84,7 @@ export class SearchController {
 
   @Post('search')
   @HttpCode(200)
-  search(
-    @Body() body: SearchDto,
-    @Req() request: AuthRequest,
-  ): Promise<SearchResponse> {
+  search(@Body() body: SearchDto, @Req() request: AuthRequest): Promise<SearchResponse> {
     const ownerId = request.user.id;
     return this.searchService.search(body.query, ownerId, body.limit);
   }
@@ -98,29 +92,20 @@ export class SearchController {
   /** Ask a question in a saved chat; the answer includes the chat's id. */
   @Post('ask')
   @HttpCode(200)
-  ask(
-    @Body() body: AskDto,
-    @Req() request: AuthRequest,
-  ): Promise<AskResponse> {
+  ask(@Body() body: AskDto, @Req() request: AuthRequest): Promise<AskResponse> {
     const ownerId = request.user.id;
     return this.chatsService.ask(body.question, ownerId, { chatId: body.chatId, jobId: body.jobId, topK: body.topK });
   }
 
   /** The owner's saved chats, most recently used first. */
   @Get('chats')
-  listChats(
-    @Query() query: ListChatsDto,
-    @Req() request: AuthRequest,
-  ): Promise<ChatSummary[]> {
+  listChats(@Query() query: ListChatsDto, @Req() request: AuthRequest): Promise<ChatSummary[]> {
     const ownerId = request.user.id;
     return this.chatsService.list(ownerId, query.limit, query.offset);
   }
 
   @Get('chats/:id')
-  async getChat(
-    @Param('id', new ParseUUIDPipe()) id: string,
-    @Req() request: AuthRequest,
-  ): Promise<SavedChat> {
+  async getChat(@Param('id', new ParseUUIDPipe()) id: string, @Req() request: AuthRequest): Promise<SavedChat> {
     const chat = await this.chatsService.get(request.user.id, id);
     if (!chat) throw new NotFoundException('Chat not found');
     return chat;
@@ -128,10 +113,7 @@ export class SearchController {
 
   @Delete('chats/:id')
   @HttpCode(204)
-  async deleteChat(
-    @Param('id', new ParseUUIDPipe()) id: string,
-    @Req() request: AuthRequest,
-  ) {
+  async deleteChat(@Param('id', new ParseUUIDPipe()) id: string, @Req() request: AuthRequest) {
     await this.chatsService.delete(request.user.id, id);
   }
 }

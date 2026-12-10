@@ -1,13 +1,8 @@
-import {
-  ConflictException,
-  HttpException,
-  Injectable,
-  UnauthorizedException,
-} from "@nestjs/common";
-import { createHash, randomBytes } from "node:crypto";
-import { JobsService } from "../scrape/jobs.service";
-import { hashPassword, verifyPassword } from "./password";
-import type { User } from "@nex/shared";
+import { createHash, randomBytes } from 'node:crypto';
+import { ConflictException, HttpException, Injectable, UnauthorizedException } from '@nestjs/common';
+import type { User } from '@nex/shared';
+import { JobsService } from '../scrape/jobs.service';
+import { hashPassword, verifyPassword } from './password';
 
 export const SESSION_SECONDS = 7 * 24 * 60 * 60;
 
@@ -17,9 +12,8 @@ export interface Session {
   user: User;
   expiresIn: number;
 }
-const tokenHash = (token: string) =>
-  createHash("sha256").update(token).digest("hex");
-const dummyHash = "00000000000000000000000000000000:" + "00".repeat(64);
+const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
+const dummyHash = `00000000000000000000000000000000:${'00'.repeat(64)}`;
 
 @Injectable()
 export class AuthService {
@@ -34,55 +28,40 @@ export class AuthService {
        RETURNING attempts`,
       [tokenHash(ip)],
     );
-    if (result.rows[0].attempts > 20)
-      throw new HttpException(
-        "Too many sign-in attempts. Try again in a minute.",
-        429,
-      );
-    await this.jobs.pool.query(
-      "DELETE FROM auth_rate_limits WHERE resets_at < now()",
-    );
+    if (result.rows[0].attempts > 20) throw new HttpException('Too many sign-in attempts. Try again in a minute.', 429);
+    await this.jobs.pool.query('DELETE FROM auth_rate_limits WHERE resets_at < now()');
   }
 
   async register(email: string, password: string) {
     const hash = await hashPassword(password);
-    let user;
+    let user: User;
     try {
       const result = await this.jobs.pool.query(
-        "INSERT INTO users(email, password_hash) VALUES ($1, $2) RETURNING id, email",
+        'INSERT INTO users(email, password_hash) VALUES ($1, $2) RETURNING id, email',
         [email.trim().toLowerCase(), hash],
       );
       user = result.rows[0];
     } catch (error) {
-      if ((error as { code?: string }).code === "23505")
-        throw new ConflictException(
-          "An account with this email already exists. Sign in instead.",
-        );
+      if ((error as { code?: string }).code === '23505')
+        throw new ConflictException('An account with this email already exists. Sign in instead.');
       throw error;
     }
     return this.createSession(user);
   }
 
   async login(email: string, password: string) {
-    const result = await this.jobs.pool.query(
-      "SELECT id, email, password_hash FROM users WHERE email = $1",
-      [email.trim().toLowerCase()],
-    );
+    const result = await this.jobs.pool.query('SELECT id, email, password_hash FROM users WHERE email = $1', [
+      email.trim().toLowerCase(),
+    ]);
     const user = result.rows[0];
-    const matches = await verifyPassword(
-      password,
-      user?.password_hash ?? dummyHash,
-    );
-    if (!user || !matches)
-      throw new UnauthorizedException("Email or password is incorrect");
+    const matches = await verifyPassword(password, user?.password_hash ?? dummyHash);
+    if (!user || !matches) throw new UnauthorizedException('Email or password is incorrect');
     return this.createSession(user);
   }
 
   private async createSession(user: User): Promise<Session> {
-    const token = randomBytes(32).toString("hex");
-    await this.jobs.pool.query(
-      "DELETE FROM sessions WHERE expires_at <= now()",
-    );
+    const token = randomBytes(32).toString('hex');
+    await this.jobs.pool.query('DELETE FROM sessions WHERE expires_at <= now()');
     await this.jobs.pool.query(
       `INSERT INTO sessions(token_hash, user_id, expires_at) VALUES ($1, $2, now() + $3 * interval '1 second')`,
       [tokenHash(token), user.id, SESSION_SECONDS],
@@ -104,8 +83,6 @@ export class AuthService {
   }
 
   async logout(token: string): Promise<void> {
-    await this.jobs.pool.query("DELETE FROM sessions WHERE token_hash = $1", [
-      tokenHash(token),
-    ]);
+    await this.jobs.pool.query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash(token)]);
   }
 }

@@ -14,10 +14,7 @@ export class HealthController {
   async ready(): Promise<{ status: string; db: string }> {
     const dbUp = await this.jobs.isDbReady();
     if (!dbUp) {
-      throw new HttpException(
-        { status: 'error', db: 'down' },
-        HttpStatus.SERVICE_UNAVAILABLE,
-      );
+      throw new HttpException({ status: 'error', db: 'down' }, HttpStatus.SERVICE_UNAVAILABLE);
     }
     return { status: 'ok', db: 'up' };
   }

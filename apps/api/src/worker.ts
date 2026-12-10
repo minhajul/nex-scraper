@@ -1,30 +1,35 @@
 import 'dotenv/config';
-import { loadWorkerEnv } from './config/env';
-import { openJobsRuntime } from './jobs/runtime';
-import { FirecrawlClient } from './firecrawl/firecrawl.client';
-import { ScrapeProcessor } from './processor';
-import { readStorageConfig, StorageClient } from './storage/storage.client';
-import { errorMessage, logger } from './logger';
 import { writeFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { loadWorkerEnv } from './config/env';
+import { FirecrawlClient } from './firecrawl/firecrawl.client';
 import {
-  HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS, POLL_INTERVAL_MS, REAP_INTERVAL_MS, WORKER_SHUTDOWN_TIMEOUT_MS,
+  HEARTBEAT_FILE,
+  HEARTBEAT_INTERVAL_MS,
+  POLL_INTERVAL_MS,
+  REAP_INTERVAL_MS,
+  WORKER_SHUTDOWN_TIMEOUT_MS,
 } from './jobs/policy';
+import { openJobsRuntime } from './jobs/runtime';
+import { errorMessage, logger } from './logger';
+import { ScrapeProcessor } from './processor';
+import { readStorageConfig, StorageClient } from './storage/storage.client';
 
 async function main(): Promise<void> {
   const env = loadWorkerEnv(process.env);
   logger.info('scraper-worker starting');
 
-  const runtime = await openJobsRuntime(env.DATABASE_URL, message => logger.error(message), 5);
+  const runtime = await openJobsRuntime(env.DATABASE_URL, (message) => logger.error(message), 5);
   const { repository } = runtime;
 
   try {
     // Uploads need both the file storage and the converter; without them upload jobs fail with a clear error.
     const storageConfig = readStorageConfig(process.env);
     const storage = storageConfig ? new StorageClient(storageConfig) : undefined;
-    const uploads = storage && env.FIRECRAWL_CONVERT_URL
-      ? { storage, converter: new FirecrawlClient({ baseUrl: env.FIRECRAWL_CONVERT_URL }) }
-      : undefined;
+    const uploads =
+      storage && env.FIRECRAWL_CONVERT_URL
+        ? { storage, converter: new FirecrawlClient({ baseUrl: env.FIRECRAWL_CONVERT_URL }) }
+        : undefined;
     if (!uploads) logger.warn('File conversion is off: set STORAGE_* and FIRECRAWL_CONVERT_URL to convert uploads');
     const processor = new ScrapeProcessor(
       repository,
@@ -57,18 +62,14 @@ async function main(): Promise<void> {
             logger.warn(`Reaped ${ids.length} interrupted job(s): ${ids.join(', ')}`);
           }
         })
-        .catch((error: unknown) =>
-          logger.error(`Reaper failed: ${errorMessage(error)}`),
-        );
+        .catch((error: unknown) => logger.error(`Reaper failed: ${errorMessage(error)}`));
     }, REAP_INTERVAL_MS);
 
     const beat = (): Promise<void> =>
       runtime.pool
         .query('SELECT 1')
         .then(() => writeFile(HEARTBEAT_FILE, String(Date.now())))
-        .catch((error: unknown) =>
-          logger.warn(`Heartbeat skipped: ${errorMessage(error)}`),
-        );
+        .catch((error: unknown) => logger.warn(`Heartbeat skipped: ${errorMessage(error)}`));
     await beat();
     const heartbeatTimer = setInterval(() => void beat(), HEARTBEAT_INTERVAL_MS);
 
@@ -90,12 +91,14 @@ async function main(): Promise<void> {
     process.on('SIGTERM', () => void shutdown('SIGTERM'));
     process.on('SIGINT', () => void shutdown('SIGINT'));
   } catch (error) {
-    await runtime.close().catch((cleanupError: Error) => logger.error(`Startup cleanup failed: ${cleanupError.message}`));
+    await runtime
+      .close()
+      .catch((cleanupError: Error) => logger.error(`Startup cleanup failed: ${cleanupError.message}`));
     throw error;
   }
 }
 
 main().catch((error) => {
-  logger.error(`Fatal: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+  logger.error(`Fatal: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
   process.exit(1);
 });

@@ -1,21 +1,11 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Header,
-  HttpCode,
-  Post,
-  Req,
-  Res,
-  UseGuards,
-} from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
-import type { FastifyReply } from "fastify";
-import { IsEmail, IsString, MaxLength, MinLength } from "class-validator";
-import type { AuthResponse, User } from "@nex/shared";
-import { AuthService, Session } from "./auth.service";
-import { SessionGuard, AuthRequest } from "./session.guard";
-import { readCookieSecure, sessionCookie, sessionToken } from "./session-cookie";
+import { Body, Controller, Get, Header, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { AuthResponse, User } from '@nex/shared';
+import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import type { FastifyReply } from 'fastify';
+import { AuthService, Session } from './auth.service';
+import { AuthRequest, SessionGuard } from './session.guard';
+import { readCookieSecure, sessionCookie, sessionToken } from './session-cookie';
 
 class CredentialsDto {
   @IsEmail()
@@ -28,7 +18,7 @@ class CredentialsDto {
   password!: string;
 }
 
-@Controller("api/auth")
+@Controller('api/auth')
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
@@ -37,12 +27,12 @@ export class AuthController {
 
   /** Signs the browser in: the session token goes only into an HttpOnly cookie. */
   private signIn(reply: FastifyReply, session: Session): AuthResponse {
-    reply.header("set-cookie", sessionCookie(session.token, session.expiresIn, readCookieSecure(this.config)));
+    reply.header('set-cookie', sessionCookie(session.token, session.expiresIn, readCookieSecure(this.config)));
     return { user: session.user };
   }
 
-  @Post("register")
-  @Header("Cache-Control", "no-store")
+  @Post('register')
+  @Header('Cache-Control', 'no-store')
   async register(
     @Body() dto: CredentialsDto,
     @Req() request: { ip: string },
@@ -52,9 +42,9 @@ export class AuthController {
     return this.signIn(reply, await this.auth.register(dto.email, dto.password));
   }
 
-  @Post("login")
+  @Post('login')
   @HttpCode(200)
-  @Header("Cache-Control", "no-store")
+  @Header('Cache-Control', 'no-store')
   async login(
     @Body() dto: CredentialsDto,
     @Req() request: { ip: string },
@@ -64,22 +54,19 @@ export class AuthController {
     return this.signIn(reply, await this.auth.login(dto.email, dto.password));
   }
 
-  @Get("me")
+  @Get('me')
   @UseGuards(SessionGuard)
-  @Header("Cache-Control", "no-store")
+  @Header('Cache-Control', 'no-store')
   me(@Req() request: AuthRequest): User {
     return request.user;
   }
 
   /** Ends the session if there is one and always clears the cookie. */
-  @Post("logout")
+  @Post('logout')
   @HttpCode(204)
-  async logout(
-    @Req() request: { headers: { cookie?: string } },
-    @Res({ passthrough: true }) reply: FastifyReply,
-  ) {
+  async logout(@Req() request: { headers: { cookie?: string } }, @Res({ passthrough: true }) reply: FastifyReply) {
     const token = sessionToken(request.headers.cookie);
     if (token) await this.auth.logout(token);
-    reply.header("set-cookie", sessionCookie("", 0, readCookieSecure(this.config)));
+    reply.header('set-cookie', sessionCookie('', 0, readCookieSecure(this.config)));
   }
 }
