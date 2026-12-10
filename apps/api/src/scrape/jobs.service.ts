@@ -6,18 +6,22 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  OnModuleDestroy,
+  OnApplicationShutdown,
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { JobContent } from '@nex/shared';
 import { jobMarkdown } from '../jobs/content';
+import { MAX_ACTIVE_JOBS_PER_USER } from '../jobs/policy';
 import { ScrapeJobKind, ScrapeJobRow, UploadedFile } from '../jobs/repository';
 import { JobsRuntime, openJobsRuntime } from '../jobs/runtime';
 import { errorMessage } from '../logger';
 
+/** Why a new job is refused once the owner has `active` jobs waiting (see MAX_ACTIVE_JOBS_PER_USER). */
+export const tooManyWaiting = (active: number) => `You have ${active} scrapes waiting. Let some finish first.`;
+
 @Injectable()
-export class JobsService implements OnModuleInit, OnModuleDestroy {
+export class JobsService implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(JobsService.name);
   private runtime!: JobsRuntime;
 
@@ -27,6 +31,28 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     const connectionString = this.config.getOrThrow<string>('DATABASE_URL');
 
     this.runtime = await openJobsRuntime(connectionString, (message) => this.logger.error(message));
+  }
+
+  /** How many jobs the owner has queued or running; 502 when they can't be counted. */
+  async countActiveJobs(ownerId: string): Promise<number> {
+    try {
+      return await this.runtime.repository.countActiveJobs(ownerId);
+    } catch (error) {
+      this.logger.error(`Failed to count active jobs: ${errorMessage(error)}`);
+      throw new HttpException('Failed to enqueue scrape job', HttpStatus.BAD_GATEWAY);
+    }
+  }
+
+  /**
+   * Refuses with 429 when the owner already has MAX_ACTIVE_JOBS_PER_USER jobs
+   * queued or running. Call it before a new scrape or retry (uploads count
+   * once per request instead). Two requests at the same moment can each pass,
+   * so the limit can be overshot by a job or two.
+   */
+  async assertCanQueue(ownerId: string): Promise<void> {
+    const active = await this.countActiveJobs(ownerId);
+    if (active >= MAX_ACTIVE_JOBS_PER_USER)
+      throw new HttpException(tooManyWaiting(active), HttpStatus.TOO_MANY_REQUESTS);
   }
 
   /** Saves a queued job; a worker picks it up from the jobs table. */
@@ -83,7 +109,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async onModuleDestroy(): Promise<void> {
+  /** Nest runs this after closing the HTTP server, so requests in flight can still use the pool. */
+  async onApplicationShutdown(): Promise<void> {
     await this.runtime?.close().catch((error: Error) => this.logger.error(`Shutdown failed: ${error.message}`));
   }
 }

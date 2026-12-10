@@ -3,14 +3,20 @@ import type { Answer, AskResponse, JobKind, JobResponse, SavedChat, SearchRespon
 import Link from "next/link";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { LONG_TIMEOUT_MS } from "@/lib/api-url";
-import { api } from "@/lib/client";
+import { api, jobName } from "@/lib/client";
 import { Alert } from "../feedback";
 import { Icon } from "../icon";
 import { btn, loader, segment, segmented } from "../ui";
+import { CHAT_LIST_ID } from "./chat-list";
 import { EmptyState, LIBRARY_SUGGESTIONS, SCRAPE_SUGGESTIONS } from "./empty-state";
 import { AssistantMessage, AssistantShell, Passages, UserMessage } from "./messages";
 
 type Mode = "chat" | "search";
+
+const MODES = [
+  ["chat", "sparkles", "Chat"],
+  ["search", "search", "Search"],
+] as const;
 
 /** A chat holds up to this many questions (the API's limit). */
 const MAX_CHAT_TURNS = 10;
@@ -26,6 +32,7 @@ export function Chat({
   onSaved,
   onNewChat,
   onToggleList,
+  listOpen = false,
 }: {
   initialChatId?: string;
   scrapeId?: string;
@@ -33,6 +40,8 @@ export function Chat({
   onSaved: (chatId: string) => void;
   onNewChat: (scope?: string) => void;
   onToggleList?: () => void;
+  /** Whether the saved chats are shown over this chat (phones only). */
+  listOpen?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>(answersEnabled ? "chat" : "search");
   const [chatId, setChatId] = useState(initialChatId);
@@ -48,6 +57,9 @@ export function Chat({
   const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Read out by screen readers when an answer or results arrive. Errors are alerts of their own.
+  const [announcement, setAnnouncement] = useState("");
+  const listToggle = useRef<HTMLButtonElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   // The question or search in flight. Leaving this chat (New chat, or opening another one) unmounts
@@ -56,6 +68,13 @@ export function Chat({
   useEffect(() => () => sending.current?.abort(), []);
   const chatFull = turns.length >= MAX_CHAT_TURNS;
   const chatting = mode === "chat";
+
+  // Closing the saved chats (Back or Escape) returns focus to the button that opened them.
+  const listWasOpen = useRef(listOpen);
+  useEffect(() => {
+    if (listWasOpen.current && !listOpen) listToggle.current?.focus();
+    listWasOpen.current = listOpen;
+  }, [listOpen]);
 
   useEffect(() => {
     if (!initialChatId) return;
@@ -77,7 +96,7 @@ export function Chat({
     if (!scope) return;
     api<JobResponse>(`scrape/${scope}`)
       .then((job) => {
-        setScopeTitle(job.title || job.fileName || job.url);
+        setScopeTitle(jobName(job));
         setScopeKind(job.kind);
       })
       .catch((err: Error) => setScopeError(err.message));
@@ -105,6 +124,7 @@ export function Chat({
     const { signal } = sending.current;
     setBusy(true);
     setError("");
+    setAnnouncement("");
     try {
       if (chatting) {
         setPending(q);
@@ -120,6 +140,7 @@ export function Chat({
         if (signal.aborted) return;
         setTurns((all) => [...all, res]);
         setChatId(res.chatId);
+        setAnnouncement("Answer ready");
         onSaved(res.chatId);
       } else {
         setSearchResponse(null);
@@ -129,6 +150,8 @@ export function Chat({
           signal,
         });
         setSearchResponse(res);
+        const count = res.results.length;
+        setAnnouncement(count ? `${count} ${count === 1 ? "result" : "results"} found` : "No results found");
       }
     } catch (err) {
       // Aborted because this chat was closed: there is nothing to show.
@@ -151,11 +174,14 @@ export function Chat({
         <div className="flex min-w-0 items-center gap-3">
           {onToggleList && (
             <button
+              ref={listToggle}
               type="button"
               className={`${btn("secondary", "icon")} md:hidden`}
               onClick={onToggleList}
               title="Saved chats"
-              aria-label="Show chats"
+              aria-label="Saved chats"
+              aria-expanded={listOpen}
+              aria-controls={CHAT_LIST_ID}
             >
               <Icon name="chat" size={16} />
             </button>
@@ -202,28 +228,29 @@ export function Chat({
         </div>
         <div className="flex items-center gap-2">
           {answersEnabled && (
-            <div className={segmented} role="tablist" aria-label="Mode">
-              {(
-                [
-                  ["chat", "sparkles", "Chat"],
-                  ["search", "search", "Passages"],
-                ] as const
-              ).map(([key, icon, label]) => (
-                <button
+            <fieldset className={segmented}>
+              <legend className="sr-only">Mode</legend>
+              {MODES.map(([key, icon, label]) => (
+                <label
                   key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === key}
-                  className={segment(mode === key)}
-                  onClick={() => {
-                    setMode(key);
-                    setError("");
-                  }}
+                  className={`${segment(mode === key)} cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-brand-400`}
                 >
+                  <input
+                    type="radio"
+                    name="ask-mode"
+                    value={key}
+                    className="sr-only"
+                    checked={mode === key}
+                    onChange={() => {
+                      setMode(key);
+                      setError("");
+                      setAnnouncement("");
+                    }}
+                  />
                   <Icon name={icon} size={14} /> {label}
-                </button>
+                </label>
               ))}
-            </div>
+            </fieldset>
           )}
           {chatting && turns.length > 0 && (
             <button
@@ -238,12 +265,11 @@ export function Chat({
         </div>
       </header>
 
-      <div
-        ref={scroller}
-        className="flex-1 overflow-y-auto px-5 py-6 max-sm:px-3"
-        aria-live="polite"
-        aria-busy={busy || loadingChat}
-      >
+      <p className="sr-only" role="status">
+        {announcement}
+      </p>
+
+      <div ref={scroller} className="flex-1 overflow-y-auto px-5 py-6 max-sm:px-3" aria-busy={busy || loadingChat}>
         <div className="mx-auto flex max-w-3xl flex-col gap-6">
           {chatting && loadingChat && (
             <p className="inline-flex items-center gap-2 self-center py-10 text-[13px] text-slate-500">
@@ -332,7 +358,7 @@ export function Chat({
             {busy ? <span className={loader} /> : <Icon name={chatting ? "arrow" : "search"} size={16} />}
           </button>
         </div>
-        <p className="mx-auto mt-2 max-w-3xl px-1 text-[11px] text-slate-400">
+        <p className="mx-auto mt-2 max-w-3xl px-1 text-[11px] text-slate-500">
           {chatting
             ? `Enter to send, Shift+Enter for a new line. Chats are saved automatically${turns.length ? ` · ${turns.length}/${MAX_CHAT_TURNS} questions` : ""}.`
             : "Keyword search over your scraped pages."}

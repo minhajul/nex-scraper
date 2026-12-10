@@ -1,6 +1,9 @@
 import { CRAWL_PAGE_LIMIT, CRAWL_TIMEOUT_MS, SCRAPE_TIMEOUT_MS } from '../jobs/policy';
 import { errorMessage } from '../logger';
 
+/** The crawl budget in minutes, as messages to the user give it. */
+const CRAWL_MINUTES = Math.round(CRAWL_TIMEOUT_MS / 60_000);
+
 // Client for the Firecrawl v2 API as served by Firecrawl Local
 // (https://docs.firecrawl.dev/quickstarts/firecrawl-local), which runs as a
 // sidecar of the worker. JavaScript rendering is decided by Firecrawl Local:
@@ -125,6 +128,8 @@ export class FirecrawlClient {
         throw new Error(`Firecrawl crawl failed: ${data.error ?? response.status}`);
       return data;
     };
+    // The pages of the last status poll, kept for a crawl that runs out of time.
+    let latest: { found: ReturnType<typeof readablePages>; errors: unknown[] | undefined } | undefined;
     try {
       const started = await request('/v2/crawl', 'POST', {
         url,
@@ -145,6 +150,7 @@ export class FirecrawlClient {
         // Firecrawl Local only knows the pages found so far, not the final
         // total, which is recorded when the crawl completes.
         const found = readablePages(host, Array.isArray(status.data) ? status.data : []);
+        latest = { found, errors: status.errors };
         await onProgress(found.pages.size);
         if (status.status === 'failed' || status.status === 'cancelled') {
           throw new Error(
@@ -174,8 +180,10 @@ export class FirecrawlClient {
           signal: AbortSignal.timeout(5_000),
         }).catch(() => {});
       }
-      if (signal.aborted) throw new Error('Website crawl exceeded its 10-minute time budget');
-      throw error;
+      if (!signal.aborted) throw error;
+      // Out of time: keep the pages collected so far, if any were readable.
+      if (latest?.found.pages.size) return collectPages(host, latest.found, latest.errors, true);
+      throw new Error(`Website crawl exceeded its ${CRAWL_MINUTES}-minute time budget`);
     }
   }
 }
@@ -254,6 +262,8 @@ function collectPages(
   host: string,
   found: ReturnType<typeof readablePages>,
   errors: unknown[] | undefined,
+  /** The crawl ran out of time: these are the pages it collected before then. */
+  stopped = false,
 ): ScrapeResult {
   const { pages, attempted, warnings: pageWarnings } = found;
   if (!pages.size) {
@@ -262,6 +272,9 @@ function collectPages(
   }
 
   const warnings: string[] = [];
+  if (stopped) {
+    warnings.push(`Stopped at the ${CRAWL_MINUTES}-minute limit after ${pages.size} of ${CRAWL_PAGE_LIMIT} pages.`);
+  }
   // Failed pages Firecrawl also returned as documents are already in `attempted`.
   const failedPages = (Array.isArray(errors) ? errors : []).filter((error) => {
     const url = error && typeof error === 'object' ? (error as { url?: unknown }).url : undefined;

@@ -3,33 +3,62 @@ const { test } = require('node:test');
 require('reflect-metadata');
 const { ConflictException, UnauthorizedException } = require('@nestjs/common');
 const { AuthService, TOTAL_FAILURE_LIMIT, EMAIL_FAILURE_LIMIT } = require('../dist/auth/auth.service');
+const { deleteExpiredRateLimits, takeRateLimit } = require('../dist/rate-limit');
+const { fakeRateLimitTable, recordingPool } = require('./helpers.cjs');
 
-/** An in-memory auth_rate_limits table for the statements AuthService runs; `clock.now` is in ms. */
+/** AuthService over an in-memory auth_rate_limits table; `clock.now` is in ms. */
 function fakeRateLimits() {
-  const rows = new Map();
-  const clock = { now: 0 };
-  const pool = {
-    query: async (sql, [key] = []) => {
-      const row = rows.get(key);
-      if (sql.startsWith('SELECT attempts')) return { rows: row && row.resetsAt >= clock.now ? [row] : [] };
-      if (sql.startsWith('INSERT INTO auth_rate_limits')) {
-        if (!row || row.resetsAt < clock.now) rows.set(key, { attempts: 1, resetsAt: clock.now + 60_000 });
-        else row.attempts += 1;
-        return { rows: [{ attempts: rows.get(key).attempts }] };
-      }
-      if (sql.startsWith('UPDATE auth_rate_limits')) {
-        if (row && row.attempts > 0) row.attempts -= 1;
-        return { rows: [] };
-      }
-      if (sql.startsWith('DELETE FROM auth_rate_limits')) {
-        for (const [k, r] of rows) if (r.resetsAt < clock.now) rows.delete(k);
-        return { rows: [] };
-      }
-      throw new Error(`Unexpected query: ${sql}`);
-    },
-  };
+  const { pool, clock } = fakeRateLimitTable();
   return { clock, auth: new AuthService({ pool }) };
 }
+
+test('a bucket counts each use in its window and starts over once the window ends', async () => {
+  const { pool, clock } = fakeRateLimitTable();
+  const minute = { windowSeconds: 60 };
+  assert.equal(await takeRateLimit(pool, 'k', minute), 1);
+  assert.equal(await takeRateLimit(pool, 'k', minute), 2);
+  assert.equal(await takeRateLimit(pool, 'other', minute), 1);
+  clock.now += 60_001;
+  assert.equal(await takeRateLimit(pool, 'k', minute), 1);
+});
+
+test('a capped bucket refuses uses past its limit without counting them', async () => {
+  const { pool, clock, rows } = fakeRateLimitTable();
+  const capped = { windowSeconds: 60, limit: 2 };
+  const results = await Promise.all(Array.from({ length: 5 }, () => takeRateLimit(pool, 'k', capped)));
+  assert.deepEqual(results, [1, 2, null, null, null]);
+  assert.equal(rows.get('k').attempts, 2);
+  clock.now += 60_001;
+  assert.equal(await takeRateLimit(pool, 'k', capped), 1);
+});
+
+test('the statement resets an expired bucket and only applies the cap when one is given', async () => {
+  const { queries, pool } = recordingPool();
+  assert.equal(await takeRateLimit(pool, 'k', { windowSeconds: 60 }), null);
+  await takeRateLimit(pool, 'k', { windowSeconds: 3600, limit: 30 });
+  assert.deepEqual(
+    queries.map((q) => q.params),
+    [
+      ['k', 60, null],
+      ['k', 3600, 30],
+    ],
+  );
+  assert.match(queries[0].sql, /VALUES \(\$1, now\(\) \+ \$2 \* interval '1 second'\)/);
+  assert.match(
+    queries[0].sql,
+    /WHERE auth_rate_limits\.resets_at < now\(\) OR \$3::int IS NULL OR auth_rate_limits\.attempts < \$3 RETURNING attempts/,
+  );
+});
+
+test('expired buckets are deleted an hour after their window ends', async () => {
+  const { pool, clock, rows } = fakeRateLimitTable();
+  await takeRateLimit(pool, 'old', { windowSeconds: 60 });
+  clock.now += 30 * 60_000;
+  await takeRateLimit(pool, 'recent', { windowSeconds: 60 });
+  clock.now += 32 * 60_000;
+  await deleteExpiredRateLimits(pool);
+  assert.deepEqual([...rows.keys()], ['recent']);
+});
 
 const ok = async () => 'session';
 const wrongPassword = async () => {

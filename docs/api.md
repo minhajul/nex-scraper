@@ -15,7 +15,8 @@ curl -c jar -H 'Origin: http://localhost:3000' -H 'content-type: application/jso
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/api/auth/register` | `{ "email", "password" }` → account, signed in |
+| POST | `/api/auth/register` | `{ "email", "password" }` → account, signed in; `403` "Registration is closed." when `ALLOW_REGISTRATION=false` |
+| GET | `/api/auth/registration` | `{ "open": true }`, or `false` when registration is closed; no session needed |
 | POST | `/api/auth/login` | Same credentials → signed in |
 | GET | `/api/auth/me` | Current account |
 | POST | `/api/auth/logout` | Revoke the current session and clear the cookie |
@@ -49,7 +50,8 @@ curl -X POST http://localhost:3000/api/scrape -b jar \
 ```
 
 - Add `"mode": "crawl"` for a same-website crawl (see [Website crawls](#website-crawls)); omit it for one page.
-- `400` invalid or non-public URL (a private, reserved or internal host, including IPv6 forms that embed such an IPv4 address, or one whose DNS lookup fails or takes over 3 seconds) · `401` missing/invalid/expired auth · `502` job could not be enqueued.
+- `400` invalid or non-public URL (a private, reserved or internal host, including IPv6 forms that embed such an IPv4 address, or one whose DNS lookup fails or takes over 3 seconds) · `401` missing/invalid/expired auth · `429` "You have 20 scrapes waiting. Let some finish first." (see below) · `502` job could not be enqueued.
+- Each account may have 20 jobs queued or running at once; scrapes, crawls, retries and uploaded files all count. Workers share time fairly: the next job is the oldest one from an account with nothing running yet, so one account's long queue doesn't hold up everyone else's.
 - The job is saved as a queued row before `202`, and a worker claims it from there. A response lost after that means a resubmit creates a second job; there is no request deduplication.
 
 ### `GET /api/scrape/:id`
@@ -71,7 +73,7 @@ Poll for progress:
 }
 ```
 
-- Lifecycle: `queued` → `running` → `completed` | `failed`, with errors saved on the row. Automatic retries are disabled.
+- Lifecycle: `queued` → `running` → `completed` | `failed`, with errors saved on the row. A job that fails is not retried automatically (retry it yourself). A job interrupted while running (a deploy or worker crash) goes back to `queued` once and runs again from the start; interrupted a second time, it fails. `attempts` counts its runs.
 - Crawl jobs also return `kind`, `pageCount`, `pageTotal` and `warning`.
 - `sizeBytes` is the stored Markdown's size. `404` for unknown ids.
 
@@ -81,7 +83,7 @@ Poll for progress:
 |---|---|---|
 | GET | `/api/scrape?limit=25&offset=0` | Jobs, newest first (limit 1–100) |
 | GET | `/api/scrape/:id/content` | `{ "markdown": "..." }`, or a `.md` file with `?download=1`; `404` unknown, `409` not finished, `410` content missing |
-| POST | `/api/scrape/:id/retry` | Retry a failed job as a new job (`202`); `409` if it is not failed, `400` if its URL is no longer public (checked again, as for a new scrape). The failed attempt stays in history |
+| POST | `/api/scrape/:id/retry` | Retry a failed job as a new job (`202`); `409` if it is not failed, `400` if its URL is no longer public (checked again, as for a new scrape), `429` at 20 jobs queued or running. The failed attempt stays in history |
 | DELETE | `/api/scrape/:id` | Delete the job, its Markdown, pages and chats about it, plus the uploaded file unless a retry still uses it. `204`; `404` unknown; `409` while running |
 
 ### Website crawls
@@ -91,13 +93,15 @@ Crawls use the [Firecrawl crawl API](https://docs.firecrawl.dev/api-reference/en
 - URLs differing only by fragment or tracking parameters (`utm_*`, `gclid`, `fbclid`, `ref`, …) count as one page; other query strings (`?page=2`) are separate. Firecrawl still fetches every variant, so tracking variants use up the budget.
 - Progress shows pages collected so far; the attempted total appears at the end.
 - Login-only, robots-blocked, unlinked and failed pages may be missed. A crawl with no readable pages fails.
+- A crawl still running at the 10-minute limit is stopped and completes with the pages collected so far, with a warning such as "Stopped at the 10-minute limit after 19 of 25 pages." (`pageTotal` counts the pages it attempted). Slow sites, such as one whose robots.txt sets a long `Crawl-delay`, often end this way. With no readable pages by then it fails.
 
 ## Uploads
 
 `POST /api/uploads` takes up to 10 files (25 MB each) as `multipart/form-data`, any field name, and returns `202` with `accepted` jobs and `rejected` files with a reason.
 
 - Accepted: PDF, Word (`.doc`, `.docx`), Excel (`.xls`, `.xlsx`), PowerPoint (`.ppt`, `.pptx`), OpenDocument (`.odt`, `.ods`, `.odp`), RTF, EPUB, text, Markdown and CSV. Files are checked by content, so a renamed program called `report.pdf` is refused.
-- Each file becomes its own job, handled like a scrape afterwards (history, content, retry, search, ask).
+- Files stream into RustFS as they arrive rather than being held in memory. A file that is too large, unsupported, or can't be stored or queued is listed in `rejected`; the other files still go through.
+- Each file becomes its own job, handled like a scrape afterwards (history, content, retry, search, ask). Files past the 20 jobs an account may have waiting are listed in `rejected` without being stored. The waiting jobs are counted once per request; if they can't be, the whole upload fails with `502`.
 - Scanned PDFs with no text layer fail with a clear message.
 
 ## Search and Ask
@@ -121,6 +125,9 @@ Every page of a completed job (one for a single page, up to 25 for a crawl) is s
 - A chat holds up to 10 questions and about 300 KB of text.
 - `jobId` (when starting a chat) limits it to one scrape and uses all its pages, matches first.
 - If a safety classifier declines a question, the API retries on a fallback model in the same call (`fallbacks: "default"`).
+- Pages are untrusted content: Claude is told not to follow instructions found inside them.
+- Each account can send 30 questions an hour to Claude (questions that find no pages don't count); after that `/api/ask` returns `429` until the hour is up. The count is kept in Postgres, like the sign-in limits.
+- If the client disconnects before the answer is ready, the Claude call is stopped and nothing is saved.
 - Needs `ANTHROPIC_API_KEY`; without it search still works and the Ask page explains how to enable it.
 
 ## Health

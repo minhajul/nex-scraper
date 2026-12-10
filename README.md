@@ -62,14 +62,15 @@ Each account only sees its own jobs. This is a local proof of concept: no email 
 | `make run` | Build, deploy and open localhost:3000 |
 | `make deploy` | Build and deploy without forwarding |
 | `make status` | Current kubectl context and stack resources |
-| `make logs SERVICE=worker` | Tail logs (`web`, `api`, `worker`, `firecrawl`, `db`, `storage`) |
+| `make logs SERVICE=worker` | Tail logs (`web`, `api`, `worker`, `firecrawl`, `convert`, `db`, `storage`) |
 | `make restart` | Rolling-restart web, API and worker |
 | `make forward SERVICE=db LOCAL_PORT=5433` | Forward a service (default `web` on 3000) |
 | `make psql` | psql inside the Postgres pod |
 | `make backup` | Dump the database and uploads to `backups/` |
 | `make restore FILE=backups/nex-<stamp>.dump` | Restore a backup (asks first; add `RUSTFS_FILE=...` for uploads) |
 | `make destroy` | Delete the namespace and all data (asks first) |
-| `make test` | Type-check, build and run tests |
+| `make check` | Everything CI runs: lint, tests, type check and the web build |
+| `make test` | API tests and the web type check |
 | `make e2e` | Browser smoke test (Playwright) against the running app on :3000 |
 | `make lint` / `make format` | Check / fix formatting and lint with Biome |
 

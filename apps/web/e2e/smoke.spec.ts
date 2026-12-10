@@ -19,6 +19,11 @@ test("sign up, scrape a page, find it, delete it and sign out", async ({ page })
   await expect(page).toHaveURL(/\/scrapes\/[0-9a-f-]{36}$/);
   const scrapeUrl = page.url();
   await expect(page.getByText(exampleText)).toBeVisible({ timeout: 60_000 });
+  // The Markdown is rendered by default; Raw shows the plain text.
+  await page.getByRole("button", { name: "Raw" }).click();
+  await expect(page.locator("pre").getByText(exampleText)).toBeVisible();
+  await page.getByRole("button", { name: "Preview" }).click();
+  await expect(page.locator("pre")).toHaveCount(0);
 
   // It is listed in the history and among the dashboard's recent scrapes.
   await page.goto("/scrapes");
@@ -34,15 +39,18 @@ test("sign up, scrape a page, find it, delete it and sign out", async ({ page })
 
   // Deleting asks for confirmation, then returns to an empty history.
   await page.goto(scrapeUrl);
-  page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: "Delete" }).click();
+  const confirm = page.getByRole("dialog", { name: /^Delete “/ });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "Delete" }).click();
   await expect(page).toHaveURL(/\/scrapes$/);
   await expect(page.getByText("Your collection starts here")).toBeVisible();
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login$/);
-  await page.goto("/dashboard");
-  await expect(page).toHaveURL(/\/login$/);
+  // A page opened while signed out comes back after signing in.
+  await page.goto("/scrapes?q=x");
+  await expect(page).toHaveURL(/\/login\?next=%2Fscrapes%3Fq%3Dx$/);
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
 });

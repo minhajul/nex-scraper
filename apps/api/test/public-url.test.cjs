@@ -201,6 +201,7 @@ test('a retry checks the URL again and refuses one that is no longer public', as
       kind: 'scrape',
       url: id === 'old' ? 'http://[::127.0.0.1]/' : 'https://8.8.8.8/',
     }),
+    assertCanQueue: async () => {},
     enqueueScrape: async (url, kind, owner) => {
       enqueued.push(url);
       return { id: 'new', status: 'queued', url, kind, ownerId: owner, createdAt: new Date() };

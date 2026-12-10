@@ -1,4 +1,5 @@
 import type { Capabilities, JobKind, JobResponse } from "@nex/shared";
+import { loginUrl } from "./next-path";
 
 /** How long a request may take before it fails, unless the caller passes its own `timeout`. */
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -10,6 +11,9 @@ const UNAVAILABLE_MESSAGE = "The API is unavailable. Please try again shortly.";
  * to show. Fails after `timeout` ms (30s by default; `null` for no deadline of its own). Aborting
  * the caller's `signal` rejects with the fetch's own AbortError, so the caller can tell it apart
  * from a failure and ignore it.
+ *
+ * A 401 means the session ended: the browser goes to sign in, coming back here afterwards, and
+ * the returned promise never settles, so the page shows no error while it navigates away.
  */
 export async function api<T>(
   path: string,
@@ -44,20 +48,25 @@ export async function api<T>(
   }
   if (response.status === 204) return undefined as T;
   if (!response.ok) {
-    if (response.status === 401 && !path.startsWith("auth/")) window.location.assign("/login");
+    if (response.status === 401 && !path.startsWith("auth/")) {
+      window.location.assign(loginUrl(window.location.pathname + window.location.search));
+      return new Promise<T>(() => {});
+    }
     const { message } = (body ?? {}) as { message?: string | string[] };
     throw new Error(Array.isArray(message) ? message.join(". ") : message || "Something went wrong. Try again.");
   }
   return body as T;
 }
 
-export const date = (value: string) =>
-  new Date(value).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+/** A job or chat id, as the API makes them. */
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A job's name to show: its title, else its file name, else its URL (shortened by `formatUrl`). */
+export const jobName = (
+  job: Pick<JobResponse, "title" | "fileName" | "url">,
+  formatUrl: (url: string) => string = (url) => url,
+) => job.title || job.fileName || formatUrl(job.url);
+
 export const active = (job: JobResponse) => job.status === "queued" || job.status === "running";
 
 export const NO_CAPABILITIES: Capabilities = {

@@ -27,3 +27,6 @@ playwright-report/
 
 # Database and upload backups (make backup); they contain user data
 backups/
+
+# Temporary git worktrees made by Claude Code agents
+.claude/worktrees/
