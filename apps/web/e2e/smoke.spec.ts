@@ -19,13 +19,11 @@ test("sign up, scrape a page, find it, delete it and sign out", async ({ page })
   await expect(page).toHaveURL(/\/scrapes\/[0-9a-f-]{36}$/);
   const scrapeUrl = page.url();
   await expect(page.getByText(exampleText)).toBeVisible({ timeout: 60_000 });
-  // The Markdown is rendered by default; Raw shows the plain text.
   await page.getByRole("button", { name: "Raw" }).click();
   await expect(page.locator("pre").getByText(exampleText)).toBeVisible();
   await page.getByRole("button", { name: "Preview" }).click();
   await expect(page.locator("pre")).toHaveCount(0);
 
-  // It is listed in the history and among the dashboard's recent scrapes.
   await page.goto("/scrapes");
   await expect(page.getByRole("link", { name: /Example Domain/ })).toBeVisible();
   await page.goto("/dashboard");
@@ -37,7 +35,6 @@ test("sign up, scrape a page, find it, delete it and sign out", async ({ page })
     page.getByRole("heading", { name: /Ask anything about your scrapes|Search your scraped pages/ }),
   ).toBeVisible();
 
-  // Deleting asks for confirmation, then returns to an empty history.
   await page.goto(scrapeUrl);
   await page.getByRole("button", { name: "Delete" }).click();
   const confirm = page.getByRole("dialog", { name: /^Delete “/ });

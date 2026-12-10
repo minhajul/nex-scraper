@@ -3,9 +3,8 @@ import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import { connection } from "next/server";
 import "./globals.css";
 
-// Downloaded at build time and served from this app, so no request leaves for Google.
-// Both are variable fonts: one file each covers every weight. Their CSS variables feed
-// --font-sans and --font-display in globals.css.
+// Downloaded at build time and served from this app, so no request leaves for Google. Variable
+// fonts, so one file covers every weight; their variables feed --font-sans and --font-display.
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta", display: "swap" });
 

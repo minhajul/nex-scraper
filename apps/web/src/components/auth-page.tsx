@@ -6,9 +6,7 @@ import { AuthForm } from "./auth-form";
 
 export type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>;
 
-/** The /login and /register pages. A browser that is already signed in goes straight on. */
 export async function AuthPage({ searchParams, register = false }: { searchParams: SearchParams; register?: boolean }) {
-  // Where to go after signing in, such as the page whose session ran out.
   const next = safeNextPath((await searchParams).next);
   const [user, registration] = await Promise.all([
     currentUser(),

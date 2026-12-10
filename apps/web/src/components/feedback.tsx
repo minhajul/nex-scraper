@@ -2,7 +2,6 @@ import type { ComponentProps, ReactNode } from "react";
 import { Icon } from "./icon";
 import { type AlertVariant, alert, btn, iconTile, pageLoader } from "./ui";
 
-/** A notice. With `onRetry` it has a Try again button, disabled while `retrying`. */
 export function Alert({
   variant = "error",
   onRetry,
@@ -45,7 +44,6 @@ export function Loading({ label }: { label: string }) {
   );
 }
 
-/** Stands in for content there isn't (yet). A `danger` one is announced as an alert. */
 export function EmptyState({
   title,
   tone = "brand",
@@ -71,7 +69,6 @@ export function EmptyState({
   );
 }
 
-/** Stands in for content that failed to load, with a way to try again. */
 export function ErrorState({
   title,
   onRetry,
@@ -110,8 +107,7 @@ const glows = {
   "pink-100": "[--glow:var(--color-pink-100)]",
 };
 
-// Soft decorative glow. A radial gradient instead of a blur filter, so it is
-// free to paint and never needs its own compositing layer.
+// A radial gradient instead of a blur filter: cheap to paint, with no compositing layer of its own.
 export function Glow({ color, className }: { color: keyof typeof glows; className: string }) {
   return (
     <div

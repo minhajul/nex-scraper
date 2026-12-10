@@ -28,20 +28,18 @@ import {
   segmented,
 } from "./ui";
 
-/** A scrape's page. `initialJob` is the job as the server loaded it, when it could. */
+/** `initialJob` is the job as the server loaded it, if it could. */
 export function Details({ id, initialJob }: { id: string; initialJob?: JobResponse }) {
   const router = useRouter();
   const capabilities = useCapabilities();
   const searchEnabled = capabilities.search.enabled;
   const answersEnabled = capabilities.search.model !== null;
-  // After a failed load the last loaded job stays on screen under the error, and loading is retried.
   const {
     data: job,
     error: loadError,
     loading,
     retry: retryLoad,
   } = usePolled(() => api<JobResponse>(`scrape/${id}`), active, [id], initialJob);
-  // The Markdown, once the job has completed.
   const completed = job?.status === "completed";
   const {
     data: content,
@@ -58,12 +56,11 @@ export function Details({ id, initialJob }: { id: string; initialJob?: JobRespon
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
-  // Scraped Markdown, rendered or as plain text.
   const [view, setView] = useState<"preview" | "raw">("preview");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  // Says when the job moves on (queued, running, done or failed), for screen readers.
+  // Announces status changes to screen readers.
   const [announcement, setAnnouncement] = useState("");
   const status = job?.status;
   const lastStatus = useRef(status);
@@ -106,7 +103,6 @@ export function Details({ id, initialJob }: { id: string; initialJob?: JobRespon
       setCopyError("Unable to copy. You can download the Markdown instead.");
     }
   }
-  // Counted once per page of Markdown, not on every render.
   const { lineCount, charCount } = useMemo(
     () => ({ lineCount: markdown ? markdown.split("\n").length : 0, charCount: markdown?.length ?? 0 }),
     [markdown],

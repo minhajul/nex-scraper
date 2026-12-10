@@ -1,10 +1,7 @@
 import { Ask } from "@/components/ask/ask";
 export const metadata = { title: "Ask AI" };
 
-/**
- * `/ask` starts a chat about all scrapes, `/ask?scrape=<job id>` one about a
- * scrape, and `/ask?chat=<chat id>` opens a saved chat.
- */
+/** `/ask` chats about all scrapes, `/ask?scrape=<job id>` about one, `/ask?chat=<chat id>` opens a saved chat. */
 export default async function Page({
   searchParams,
 }: {
