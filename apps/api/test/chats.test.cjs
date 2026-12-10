@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { DatabaseError } = require('pg');
 const { ChatsService, MAX_CHAT_TURNS } = require('../dist/search/chats.service');
+const { ASK_LIMIT_PER_HOUR } = require('../dist/search/ask-limit');
 
 const answer = (question, extra = {}) => ({
   question,
@@ -54,7 +55,11 @@ test('a first question starts a chat, saved with its answer in one transaction',
   );
   const res = await service.ask('What is it?\nMore detail', 'alice', { jobId: 'job' });
   assert.equal(res.chatId, 'new-chat');
-  assert.deepEqual(asks, [['What is it?\nMore detail', 'alice', undefined, [], 'job']]);
+  assert.deepEqual(
+    asks.map((args) => args.slice(0, 5)),
+    [['What is it?\nMore detail', 'alice', undefined, [], 'job']],
+  );
+  assert.equal(typeof asks[0][5].beforeAnswer, 'function');
   assert.deepEqual(
     statements.map(([verb]) => verb),
     ['BEGIN', 'INSERT', 'INSERT', 'COMMIT'],
@@ -140,4 +145,59 @@ test('chats are listed, opened and deleted only for their owner', async () => {
   const none = new ChatsService({ pool: { query: async () => ({ rows: [], rowCount: 0 }) } }, {});
   assert.equal(await none.get('bob', 'c1'), null);
   await assert.rejects(none.delete('bob', 'c1'), (e) => e.getStatus() === 404);
+});
+
+test("a question that goes to Claude counts against the asker's hourly limit", async () => {
+  const counted = [];
+  let full = false;
+  const pool = {
+    query: async (sql, params) => {
+      counted.push([sql, params]);
+      return { rows: full ? [] : [{ attempts: 1 }] };
+    },
+    connect: async () => ({ query: async () => ({ rows: [{ id: 'new-chat' }] }), release: () => {} }),
+  };
+  const service = new ChatsService(
+    { pool },
+    {
+      ask: async (question, _owner, _topK, _history, _jobId, options) => {
+        await options.beforeAnswer();
+        return answer(question);
+      },
+    },
+  );
+  await service.ask('Q1', 'alice');
+  assert.match(counted[0][0], /INSERT INTO auth_rate_limits/);
+  assert.deepEqual(counted[0][1], ['ask:alice', ASK_LIMIT_PER_HOUR]);
+
+  full = true;
+  await assert.rejects(
+    service.ask('Q2', 'alice'),
+    (e) => e.getStatus() === 429 && e.message === "You've asked a lot of questions this hour. Try again later.",
+  );
+});
+
+test('a question whose asker disconnected saves nothing', async () => {
+  const { statements, pool } = fakeDb({ chat: chatRow(), turns: [turnRow('Q1')] });
+  const asker = new AbortController();
+  const signals = [];
+  const service = new ChatsService(
+    { pool, getJob: async () => ({ id: 'job' }) },
+    {
+      ask: async (question, _owner, _topK, _history, _jobId, options) => {
+        signals.push(options.signal);
+        // The asker leaves just as the answer arrives.
+        asker.abort();
+        return answer(question);
+      },
+    },
+  );
+  for (const options of [{}, { chatId: 'c1' }]) {
+    await assert.rejects(
+      service.ask('Q2', 'alice', { ...options, signal: asker.signal }),
+      (e) => e.getStatus() === 499,
+    );
+  }
+  assert.deepEqual(signals, [asker.signal, asker.signal]);
+  assert.ok(!statements.some(([verb]) => verb === 'INSERT' || verb === 'BEGIN'));
 });

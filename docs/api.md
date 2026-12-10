@@ -100,6 +100,7 @@ Crawls use the [Firecrawl crawl API](https://docs.firecrawl.dev/api-reference/en
 `POST /api/uploads` takes up to 10 files (25 MB each) as `multipart/form-data`, any field name, and returns `202` with `accepted` jobs and `rejected` files with a reason.
 
 - Accepted: PDF, Word (`.doc`, `.docx`), Excel (`.xls`, `.xlsx`), PowerPoint (`.ppt`, `.pptx`), OpenDocument (`.odt`, `.ods`, `.odp`), RTF, EPUB, text, Markdown and CSV. Files are checked by content, so a renamed program called `report.pdf` is refused.
+- Files stream into RustFS as they arrive rather than being held in memory. A file that is too large, unsupported, or can't be stored or queued is listed in `rejected`; the other files still go through.
 - Each file becomes its own job, handled like a scrape afterwards (history, content, retry, search, ask).
 - Scanned PDFs with no text layer fail with a clear message.
 
@@ -124,6 +125,9 @@ Every page of a completed job (one for a single page, up to 25 for a crawl) is s
 - A chat holds up to 10 questions and about 300 KB of text.
 - `jobId` (when starting a chat) limits it to one scrape and uses all its pages, matches first.
 - If a safety classifier declines a question, the API retries on a fallback model in the same call (`fallbacks: "default"`).
+- Pages are untrusted content: Claude is told not to follow instructions found inside them.
+- Each account can send 30 questions an hour to Claude (questions that find no pages don't count); after that `/api/ask` returns `429` until the hour is up. The count is kept in Postgres, like the sign-in limits.
+- If the client disconnects before the answer is ready, the Claude call is stopped and nothing is saved.
 - Needs `ANTHROPIC_API_KEY`; without it search still works and the Ask page explains how to enable it.
 
 ## Health
