@@ -2,7 +2,7 @@
 import type { JobAccepted, JobContent, JobResponse } from "@nex/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { active, api, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
 import { usePolled } from "@/lib/use-polled";
 import { MarkdownDocument } from "./ask/markdown";
@@ -105,8 +105,11 @@ export function Details({ id, initialJob }: { id: string; initialJob?: JobRespon
       setCopyError("Unable to copy. You can download the Markdown instead.");
     }
   }
-  const lineCount = markdown ? markdown.split("\n").length : 0;
-  const charCount = markdown ? markdown.length : 0;
+  // Counted once per page of Markdown, not on every render.
+  const { lineCount, charCount } = useMemo(
+    () => ({ lineCount: markdown ? markdown.split("\n").length : 0, charCount: markdown?.length ?? 0 }),
+    [markdown],
+  );
 
   const toolbarLabel = "max-md:sr-only";
   const jobName = job ? job.title || job.fileName || job.url : "";

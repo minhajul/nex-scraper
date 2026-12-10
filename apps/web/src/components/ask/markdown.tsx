@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { type CSSProperties, memo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { inlineCode } from "../ui";
@@ -202,13 +202,14 @@ function render(text: string, markers: Markers, size: Size) {
 }
 
 /** Claude's answers: GitHub-flavoured Markdown with `[n]` citation markers, compact for a chat bubble.
- * Raw HTML is shown as text, never rendered. */
-export function Markdown({ text, showMarkers = true }: { text: string; showMarkers?: boolean }) {
+ * Raw HTML is shown as text, never rendered. Memoized: it is parsed again only when its props change. */
+export const Markdown = memo(function Markdown({ text, showMarkers = true }: { text: string; showMarkers?: boolean }) {
   return render(text, showMarkers ? "badge" : "hide", "compact");
-}
+});
 
-/** A whole scraped document, with slightly larger type and real heading sizes. Its `[n]`
- * are the page's own footnote marks, so they stay as text. */
-export function MarkdownDocument({ text }: { text: string }) {
+/** A whole scraped document (up to about 1 MB), with slightly larger type and real heading sizes.
+ * Its `[n]` are the page's own footnote marks, so they stay as text. Memoized, so the page's own
+ * re-renders (Copy, the delete dialog…) don't parse it again. */
+export const MarkdownDocument = memo(function MarkdownDocument({ text }: { text: string }) {
   return render(text, "text", "document");
-}
+});
