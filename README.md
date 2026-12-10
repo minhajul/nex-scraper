@@ -37,11 +37,10 @@ This builds the images, generates credentials, deploys everything and forwards *
 - Ctrl+C stops forwarding only; the app and its data keep running.
 - `make run` again rebuilds and restarts only the apps whose code changed; `make forward` reconnects without rebuilding.
 
-From the command line:
+From the command line, as your account (it asks for the password):
 
 ```bash
-make scrape URL=https://example.com
-curl -H "Authorization: Bearer $(make -s key)" http://localhost:3000/api/scrape/<job-id>
+make scrape URL=https://example.com EMAIL=you@example.com
 ```
 
 ## Features
@@ -67,13 +66,12 @@ Each account only sees its own jobs. This is a local proof of concept: no email 
 | `make restart` | Rolling-restart web, API and worker |
 | `make forward SERVICE=db LOCAL_PORT=5433` | Forward a service (default `web` on 3000) |
 | `make psql` | psql inside the Postgres pod |
-| `make key` | Show the operator API key |
 | `make test` | Type-check, build and run tests |
 
 ## Local development
 
 ```bash
-cp apps/api/.env.example apps/api/.env          # set DATABASE_URL, API_KEY, FIRECRAWL_API_URL
+cp apps/api/.env.example apps/api/.env          # set DATABASE_URL, FIRECRAWL_API_URL
 cp apps/web/.env.example apps/web/.env.local
 
 make dev-api      # API on :3001

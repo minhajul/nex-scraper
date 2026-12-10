@@ -18,7 +18,7 @@ import {
 } from "@nestjs/common";
 import { Type } from "class-transformer";
 import { IsInt, Max, Min } from "class-validator";
-import { ApiKeyGuard, AuthRequest } from "../auth/api-key.guard";
+import { SessionGuard, AuthRequest } from "../auth/session.guard";
 import { ScrapeRequestDto } from "./dto/scrape-request.dto";
 import {
   ScrapeAcceptedResponse,
@@ -43,7 +43,7 @@ class ListQuery {
 }
 
 @Controller("api")
-@UseGuards(ApiKeyGuard)
+@UseGuards(SessionGuard)
 export class ScrapeController {
   private readonly logger = new Logger(ScrapeController.name);
 
@@ -63,7 +63,7 @@ export class ScrapeController {
     @Param("id", ParseUUIDPipe) id: string,
     @Req() request: AuthRequest,
   ): Promise<void> {
-    const result = await this.jobs.deleteJob(id, request.user?.id);
+    const result = await this.jobs.deleteJob(id, request.user.id);
     if (!result) throw new NotFoundException("Scrape job not found");
     if (!result.deleted) {
       throw new ConflictException("This scrape is still running. Delete it once it has finished.");
@@ -87,7 +87,7 @@ export class ScrapeController {
   ): Promise<ScrapeJobResponse[]> {
     return (
       await this.jobs.listRecentJobs(
-        request.user?.id,
+        request.user.id,
         query.offset,
         query.limit,
       )
@@ -100,7 +100,7 @@ export class ScrapeController {
     @Param("id", ParseUUIDPipe) id: string,
     @Req() request: AuthRequest,
   ): Promise<{ markdown: string }> {
-    return this.jobs.getContent(id, request.user?.id);
+    return this.jobs.getContent(id, request.user.id);
   }
 
   @Post("scrape")
@@ -111,8 +111,8 @@ export class ScrapeController {
   ): Promise<ScrapeAcceptedResponse> {
     const job = await this.jobs.enqueueScrape(
       dto.url,
-      dto.mode,
-      request.user?.id,
+      dto.mode ?? "scrape",
+      request.user.id,
     );
     return {
       id: job.id,
@@ -128,7 +128,7 @@ export class ScrapeController {
     @Param("id", ParseUUIDPipe) id: string,
     @Req() request: AuthRequest,
   ): Promise<ScrapeAcceptedResponse> {
-    const previous = await this.jobs.getJob(id, request.user?.id);
+    const previous = await this.jobs.getJob(id, request.user.id);
     if (!previous) throw new NotFoundException("Scrape job not found");
     if (previous.status !== "failed")
       throw new ConflictException("Only failed scrapes can be retried");
@@ -139,7 +139,7 @@ export class ScrapeController {
     const job = await this.jobs.enqueueScrape(
       previous.url,
       previous.kind,
-      request.user?.id,
+      request.user.id,
       file,
     );
     return {
@@ -155,7 +155,7 @@ export class ScrapeController {
     @Param("id", ParseUUIDPipe) id: string,
     @Req() request: AuthRequest,
   ): Promise<ScrapeJobResponse> {
-    const job = await this.jobs.getJob(id, request.user?.id);
+    const job = await this.jobs.getJob(id, request.user.id);
     if (!job) {
       throw new NotFoundException(`Scrape job ${id} not found`);
     }

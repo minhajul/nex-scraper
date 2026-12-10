@@ -10,7 +10,6 @@ API and worker fail fast at boot when a required variable is missing or malforme
 |---|---|
 | `PORT` | HTTP port (default `3000`) |
 | `DATABASE_URL` | Postgres DSN for jobs (which are also the queue) and pages; from the `postgres-credentials` Secret |
-| `API_KEY` | Operator key for the scrape endpoints; from the `api-auth` Secret |
 | `ANTHROPIC_API_KEY` | Optional; enables Ask; from the `anthropic-credentials` Secret |
 | `ANTHROPIC_MODEL` | Optional Ask model (default `claude-opus-5-5`) |
 | `STORAGE_ENDPOINT`, `STORAGE_BUCKET` | RustFS for uploads: `http://rustfs.nex-scraper.svc.cluster.local:9000`, `nex-uploads` |
@@ -72,7 +71,7 @@ Compiling Firecrawl Local takes several minutes, so its image is reused while it
 
 ## Local development details
 
-The API needs only `DATABASE_URL` and `API_KEY`; the worker also needs `FIRECRAWL_API_URL`.
+The API needs only `DATABASE_URL`; the worker also needs `FIRECRAWL_API_URL`.
 
 - Forward cluster dependencies: `make forward SERVICE=db` (localhost:5432) and `make forward SERVICE=firecrawl` (localhost:3002). If 5432 is taken, add `LOCAL_PORT=5433`. URL-encode reserved characters in the DSN's user and password.
 - Or run Firecrawl Local directly: `cargo install firecrawl-local --version 0.1.0 --locked`, then `FIRECRAWL_CLOUD=off firecrawl-local serve` (renders JavaScript if Chrome is installed).

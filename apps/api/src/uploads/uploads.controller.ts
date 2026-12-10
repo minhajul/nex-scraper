@@ -8,11 +8,10 @@ import {
   Post,
   Req,
   ServiceUnavailableException,
-  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
-import { ApiKeyGuard, AuthRequest } from '../auth/api-key.guard';
+import { SessionGuard, AuthRequest } from '../auth/session.guard';
 import { JobsService } from '../scrape/jobs.service';
 import { StorageService } from '../storage/storage.service';
 import { detectUploadType, MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES, safeFileName } from './file-types';
@@ -41,7 +40,7 @@ const hasCode = (error: unknown, code: string) =>
  * job, which the worker converts to Markdown like a scraped page.
  */
 @Controller('api/uploads')
-@UseGuards(ApiKeyGuard)
+@UseGuards(SessionGuard)
 export class UploadsController {
   private readonly logger = new Logger(UploadsController.name);
 
@@ -53,9 +52,7 @@ export class UploadsController {
   @Post()
   @HttpCode(HttpStatus.ACCEPTED)
   async upload(@Req() request: AuthRequest & FastifyRequest): Promise<{ accepted: UploadAccepted[]; rejected: UploadRejected[] }> {
-    const ownerHeader = request.headers['x-owner-id'];
-    const ownerId = request.user?.id ?? (request.isOperator && typeof ownerHeader === 'string' ? ownerHeader.trim() : undefined);
-    if (!ownerId) throw new UnauthorizedException('Sign in to upload files.');
+    const ownerId = request.user.id;
     if (!request.isMultipart()) throw new BadRequestException('Send files as multipart/form-data.');
     const storage = this.storageService.get();
     if (!storage) throw new ServiceUnavailableException('File uploads are not set up. Configure STORAGE_* for the API.');

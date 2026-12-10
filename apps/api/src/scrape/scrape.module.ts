@@ -6,7 +6,7 @@ import { UploadsController } from '../uploads/uploads.controller';
 import { StorageService } from '../storage/storage.service';
 import { AuthService } from "../auth/auth.service";
 import { AuthController } from "../auth/auth.controller";
-import { ApiKeyGuard } from "../auth/api-key.guard";
+import { SessionGuard } from "../auth/session.guard";
 import { Module } from "@nestjs/common";
 import { ScrapeController } from "./scrape.controller";
 import { JobsService } from "./jobs.service";
@@ -15,6 +15,6 @@ import { CapabilitiesController } from "../capabilities.controller";
 
 @Module({
   controllers: [ScrapeController, HealthController, AuthController, SearchController, CapabilitiesController, UploadsController],
-  providers: [JobsService, AuthService, ApiKeyGuard, SearchService, AskService, ChatsService, StorageService],
+  providers: [JobsService, AuthService, SessionGuard, SearchService, AskService, ChatsService, StorageService],
 })
 export class ScrapeModule {}

@@ -68,9 +68,8 @@ test('each supported file is stored and queued as its own upload job; others are
   assert.deepEqual(queued[0], { url: 'Q3 report.pdf', kind: 'upload', owner: 'alice', file: { name: 'Q3 report.pdf', key: stored[0].key, size: pdf.length, type: 'application/pdf' } });
 });
 
-test('uploads need a user, multipart files, and stop at the file limit', async () => {
+test('uploads need multipart files and stop at the file limit', async () => {
   const { uploads } = controller();
-  await assert.rejects(uploads.upload(request([], { user: undefined })), e => e.getStatus() === 401);
   await assert.rejects(uploads.upload(request([], { isMultipart: () => false })), e => e.getStatus() === 400);
   await assert.rejects(uploads.upload(request([])), e => e.getStatus() === 400 && /at least one file/.test(e.message));
   const res = await uploads.upload(request([{ name: 'a.pdf', body: pdf }, { error: Object.assign(new Error('limit'), { code: 'FST_FILES_LIMIT' }) }]));

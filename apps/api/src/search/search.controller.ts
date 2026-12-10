@@ -3,7 +3,6 @@ import {
   Controller,
   Delete,
   Get,
-  Headers,
   HttpCode,
   NotFoundException,
   Param,
@@ -11,12 +10,11 @@ import {
   Post,
   Query,
   Req,
-  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
-import { ApiKeyGuard, AuthRequest } from '../auth/api-key.guard';
+import { SessionGuard, AuthRequest } from '../auth/session.guard';
 import { SearchService } from './search.service';
 import { ChatsService } from './chats.service';
 
@@ -34,9 +32,6 @@ export class SearchDto {
   @Max(50)
   limit?: number;
 
-  @IsOptional()
-  @IsUUID()
-  ownerId?: string;
 }
 
 export class AskDto {
@@ -53,9 +48,6 @@ export class AskDto {
   @Max(20)
   topK?: number;
 
-  @IsOptional()
-  @IsUUID()
-  ownerId?: string;
 
   /** Continue this saved chat; without it a new chat is started. */
   @IsOptional()
@@ -82,40 +74,23 @@ export class ListChatsDto {
   @Min(0)
   offset?: number;
 
-  @IsOptional()
-  @IsUUID()
-  ownerId?: string;
 }
 
 @Controller('api')
-@UseGuards(ApiKeyGuard)
+@UseGuards(SessionGuard)
 export class SearchController {
   constructor(
     private readonly searchService: SearchService,
     private readonly chatsService: ChatsService,
   ) {}
 
-  private resolveOwner(bodyOwner?: string, req?: AuthRequest, headerOwner?: string): string {
-    const explicit = bodyOwner ?? (headerOwner?.trim() || undefined);
-    const ownerId = req?.user?.id ?? (req?.isOperator ? explicit : undefined);
-    if (!ownerId) {
-      throw new UnauthorizedException(
-        req?.isOperator
-          ? 'Operator requests must specify an ownerId or X-Owner-Id header.'
-          : 'Sign in to search your documents.',
-      );
-    }
-    return ownerId;
-  }
-
   @Post('search')
   @HttpCode(200)
   search(
     @Body() body: SearchDto,
     @Req() request: AuthRequest,
-    @Headers('x-owner-id') ownerHeader?: string,
   ) {
-    const ownerId = this.resolveOwner(body?.ownerId, request, ownerHeader);
+    const ownerId = request.user.id;
     return this.searchService.search(body.query, ownerId, body.limit);
   }
 
@@ -126,9 +101,8 @@ export class SearchController {
   ask(
     @Body() body: AskDto,
     @Req() request: AuthRequest,
-    @Headers('x-owner-id') ownerHeader?: string,
   ) {
-    const ownerId = this.resolveOwner(body?.ownerId, request, ownerHeader);
+    const ownerId = request.user.id;
     return this.chatsService.ask(body.question, ownerId, { chatId: body.chatId, jobId: body.jobId, topK: body.topK });
   }
 
@@ -137,9 +111,8 @@ export class SearchController {
   listChats(
     @Query() query: ListChatsDto,
     @Req() request: AuthRequest,
-    @Headers('x-owner-id') ownerHeader?: string,
   ) {
-    const ownerId = this.resolveOwner(query?.ownerId, request, ownerHeader);
+    const ownerId = request.user.id;
     return this.chatsService.list(ownerId, query.limit, query.offset);
   }
 
@@ -147,9 +120,8 @@ export class SearchController {
   async getChat(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Req() request: AuthRequest,
-    @Headers('x-owner-id') ownerHeader?: string,
   ) {
-    const chat = await this.chatsService.get(this.resolveOwner(undefined, request, ownerHeader), id);
+    const chat = await this.chatsService.get(request.user.id, id);
     if (!chat) throw new NotFoundException('Chat not found');
     return chat;
   }
@@ -159,8 +131,7 @@ export class SearchController {
   async deleteChat(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Req() request: AuthRequest,
-    @Headers('x-owner-id') ownerHeader?: string,
   ) {
-    await this.chatsService.delete(this.resolveOwner(undefined, request, ownerHeader), id);
+    await this.chatsService.delete(request.user.id, id);
   }
 }

@@ -4,13 +4,20 @@
 
 ## Authentication
 
-Every scrape, upload, search and chat endpoint accepts either a **user bearer session** or the **operator API key** (`make key`). A user session only sees its own jobs; the operator key sees all jobs, including those created before accounts existed. Content and history responses disable caching.
+Every scrape, upload, search and chat endpoint needs a signed-in session and acts only on that account's jobs, pages and chats. Content and history responses disable caching.
+
+From the command line, sign in through the web app with a cookie jar, then send the cookie and a matching `Origin` header:
+
+```bash
+curl -c jar -H 'Origin: http://localhost:3000' -H 'content-type: application/json' \
+  -d '{"email": "you@example.com", "password": "..."}' http://localhost:3000/api/auth/login
+```
 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | POST | `/api/auth/register` | `{ "email", "password" }` → account and bearer session |
 | POST | `/api/auth/login` | Same credentials → new bearer session |
-| GET | `/api/auth/me` | Current account (user session only) |
+| GET | `/api/auth/me` | Current account |
 | POST | `/api/auth/logout` | Revoke the current session |
 
 - Passwords need 10–128 characters and are stored as salted scrypt hashes; session tokens are stored as SHA-256 hashes.
@@ -25,8 +32,8 @@ Every scrape, upload, search and chat endpoint accepts either a **user bearer se
 Creates a job and returns `202` immediately.
 
 ```bash
-curl -X POST http://localhost:3000/api/scrape \
-  -H "authorization: Bearer $(make -s key)" \
+curl -X POST http://localhost:3000/api/scrape -b jar \
+  -H 'Origin: http://localhost:3000' \
   -H 'content-type: application/json' \
   -d '{"url": "https://example.com/article"}'
 ```

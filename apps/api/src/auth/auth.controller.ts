@@ -6,12 +6,11 @@ import {
   HttpCode,
   Post,
   Req,
-  UnauthorizedException,
   UseGuards,
 } from "@nestjs/common";
 import { IsEmail, IsString, MaxLength, MinLength } from "class-validator";
 import { AuthService } from "./auth.service";
-import { ApiKeyGuard, AuthRequest } from "./api-key.guard";
+import { SessionGuard, AuthRequest } from "./session.guard";
 
 class CredentialsDto {
   @IsEmail()
@@ -44,16 +43,14 @@ export class AuthController {
   }
 
   @Get("me")
-  @UseGuards(ApiKeyGuard)
+  @UseGuards(SessionGuard)
   @Header("Cache-Control", "no-store")
   me(@Req() request: AuthRequest) {
-    if (!request.user)
-      throw new UnauthorizedException("Sign in with a user account");
     return request.user;
   }
 
   @Post("logout")
-  @UseGuards(ApiKeyGuard)
+  @UseGuards(SessionGuard)
   @HttpCode(204)
   async logout(@Req() request: AuthRequest) {
     await this.auth.logout(

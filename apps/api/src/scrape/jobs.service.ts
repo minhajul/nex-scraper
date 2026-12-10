@@ -31,8 +31,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
   /** Saves a queued job; a worker picks it up from the jobs table. */
   async enqueueScrape(
     url: string,
-    kind: ScrapeJobKind = "scrape",
-    ownerId?: string,
+    kind: ScrapeJobKind,
+    ownerId: string,
     file?: UploadedFile,
   ): Promise<ScrapeJobRow> {
     try {
@@ -53,25 +53,25 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     return this.runtime.pool;
   }
 
-  async getJob(id: string, ownerId?: string): Promise<ScrapeJobRow | null> {
+  async getJob(id: string, ownerId: string): Promise<ScrapeJobRow | null> {
     return this.runtime.repository.getJobById(id, ownerId);
   }
 
   async listRecentJobs(
-    ownerId?: string,
+    ownerId: string,
     offset = 0,
     limit = 25,
   ): Promise<ScrapeJobRow[]> {
     return this.runtime.repository.listRecentJobs(ownerId, offset, limit);
   }
 
-  deleteJob(id: string, ownerId?: string) {
+  deleteJob(id: string, ownerId: string) {
     return this.runtime.repository.deleteJob(id, ownerId);
   }
 
   async getContent(
     id: string,
-    ownerId?: string,
+    ownerId: string,
   ): Promise<{ markdown: string }> {
     const job = await this.runtime.repository.getMarkdown(id, ownerId);
     if (!job) throw new NotFoundException("Scrape job not found");

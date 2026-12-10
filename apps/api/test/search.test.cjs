@@ -33,7 +33,6 @@ test('search ranks the owner\'s completed pages with Postgres full-text search',
 test('search failures are reported without database details', async () => {
   const service = new SearchService({ pool: { query: async () => { throw new Error('relation "pages" secret detail'); } } });
   await assert.rejects(service.search('q', 'alice'), e => e.getStatus() === 503 && !/secret/.test(e.message));
-  assert.throws(() => new SearchController(service).search({ query: 'q' }, {}), e => e.getStatus() === 401);
 });
 
 test('query validation trims input and rejects blank, long and non-string queries', async () => {
@@ -318,12 +317,9 @@ test('ask controller passes the owner and chat options to saved chats', async ()
 
   const userRes = await controller.ask({ question: 'hello', chatId: 'c1' }, { user: { id: 'user-123', email: 'u@ex.com' } });
   assert.equal(userRes.answer, 'Answer for user-123');
-  await controller.ask({ question: 'hello', ownerId: 'op-target', jobId: 'j1' }, { isOperator: true });
   assert.deepEqual(calls, [
     ['hello', 'user-123', { chatId: 'c1', jobId: undefined, topK: undefined }],
-    ['hello', 'op-target', { chatId: undefined, jobId: 'j1', topK: undefined }],
   ]);
-  assert.throws(() => controller.ask({ question: 'hello' }, {}), (e) => e.getStatus() === 401);
 });
 
 
