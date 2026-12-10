@@ -1,11 +1,14 @@
-# The API, worker and Next.js. deploy.sh applies this through a generated overlay (k8s/.deploy)
-# that sets the image tags it built and a checksum of k8s/secrets.local.yaml.
+# The API, worker and Next.js; deploy.sh sets their image tags (see write_deploy_overlay).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: nex-scraper
 labels:
+  # On every object and its pods.
   - pairs:
       app.kubernetes.io/part-of: nex-scraper
+    includeTemplates: true
+  # deploy.sh prunes by layer, so applying one layer never removes the other's objects.
+  - pairs:
       nex-scraper/layer: app
 resources:
   - nestjs.yaml
@@ -15,7 +18,9 @@ resources:
 configMapGenerator:
   - name: nestjs-config
     envs:
+      - storage.env
       - api.env
   - name: worker-config
     envs:
+      - storage.env
       - worker.env

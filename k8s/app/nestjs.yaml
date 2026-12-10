@@ -2,11 +2,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: nestjs-api
-  namespace: nex-scraper
   labels:
     app.kubernetes.io/name: nestjs-api
     app.kubernetes.io/component: api-gateway
-    app.kubernetes.io/part-of: nex-scraper
 spec:
   replicas: 1
   selector:
@@ -17,7 +15,6 @@ spec:
       labels:
         app.kubernetes.io/name: nestjs-api
         app.kubernetes.io/component: api-gateway
-        app.kubernetes.io/part-of: nex-scraper
     spec:
       # An Ask answer can take up to 180s; on SIGTERM the API stops taking requests and
       # finishes the ones in flight (main.ts), so a rollout doesn't cut answers off.
@@ -51,24 +48,11 @@ spec:
             - secretRef:
                 name: rustfs-credentials
                 optional: true
+            - secretRef:
+                name: postgres-credentials
           env:
-            - name: POSTGRES_USER
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-credentials
-                  key: POSTGRES_USER
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-credentials
-                  key: POSTGRES_PASSWORD
-            - name: POSTGRES_DB
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-credentials
-                  key: POSTGRES_DB
             - name: DATABASE_URL
-              value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.nex-scraper.svc.cluster.local:5432/$(POSTGRES_DB)"
+              value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)"
           startupProbe:
             httpGet:
               path: /health
@@ -111,11 +95,9 @@ apiVersion: v1
 kind: Service
 metadata:
   name: nestjs-api
-  namespace: nex-scraper
   labels:
     app.kubernetes.io/name: nestjs-api
     app.kubernetes.io/component: api-gateway
-    app.kubernetes.io/part-of: nex-scraper
 spec:
   type: ClusterIP
   selector:
