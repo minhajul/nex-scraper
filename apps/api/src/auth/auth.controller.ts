@@ -38,8 +38,10 @@ export class AuthController {
     @Req() request: { ip: string },
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    await this.auth.rateLimit(request.ip);
-    return this.signIn(reply, await this.auth.register(dto.email, dto.password));
+    const session = await this.auth.limitFailures(request.ip, dto.email, () =>
+      this.auth.register(dto.email, dto.password),
+    );
+    return this.signIn(reply, session);
   }
 
   @Post('login')
@@ -50,8 +52,10 @@ export class AuthController {
     @Req() request: { ip: string },
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    await this.auth.rateLimit(request.ip);
-    return this.signIn(reply, await this.auth.login(dto.email, dto.password));
+    const session = await this.auth.limitFailures(request.ip, dto.email, () =>
+      this.auth.login(dto.email, dto.password),
+    );
+    return this.signIn(reply, session);
   }
 
   @Get('me')

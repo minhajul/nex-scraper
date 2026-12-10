@@ -23,7 +23,7 @@ curl -c jar -H 'Origin: http://localhost:3000' -H 'content-type: application/jso
 - Passwords need 10–128 characters and are stored as salted scrypt hashes; session tokens are stored as SHA-256 hashes.
 - Signing in sets a seven-day HttpOnly, SameSite=Lax `nex_session` cookie (Secure when `COOKIE_SECURE=true`) and returns only `{ user }`; the token never reaches JavaScript.
 - Every `POST`, `PUT` and `DELETE` under `/api` needs an `Origin` header matching the host the browser used, or it gets `403`.
-- Auth attempts are limited to 20 per minute per connecting IP, stored in Postgres so the limit holds across API replicas. Behind the Next.js rewrite, browser attempts share the web pod's IP.
+- Only refused sign-ins and registrations count towards the rate limits (a wrong email or password, or registering an email that already has an account): 10 per minute per email address and 100 per minute per connecting IP, after which both endpoints return `429` until the minute is up. Behind the Next.js rewrite every browser shares the web pod's IP, so that limit is only a backstop, and successful sign-ins never use it up. The counts are stored in Postgres so they hold across API replicas.
 - No email verification, password reset, social login or teams. For HTTPS hosting set `COOKIE_SECURE=true` in the API's `nestjs-config`.
 
 ## Scrapes
