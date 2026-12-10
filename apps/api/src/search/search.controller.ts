@@ -80,6 +80,7 @@ export class ListChatsDto {
 /**
  * Aborts once the client has gone: its connection closed before the response
  * was sent. A response that was sent normally never aborts it.
+ * Fastify's request.signal won't do: it aborts as soon as the request body has been read (Fastify 5.12).
  */
 export function clientGone(response: ServerResponse): AbortSignal {
   const controller = new AbortController();
