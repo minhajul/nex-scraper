@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
+import { connection } from "next/server";
 import "./globals.css";
 
 // Downloaded at build time and served from this app, so no request leaves for Google.
@@ -15,7 +16,10 @@ export const metadata: Metadata = {
   },
   description: "Turn web pages into clean Markdown. Submit URLs, follow progress, and keep your scrapes in one place.",
 };
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Render every page per request: its scripts need that request's CSP nonce (see src/proxy.ts),
+  // which a page prerendered at build time would not have.
+  await connection();
   return (
     // Lets Next turn smooth scrolling off while it scrolls to the top on navigation.
     <html lang="en" className={`${inter.variable} ${jakarta.variable}`} data-scroll-behavior="smooth">
