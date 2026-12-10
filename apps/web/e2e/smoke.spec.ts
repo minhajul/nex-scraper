@@ -8,7 +8,7 @@ test("sign up, scrape a page, find it, delete it and sign out", async ({ page })
 
   // Signed in, the landing page leads back to the workspace and the sign-in page skips ahead.
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "Open dashboard" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Dashboard", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in" })).toBeHidden();
   await page.goto("/login");
   await expect(page).toHaveURL(/\/dashboard$/);
