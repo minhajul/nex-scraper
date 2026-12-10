@@ -1,10 +1,10 @@
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { readStorageConfig, StorageClient } from './storage.client';
 
 /** The API's connection to RustFS, shared by uploads and deletes; undefined when not configured. */
 @Injectable()
-export class StorageService implements OnModuleDestroy {
+export class StorageService implements OnApplicationShutdown {
   private client?: StorageClient | null;
 
   constructor(private readonly config: ConfigService) {}
@@ -22,7 +22,8 @@ export class StorageService implements OnModuleDestroy {
     return this.client ?? undefined;
   }
 
-  onModuleDestroy(): void {
+  /** After the HTTP server has closed, so an upload in flight can still finish. */
+  onApplicationShutdown(): void {
     this.client?.close();
   }
 }

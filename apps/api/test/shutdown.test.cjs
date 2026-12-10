@@ -3,13 +3,26 @@ const { test } = require('node:test');
 require('reflect-metadata');
 const { Controller, Get, Injectable, Module } = require('@nestjs/common');
 const { NestFactory } = require('@nestjs/core');
-const { DrainingFastifyAdapter } = require('../dist/draining-adapter');
+const { FastifyAdapter } = require('@nestjs/platform-fastify');
 
-test('on shutdown, requests in flight finish before the modules (and the database) are closed', async () => {
+// main.js loads app.module, whose ConfigModule.forRoot checks the environment; nothing connects to it here.
+process.env.DATABASE_URL ??= 'postgresql://user:pass@127.0.0.1:1/none';
+const { closeConnectionsOnShutdown } = require('../dist/main');
+const { JobsService } = require('../dist/scrape/jobs.service');
+const { StorageService } = require('../dist/storage/storage.service');
+
+test('the database and storage are closed by application shutdown hooks, which run after the HTTP server', () => {
+  for (const service of [JobsService, StorageService]) {
+    assert.equal(typeof service.prototype.onApplicationShutdown, 'function', service.name);
+    assert.equal(service.prototype.onModuleDestroy, undefined, service.name);
+  }
+});
+
+test('on shutdown, requests in flight finish before the database is closed', async () => {
   const events = [];
 
   class Database {
-    onModuleDestroy() {
+    onApplicationShutdown() {
       events.push('database closed');
     }
   }
@@ -28,11 +41,15 @@ test('on shutdown, requests in flight finish before the modules (and the databas
   class AppModule {}
   Module({ controllers: [SlowController], providers: [Database] })(AppModule);
 
-  const app = await NestFactory.create(AppModule, new DrainingFastifyAdapter(), { logger: false });
+  const adapter = new FastifyAdapter();
+  closeConnectionsOnShutdown(adapter.getInstance());
+  const app = await NestFactory.create(AppModule, adapter, { logger: false });
   await app.listen(0, '127.0.0.1');
   const base = `http://127.0.0.1:${app.getHttpServer().address().port}`;
   // A finished request leaves a kept-alive connection open, as the web app's proxy does.
-  assert.deepEqual(await (await fetch(`${base}/slow`)).json(), { ok: true });
+  const before = await fetch(`${base}/slow`);
+  assert.deepEqual(await before.json(), { ok: true });
+  assert.equal(before.headers.get('connection'), 'keep-alive');
   events.length = 0;
 
   const inFlight = fetch(`${base}/slow`);
