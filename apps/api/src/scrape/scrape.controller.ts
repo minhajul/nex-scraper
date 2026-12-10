@@ -5,6 +5,7 @@ import {
   Logger,
   Query,
   Req,
+  Res,
   Controller,
   Get,
   HttpCode,
@@ -16,6 +17,7 @@ import {
   Post,
   UseGuards,
 } from "@nestjs/common";
+import type { FastifyReply } from "fastify";
 import { Type } from "class-transformer";
 import { IsInt, Max, Min } from "class-validator";
 import { SessionGuard, AuthRequest } from "../auth/session.guard";
@@ -94,13 +96,21 @@ export class ScrapeController {
     ).map(toJobResponse);
   }
 
+  /** The job's Markdown as JSON, or with ?download=1 as a .md file. */
   @Get("scrape/:id/content")
   @Header("Cache-Control", "no-store")
   async content(
     @Param("id", ParseUUIDPipe) id: string,
     @Req() request: AuthRequest,
-  ): Promise<{ markdown: string }> {
-    return this.jobs.getContent(id, request.user.id);
+    @Query("download") download: string | undefined,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<{ markdown: string } | string> {
+    const content = await this.jobs.getContent(id, request.user.id);
+    if (download !== "1") return content;
+    reply
+      .header("Content-Type", "text/markdown; charset=utf-8")
+      .header("Content-Disposition", `attachment; filename="scrape-${id}.md"`);
+    return content.markdown;
   }
 
   @Post("scrape")

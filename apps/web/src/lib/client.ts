@@ -29,7 +29,10 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
     cache: "no-store",
   });
   if (response.status === 204) return undefined as T;
-  const body = await response.json();
+  // A gateway error page instead of JSON means the API couldn't be reached.
+  const body = await response.json().catch(() => ({
+    message: "The API is unavailable. Please try again shortly.",
+  }));
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith("auth/"))
       window.location.assign("/login");

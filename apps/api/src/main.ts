@@ -5,6 +5,7 @@ import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify
 import multipart from '@fastify/multipart';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
+import { isSameOrigin } from './auth/session-cookie';
 
 async function bootstrap(): Promise<void> {
 
@@ -23,7 +24,17 @@ async function bootstrap(): Promise<void> {
 
   app.enableShutdownHooks();
 
-  const port = app.get(ConfigService).getOrThrow<number>('PORT');
+  const config = app.get(ConfigService);
+  // Requests that change something must come from the app's own pages (see isSameOrigin).
+  const secure = config.get<boolean>('COOKIE_SECURE') === true;
+  app.getHttpAdapter().getInstance().addHook('onRequest', async (request, reply) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(request.method) || !request.url.startsWith('/api/')) return;
+    if (!isSameOrigin(request.headers, secure)) {
+      return reply.code(403).send({ message: 'Invalid request origin', error: 'Forbidden', statusCode: 403 });
+    }
+  });
+
+  const port = config.getOrThrow<number>('PORT');
 
   await app.listen(port, '0.0.0.0');
   Logger.log(`nex-scraper API listening on http://0.0.0.0:${port}`, 'Bootstrap');

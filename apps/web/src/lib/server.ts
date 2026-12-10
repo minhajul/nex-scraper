@@ -12,7 +12,7 @@ export async function requireUser(): Promise<{ id: string; email: string }> {
   let response: Response;
   try {
     response = await fetch(`${apiUrl()}/api/auth/me`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Cookie: `${SESSION_COOKIE}=${token}` },
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
     });
@@ -30,7 +30,7 @@ export async function getCapabilities(): Promise<Capabilities> {
   if (!token) return NO_CAPABILITIES;
   try {
     const response = await fetch(`${apiUrl()}/api/capabilities`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Cookie: `${SESSION_COOKIE}=${token}` },
       cache: "no-store",
       signal: AbortSignal.timeout(5_000),
     });

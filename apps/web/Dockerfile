@@ -4,7 +4,9 @@ COPY package.json package-lock.json ./
 RUN --mount=type=cache,id=npm,target=/root/.npm \
     npm ci --no-fund --no-audit
 COPY . .
-ENV NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=768
+# Baked into the /api rewrite at build time: the API's Kubernetes Service.
+ARG API_URL=http://nestjs-api:3000
+ENV API_URL=$API_URL NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=768
 # Only .next/cache is a cache mount: .next/standalone and .next/static are
 # written next to it and stay in the layer for the final stage to copy.
 RUN --mount=type=cache,id=nex-scraper-web-next-cache,target=/app/.next/cache \

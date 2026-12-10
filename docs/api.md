@@ -1,6 +1,6 @@
 # API reference
 
-`apps/api` serves JSON only. In the browser, Next.js forwards same-origin `/api/*` requests to NestJS, so API keys and database credentials never reach frontend bundles.
+`apps/api` serves JSON (and Markdown downloads). Next.js rewrites `/api/*` on its own origin to NestJS, so the browser only ever talks to one origin and credentials never reach frontend bundles.
 
 ## Authentication
 
@@ -15,15 +15,16 @@ curl -c jar -H 'Origin: http://localhost:3000' -H 'content-type: application/jso
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/api/auth/register` | `{ "email", "password" }` → account and bearer session |
-| POST | `/api/auth/login` | Same credentials → new bearer session |
+| POST | `/api/auth/register` | `{ "email", "password" }` → account, signed in |
+| POST | `/api/auth/login` | Same credentials → signed in |
 | GET | `/api/auth/me` | Current account |
-| POST | `/api/auth/logout` | Revoke the current session |
+| POST | `/api/auth/logout` | Revoke the current session and clear the cookie |
 
 - Passwords need 10–128 characters and are stored as salted scrypt hashes; session tokens are stored as SHA-256 hashes.
-- Direct NestJS responses contain `{ token, user, expiresIn }`. Next.js keeps the token in a seven-day HttpOnly, SameSite=Lax cookie and returns only the user to browser JavaScript. Cookie-based mutations require a matching request origin.
-- Auth attempts are limited to 20 per minute per connecting IP, stored in Postgres so the limit holds across API replicas. Behind the Next.js proxy, browser attempts share the proxy's IP.
-- No email verification, password reset, social login or teams. For HTTPS hosting set `COOKIE_SECURE=true` on Next.js.
+- Signing in sets a seven-day HttpOnly, SameSite=Lax `nex_session` cookie (Secure when `COOKIE_SECURE=true`) and returns only `{ user }`; the token never reaches JavaScript.
+- Every `POST`, `PUT` and `DELETE` under `/api` needs an `Origin` header matching the host the browser used, or it gets `403`.
+- Auth attempts are limited to 20 per minute per connecting IP, stored in Postgres so the limit holds across API replicas. Behind the Next.js rewrite, browser attempts share the web pod's IP.
+- No email verification, password reset, social login or teams. For HTTPS hosting set `COOKIE_SECURE=true` in the API's `nestjs-config`.
 
 ## Scrapes
 
@@ -79,7 +80,7 @@ Poll for progress:
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/api/scrape?limit=25&offset=0` | Jobs, newest first (limit 1–100) |
-| GET | `/api/scrape/:id/content` | `{ "markdown": "..." }`; `404` unknown, `409` not finished, `503` storage unreadable |
+| GET | `/api/scrape/:id/content` | `{ "markdown": "..." }`, or a `.md` file with `?download=1`; `404` unknown, `409` not finished, `410` content missing |
 | POST | `/api/scrape/:id/retry` | Retry a failed job as a new job (`202`); `409` if it is not failed. The failed attempt stays in history |
 | DELETE | `/api/scrape/:id` | Delete the job, its Markdown, pages and chats about it, plus the uploaded file unless a retry still uses it. `204`; `404` unknown; `409` while running |
 
