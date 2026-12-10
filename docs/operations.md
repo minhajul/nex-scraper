@@ -9,7 +9,7 @@ API and worker fail fast at boot when a required variable is missing or malforme
 | Variable | Purpose |
 |---|---|
 | `PORT` | HTTP port (default `3000`) |
-| `DATABASE_URL` | Postgres DSN for jobs, pages and the pg-boss queue; from the `postgres-credentials` Secret |
+| `DATABASE_URL` | Postgres DSN for jobs (which are also the queue) and pages; from the `postgres-credentials` Secret |
 | `API_KEY` | Operator key for the scrape endpoints; from the `api-auth` Secret |
 | `ANTHROPIC_API_KEY` | Optional; enables Ask; from the `anthropic-credentials` Secret |
 | `ANTHROPIC_MODEL` | Optional Ask model (default `claude-opus-5-5`) |
@@ -42,12 +42,11 @@ Settings live in `apps/api/src/jobs/policy.ts`.
 | | Single page | Website crawl |
 |---|---|---|
 | Provider budget | Firecrawl 90s | 10 min |
-| Queue expiry | 180s | 11 min |
 
-- Database queries: 5s. Each worker processes one job at a time; scale with worker replicas.
+- Database queries: 5s. The `jobs` table is the queue: an idle worker checks it every second and claims the oldest queued job with `FOR UPDATE SKIP LOCKED`, so replicas never take the same job. Each worker processes one job at a time; scale with worker replicas.
 - A reaper runs every 60s and fails jobs interrupted for over 210s. Progress updates keep active crawls from looking stale.
 - Shutdown drains for up to 150s within a 180s grace period; the Firecrawl sidecar stops after the worker. Firecrawl Local keeps crawls in memory, so a pod restart ends an active crawl, which then fails and needs resubmitting.
-- Startup creates the schema under an advisory lock and updates queue defaults. Messages published before an update keep their old options; terminal-state guards stop them re-scraping finished jobs.
+- Startup creates the schema under an advisory lock.
 - Markdown, completion and searchable pages are saved in one transaction, so a job is never completed without its content.
 
 ## Uploads storage

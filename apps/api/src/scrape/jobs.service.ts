@@ -10,14 +10,8 @@ import {
   OnModuleInit,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { PoolClient } from "pg";
 import { ScrapeJobKind, ScrapeJobRow, UploadedFile } from "../jobs/repository";
 import { JobsRuntime, openJobsRuntime } from "../jobs/runtime";
-import {
-  CRAWL_QUEUE_OPTIONS,
-  SCRAPE_QUEUE,
-  SCRAPE_QUEUE_OPTIONS,
-} from "../jobs/policy";
 
 @Injectable()
 export class JobsService implements OnModuleInit, OnModuleDestroy {
@@ -32,59 +26,26 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     this.runtime = await openJobsRuntime(connectionString, (message) =>
       this.logger.error(message),
     );
-    this.logger.log(`Scrape queue "${SCRAPE_QUEUE}" ready (pg-boss)`);
   }
 
+  /** Saves a queued job; a worker picks it up from the jobs table. */
   async enqueueScrape(
     url: string,
     kind: ScrapeJobKind = "scrape",
     ownerId?: string,
     file?: UploadedFile,
   ): Promise<ScrapeJobRow> {
-    let client: PoolClient | undefined;
     try {
-      client = await this.runtime.pool.connect();
-      await client.query("BEGIN");
-      const job = await this.runtime.repository.createJob(
-        url,
-        client,
-        kind,
-        ownerId,
-        file,
-      );
-
-      const transactionClient = client;
-      const messageId = await this.runtime.boss.send(
-        SCRAPE_QUEUE,
-        { jobId: job.id },
-        {
-          ...(kind === "crawl" ? CRAWL_QUEUE_OPTIONS : SCRAPE_QUEUE_OPTIONS),
-          db: {
-            executeSql: (sql, values) => transactionClient.query(sql, values),
-          },
-        },
-      );
-      if (!messageId) throw new Error("Queue did not accept the scrape job");
-      await client.query("COMMIT");
-      this.logger.log(`Enqueued scrape job ${job.id} for ${url}`);
+      const job = await this.runtime.repository.createJob(url, kind, ownerId, file);
+      this.logger.log(`Queued scrape job ${job.id} for ${url}`);
       return job;
     } catch (error) {
-      if (client) {
-        try {
-          await client.query("ROLLBACK");
-        } catch {
-          client.release(true);
-          client = undefined;
-        }
-      }
       const reason = error instanceof Error ? error.message : String(error);
-      this.logger.error(`Failed to enqueue scrape: ${reason}`);
+      this.logger.error(`Failed to queue scrape: ${reason}`);
       throw new HttpException(
         "Failed to enqueue scrape job",
         HttpStatus.BAD_GATEWAY,
       );
-    } finally {
-      client?.release();
     }
   }
 
