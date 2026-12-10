@@ -35,7 +35,7 @@ make run
 This builds the images, generates credentials, deploys everything and forwards **http://localhost:3000**, where you create an account. The first run compiles Firecrawl Local and takes several minutes.
 
 - Ctrl+C stops forwarding only; the app and its data keep running.
-- `make run` again rebuilds after code changes; `make forward` reconnects without rebuilding.
+- `make run` again rebuilds and restarts only the apps whose code changed; `make forward` reconnects without rebuilding.
 
 From the command line:
 
