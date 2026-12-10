@@ -158,9 +158,12 @@ fi
 if ! kube get secret postgres-credentials >/dev/null 2>&1; then
   if kube get pvc postgres-data >/dev/null 2>&1; then
     die "the postgres-credentials Secret is missing, but postgres-data holds a database that accepts only its original
-password, so no new one was generated: it would lock the API and worker out. Re-create the Secret with the old password,
-or see \"A missing postgres-credentials Secret\" in docs/operations.md for the other ways to recover:
-  kubectl --context $CONTEXT -n $NAMESPACE create secret generic postgres-credentials --from-literal=POSTGRES_USER=postgres --from-literal=POSTGRES_DB=nex_scraper --from-literal=POSTGRES_PASSWORD='<old password>'"
+password, so no new one was generated: it would lock the API and worker out. To recover, either:
+  - re-create the Secret with the old password, then run make run again:
+    kubectl --context $CONTEXT -n $NAMESPACE create secret generic postgres-credentials --from-literal=POSTGRES_USER=postgres --from-literal=POSTGRES_DB=nex_scraper --from-literal=POSTGRES_PASSWORD='<old password>'
+  - or create it with a new password, set that password in the database
+    (make psql, then ALTER USER postgres PASSWORD '<new password>';), and make restart;
+  - or start over without the data: make backup if anything is worth keeping, then make destroy."
   fi
   printf 'POSTGRES_USER=postgres\nPOSTGRES_DB=nex_scraper\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > "$TEMP_DIR/db.env"
   kube create secret generic postgres-credentials --from-env-file="$TEMP_DIR/db.env"
