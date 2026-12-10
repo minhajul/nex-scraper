@@ -1,6 +1,9 @@
 import { CRAWL_PAGE_LIMIT, CRAWL_TIMEOUT_MS, SCRAPE_TIMEOUT_MS } from '../jobs/policy';
 import { errorMessage } from '../logger';
 
+/** The crawl budget in minutes, as messages to the user give it. */
+const CRAWL_MINUTES = Math.round(CRAWL_TIMEOUT_MS / 60_000);
+
 // Client for the Firecrawl v2 API as served by Firecrawl Local
 // (https://docs.firecrawl.dev/quickstarts/firecrawl-local), which runs as a
 // sidecar of the worker. JavaScript rendering is decided by Firecrawl Local:
@@ -180,7 +183,7 @@ export class FirecrawlClient {
       if (!signal.aborted) throw error;
       // Out of time: keep the pages collected so far, if any were readable.
       if (latest?.found.pages.size) return collectPages(host, latest.found, latest.errors, true);
-      throw new Error('Website crawl exceeded its 10-minute time budget');
+      throw new Error(`Website crawl exceeded its ${CRAWL_MINUTES}-minute time budget`);
     }
   }
 }
@@ -270,8 +273,7 @@ function collectPages(
 
   const warnings: string[] = [];
   if (stopped) {
-    const minutes = Math.round(CRAWL_TIMEOUT_MS / 60_000);
-    warnings.push(`Stopped at the ${minutes}-minute limit after ${pages.size} of ${CRAWL_PAGE_LIMIT} pages.`);
+    warnings.push(`Stopped at the ${CRAWL_MINUTES}-minute limit after ${pages.size} of ${CRAWL_PAGE_LIMIT} pages.`);
   }
   // Failed pages Firecrawl also returned as documents are already in `attempted`.
   const failedPages = (Array.isArray(errors) ? errors : []).filter((error) => {
