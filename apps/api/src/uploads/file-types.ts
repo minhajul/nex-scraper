@@ -4,6 +4,13 @@ export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 /** Most files in one upload request. */
 export const MAX_UPLOAD_FILES = 10;
 
+/**
+ * Bytes read from the start of a file before it is stored, to judge its type.
+ * Document signatures fit in the first 8 bytes; text is checked here and then
+ * through to its end while it is stored (see TextCheck).
+ */
+export const SNIFF_BYTES = 4096;
+
 export interface UploadType {
   /** Lowercase extension, without the dot. */
   extension: string;
@@ -55,8 +62,11 @@ export function extensionOf(fileName: string): string {
  * The file's type, judged from its content and checked against its extension,
  * or undefined when it isn't a supported document. A renamed file (say, an
  * executable called report.pdf) is refused.
+ *
+ * `body` may be only the start of the file (`complete` false): text is then
+ * judged on that part, and the rest must pass a TextCheck as it streams.
  */
-export function detectUploadType(fileName: string, body: Buffer): UploadType | undefined {
+export function detectUploadType(fileName: string, body: Buffer, complete = true): UploadType | undefined {
   const extension = extensionOf(fileName);
   if (!body.length) return undefined;
   if (extension === 'pdf') {
@@ -80,16 +90,40 @@ export function detectUploadType(fileName: string, body: Buffer): UploadType | u
       : undefined;
   }
   if (TEXT[extension]) {
-    // Text must be UTF-8 without NUL bytes, which binary files almost always contain.
-    if (body.includes(0)) return undefined;
-    try {
-      new TextDecoder('utf-8', { fatal: true }).decode(body);
-    } catch {
-      return undefined;
-    }
+    const check = new TextCheck();
+    if (!check.push(body) || (complete && !check.end())) return undefined;
     return { extension, contentType: TEXT[extension], text: true };
   }
   return undefined;
+}
+
+/**
+ * Checks text piece by piece: it must be UTF-8 without NUL bytes, which binary
+ * files almost always contain. A character split between pieces is fine.
+ */
+export class TextCheck {
+  private readonly decoder = new TextDecoder('utf-8', { fatal: true });
+
+  /** False once the text so far isn't valid. */
+  push(chunk: Buffer): boolean {
+    if (chunk.includes(0)) return false;
+    try {
+      this.decoder.decode(chunk, { stream: true });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** False if the text ends in the middle of a character. */
+  end(): boolean {
+    try {
+      this.decoder.decode();
+      return true;
+    } catch {
+      return false;
+    }
+  }
 }
 
 /** A file name safe for an object key and display: no path, no control characters. */

@@ -102,6 +102,7 @@ export class ScrapeController {
   @Post('scrape')
   @HttpCode(HttpStatus.ACCEPTED)
   async scrape(@Body() dto: ScrapeRequestDto, @Req() request: AuthRequest): Promise<JobAccepted> {
+    await this.jobs.assertCanQueue(request.user.id);
     const job = await this.jobs.enqueueScrape(dto.url, dto.mode ?? 'scrape', request.user.id);
     return toAcceptedResponse(job);
   }
@@ -119,6 +120,7 @@ export class ScrapeController {
         : undefined;
     // A URL is checked again: what its host resolves to, or the rules, may have changed since.
     if (!file && !(await isPublicHttpUrl(previous.url))) throw new BadRequestException([publicUrlMessage('url')]);
+    await this.jobs.assertCanQueue(request.user.id);
     const job = await this.jobs.enqueueScrape(previous.url, previous.kind, request.user.id, file);
     return toAcceptedResponse(job);
   }

@@ -2,6 +2,8 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { DatabaseError } = require('pg');
 const { ChatsService, MAX_CHAT_TURNS } = require('../dist/search/chats.service');
+const { ASK_LIMIT_PER_HOUR } = require('../dist/search/ask-limit');
+const { fakeRateLimitTable } = require('./helpers.cjs');
 
 const answer = (question, extra = {}) => ({
   question,
@@ -54,7 +56,12 @@ test('a first question starts a chat, saved with its answer in one transaction',
   );
   const res = await service.ask('What is it?\nMore detail', 'alice', { jobId: 'job' });
   assert.equal(res.chatId, 'new-chat');
-  assert.deepEqual(asks, [['What is it?\nMore detail', 'alice', undefined, [], 'job']]);
+  const [[question, owner, { beforeAnswer, ...options }]] = asks;
+  assert.deepEqual(
+    [question, owner, options],
+    ['What is it?\nMore detail', 'alice', { topK: undefined, history: [], jobId: 'job', signal: undefined }],
+  );
+  assert.equal(typeof beforeAnswer, 'function');
   assert.deepEqual(
     statements.map(([verb]) => verb),
     ['BEGIN', 'INSERT', 'INSERT', 'COMMIT'],
@@ -89,11 +96,11 @@ test("a follow-up replays the saved turns with the chat's own scope and appends 
   );
   const res = await service.ask('Q3', 'alice', { chatId: 'c1', jobId: 'ignored' });
   assert.equal(res.chatId, 'c1');
-  assert.deepEqual(asks[0][3], [
+  assert.deepEqual(asks[0][2].history, [
     { question: 'Q1', answer: 'A: Q1', sourceIds: ['7'] },
     { question: 'Q2', answer: 'A: Q2', sourceIds: ['7'] },
   ]);
-  assert.equal(asks[0][4], 'job');
+  assert.equal(asks[0][2].jobId, 'job');
   const insert = statements.find(([verb, sql]) => verb === 'INSERT' && sql.includes('chat_turns'));
   assert.deepEqual(insert[2].slice(0, 3), ['c1', 2, 'Q3']);
   assert.ok(statements.some(([verb, sql]) => verb === 'UPDATE' && sql.includes('updated_at')));
@@ -140,4 +147,66 @@ test('chats are listed, opened and deleted only for their owner', async () => {
   const none = new ChatsService({ pool: { query: async () => ({ rows: [], rowCount: 0 }) } }, {});
   assert.equal(await none.get('bob', 'c1'), null);
   await assert.rejects(none.delete('bob', 'c1'), (e) => e.getStatus() === 404);
+});
+
+test("a question that goes to Claude counts against the asker's hourly limit", async () => {
+  const { pool: limits, clock, rows } = fakeRateLimitTable();
+  const pool = {
+    query: limits.query,
+    connect: async () => ({ query: async () => ({ rows: [{ id: 'new-chat' }] }), release: () => {} }),
+  };
+  let asked = 0;
+  const service = new ChatsService(
+    { pool },
+    {
+      ask: async (question, _owner, options) => {
+        await options.beforeAnswer();
+        asked++;
+        return answer(question);
+      },
+    },
+  );
+  const overLimit = (e) =>
+    e.getStatus() === 429 && e.message === "You've asked a lot of questions this hour. Try again later.";
+
+  // Questions sent at once can't get past the limit.
+  const results = await Promise.allSettled(
+    Array.from({ length: ASK_LIMIT_PER_HOUR + 5 }, (_, i) => service.ask(`Q${i}`, 'alice')),
+  );
+  assert.equal(asked, ASK_LIMIT_PER_HOUR);
+  assert.equal(results.filter((r) => r.status === 'rejected' && overLimit(r.reason)).length, 5);
+  assert.equal(rows.get('ask:alice').attempts, ASK_LIMIT_PER_HOUR);
+  // Each asker has their own hour.
+  await service.ask('Q', 'bob');
+
+  clock.now += 60 * 60_000 - 1;
+  await assert.rejects(service.ask('Q', 'alice'), overLimit);
+  clock.now += 2;
+  await service.ask('Q', 'alice');
+  assert.equal(rows.get('ask:alice').attempts, 1);
+});
+
+test('a question whose asker disconnected saves nothing', async () => {
+  const { statements, pool } = fakeDb({ chat: chatRow(), turns: [turnRow('Q1')] });
+  const asker = new AbortController();
+  const signals = [];
+  const service = new ChatsService(
+    { pool, getJob: async () => ({ id: 'job' }) },
+    {
+      ask: async (question, _owner, options) => {
+        signals.push(options.signal);
+        // The asker leaves just as the answer arrives.
+        asker.abort();
+        return answer(question);
+      },
+    },
+  );
+  for (const options of [{}, { chatId: 'c1' }]) {
+    await assert.rejects(
+      service.ask('Q2', 'alice', { ...options, signal: asker.signal }),
+      (e) => e.getStatus() === 499,
+    );
+  }
+  assert.deepEqual(signals, [asker.signal, asker.signal]);
+  assert.ok(!statements.some(([verb]) => verb === 'INSERT' || verb === 'BEGIN'));
 });

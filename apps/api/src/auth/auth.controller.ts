@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Header, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Header, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AuthResponse, User } from '@nex/shared';
+import type { AuthResponse, RegistrationStatus, User } from '@nex/shared';
 import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
 import type { FastifyReply } from 'fastify';
 import { AuthService, Session } from './auth.service';
@@ -31,9 +31,22 @@ export class AuthController {
     return { user: session.user };
   }
 
+  /** ALLOW_REGISTRATION, parsed in validateApiEnv (default true). */
+  private get registrationOpen(): boolean {
+    return this.config.getOrThrow<boolean>('ALLOW_REGISTRATION');
+  }
+
+  /** Public, so the register page can say registration is closed before anyone fills it in. */
+  @Get('registration')
+  @Header('Cache-Control', 'no-store')
+  registration(): RegistrationStatus {
+    return { open: this.registrationOpen };
+  }
+
   @Post('register')
   @Header('Cache-Control', 'no-store')
   async register(@Body() dto: CredentialsDto, @Res({ passthrough: true }) reply: FastifyReply) {
+    if (!this.registrationOpen) throw new ForbiddenException('Registration is closed.');
     const session = await this.auth.limitFailures(dto.email, () => this.auth.register(dto.email, dto.password));
     return this.signIn(reply, session);
   }

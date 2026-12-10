@@ -2,13 +2,16 @@
 import type { JobAccepted, JobContent, JobResponse } from "@nex/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { active, api, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { active, api, fileSize, jobName, kindIcon, kindLabel } from "@/lib/client";
 import { usePolled } from "@/lib/use-polled";
+import { MarkdownDocument } from "./ask/markdown";
 import { useCapabilities } from "./capabilities";
+import { ConfirmDialog } from "./confirm-dialog";
 import { Alert, EmptyState, Loading } from "./feedback";
 import { Icon } from "./icon";
 import { Status } from "./job-list";
+import { LocalDate } from "./local-date";
 import {
   alert,
   backLink,
@@ -21,9 +24,12 @@ import {
   inlineCode,
   pageLoader,
   pageTitle,
+  segment,
+  segmented,
 } from "./ui";
 
-export function Details({ id }: { id: string }) {
+/** A scrape's page. `initialJob` is the job as the server loaded it, when it could. */
+export function Details({ id, initialJob }: { id: string; initialJob?: JobResponse }) {
   const router = useRouter();
   const capabilities = useCapabilities();
   const searchEnabled = capabilities.search.enabled;
@@ -34,7 +40,7 @@ export function Details({ id }: { id: string }) {
     error: loadError,
     loading,
     retry: retryLoad,
-  } = usePolled(() => api<JobResponse>(`scrape/${id}`), active, [id]);
+  } = usePolled(() => api<JobResponse>(`scrape/${id}`), active, [id], initialJob);
   // The Markdown, once the job has completed.
   const completed = job?.status === "completed";
   const {
@@ -52,15 +58,23 @@ export function Details({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
+  // Scraped Markdown, rendered or as plain text.
+  const [view, setView] = useState<"preview" | "raw">("preview");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // Says when the job moves on (queued, running, done or failed), for screen readers.
+  const [announcement, setAnnouncement] = useState("");
+  const status = job?.status;
+  const lastStatus = useRef(status);
+  useEffect(() => {
+    if (!status) return;
+    if (lastStatus.current && lastStatus.current !== status) setAnnouncement(statusMessage(status));
+    lastStatus.current = status;
+  }, [status]);
 
   async function remove() {
-    if (!job) return;
-    const name = job.title || job.fileName || job.url;
-    const what = job.kind === "upload" ? "its Markdown, the uploaded file" : "its Markdown";
-    if (!window.confirm(`Delete “${name}”?\n\nThis removes ${what} and any chats about it. It can't be undone.`))
-      return;
+    setConfirmingDelete(false);
     setDeleting(true);
     setDeleteError("");
     try {
@@ -92,27 +106,37 @@ export function Details({ id }: { id: string }) {
       setCopyError("Unable to copy. You can download the Markdown instead.");
     }
   }
-  const lineCount = markdown ? markdown.split("\n").length : 0;
-  const charCount = markdown ? markdown.length : 0;
+  // Counted once per page of Markdown, not on every render.
+  const { lineCount, charCount } = useMemo(
+    () => ({ lineCount: markdown ? markdown.split("\n").length : 0, charCount: markdown?.length ?? 0 }),
+    [markdown],
+  );
 
   const toolbarLabel = "max-md:sr-only";
   const chatNoun = job?.kind === "crawl" ? "website" : job?.kind === "upload" ? "file" : "page";
 
   return (
     <>
+      <p className="sr-only" role="status">
+        {announcement}
+      </p>
+
       <Link className={`${backLink} mb-6`} href="/scrapes">
         <Icon name="back" size={15} /> All scrapes
       </Link>
 
       <div className="mb-8 flex items-start justify-between gap-6 max-sm:flex-col max-sm:gap-3">
         <div className="min-w-0">
-          <h1 className={`${pageTitle} wrap-anywhere`}>{job?.title || job?.fileName || "Scrape details"}</h1>
+          <h1 className={`${pageTitle} wrap-anywhere`}>
+            {/* The URL is shown just below, so an untitled scrape keeps a generic heading. */}
+            {job?.title || job?.fileName || "Scrape details"}
+          </h1>
           {job?.kind === "upload" ? (
             <p className="mt-2 inline-flex items-center gap-1.5 text-sm wrap-anywhere text-slate-500">
               <Icon name="upload" size={14} />
               {/* The title is usually the file name already; don't repeat it. */}
               {job.title && job.title !== job.fileName ? job.fileName : "Uploaded file"}
-              {job.fileSize !== null && <span className="text-slate-400">· File size {fileSize(job.fileSize)}</span>}
+              {job.fileSize !== null && <span className="text-slate-500">· File size {fileSize(job.fileSize)}</span>}
             </p>
           ) : (
             job?.url && (
@@ -153,11 +177,11 @@ export function Details({ id }: { id: string }) {
                   "Pages collected",
                   <>
                     {job.pageCount}
-                    {job.pageTotal > 0 && <span className="font-normal text-slate-400"> / {job.pageTotal}</span>}
+                    {job.pageTotal > 0 && <span className="font-normal text-slate-500"> / {job.pageTotal}</span>}
                   </>,
                 ],
                 ["database", "Markdown size", job.sizeBytes === null ? "—" : fileSize(job.sizeBytes)],
-                ["clock", "Created", date(job.createdAt)],
+                ["clock", "Created", <LocalDate key="created" value={job.createdAt} />],
               ] as const
             ).map(([icon, label, value]) => (
               <div key={label} className={`${card} px-5 py-4 max-md:px-4 max-md:py-3.5`}>
@@ -170,7 +194,7 @@ export function Details({ id }: { id: string }) {
           </dl>
 
           {active(job) && (
-            <div className={`${alert("info", "center")} mb-6`} role="status">
+            <div className={`${alert("info", "center")} mb-6`}>
               <span className={pageLoader} />
               <div>
                 <strong className="font-semibold">
@@ -224,7 +248,21 @@ export function Details({ id }: { id: string }) {
                 </p>
               </div>
               {markdown !== null && (
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <fieldset className={segmented}>
+                    <legend className="sr-only">Show the Markdown</legend>
+                    {(["preview", "raw"] as const).map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        aria-pressed={view === option}
+                        className={segment(view === option)}
+                        onClick={() => setView(option)}
+                      >
+                        {option === "preview" ? "Preview" : "Raw"}
+                      </button>
+                    ))}
+                  </fieldset>
                   {answersEnabled ? (
                     <Link
                       href={`/ask?scrape=${id}`}
@@ -272,7 +310,11 @@ export function Details({ id }: { id: string }) {
               </div>
             )}
 
-            {markdown !== null ? (
+            {markdown !== null && view === "preview" ? (
+              <div className="max-h-[650px] overflow-auto px-6 py-5 max-md:px-4">
+                <MarkdownDocument text={markdown} />
+              </div>
+            ) : markdown !== null ? (
               <pre className="max-h-[650px] overflow-auto bg-slate-50/60 px-6 py-5 font-mono text-[12.5px] leading-[1.8] whitespace-pre-wrap wrap-anywhere text-slate-700 max-md:px-4 max-md:text-xs">
                 {markdown}
               </pre>
@@ -285,18 +327,22 @@ export function Details({ id }: { id: string }) {
             )}
           </section>
 
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-500">
             <span>
               Job ID <code className={`${inlineCode} ml-1`}>{job.id}</code>
             </span>
             <span>Attempts: {job.attempts}</span>
-            {job.finishedAt && <span>Finished {date(job.finishedAt)}</span>}
+            {job.finishedAt && (
+              <span>
+                Finished <LocalDate value={job.finishedAt} />
+              </span>
+            )}
             {/* A running scrape can't be deleted until it finishes. */}
             {job.status !== "running" && (
               <button
                 type="button"
                 className={`${btn("danger", "sm")} ml-auto max-sm:ml-0`}
-                onClick={() => void remove()}
+                onClick={() => setConfirmingDelete(true)}
                 disabled={deleting}
               >
                 <Icon name="trash" size={14} /> {deleting ? "Deleting…" : "Delete"}
@@ -304,8 +350,30 @@ export function Details({ id }: { id: string }) {
             )}
           </div>
           {deleteError && <Alert className="mt-3">{deleteError}</Alert>}
+          <ConfirmDialog
+            open={confirmingDelete}
+            title={`Delete “${jobName(job)}”?`}
+            onConfirm={() => void remove()}
+            onCancel={() => setConfirmingDelete(false)}
+          >
+            This removes {job.kind === "upload" ? "its Markdown, the uploaded file" : "its Markdown"} and any chats
+            about it. It can't be undone.
+          </ConfirmDialog>
         </>
       )}
     </>
   );
+}
+
+function statusMessage(status: JobResponse["status"]) {
+  switch (status) {
+    case "queued":
+      return "Your scrape is waiting in the queue.";
+    case "running":
+      return "Extracting content…";
+    case "completed":
+      return "Scrape complete. The Markdown is ready.";
+    case "failed":
+      return "This scrape didn’t finish.";
+  }
 }

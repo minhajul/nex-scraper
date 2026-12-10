@@ -1,12 +1,19 @@
+import type { Readable } from 'node:stream';
 import {
   CreateBucketCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
-  PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { Upload } from '@aws-sdk/lib-storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+
+/**
+ * Longest one file may take to store. A file streams in at the uploader's
+ * speed, so this is generous: 25 MB over a slow connection.
+ */
+const PUT_TIMEOUT_MS = 10 * 60_000;
 
 export interface StorageConfig {
   endpoint: string;
@@ -64,12 +71,25 @@ export class StorageClient {
     return this.bucketReady;
   }
 
-  async put(key: string, body: Buffer, contentType: string): Promise<void> {
+  /**
+   * Stores a file as it arrives, without holding it all in memory: up to one
+   * 5 MB part is buffered at a time. If the body fails (an error, or the
+   * caller destroys it), nothing is left stored.
+   */
+  async put(key: string, body: Readable | Buffer, contentType: string): Promise<void> {
     await this.ensureBucket();
-    await this.s3.send(
-      new PutObjectCommand({ Bucket: this.config.bucket, Key: key, Body: body, ContentType: contentType }),
-      { abortSignal: AbortSignal.timeout(60_000) },
-    );
+    const upload = new Upload({
+      client: this.s3,
+      params: { Bucket: this.config.bucket, Key: key, Body: body, ContentType: contentType },
+      queueSize: 1,
+      leavePartsOnError: false,
+    });
+    const timer = setTimeout(() => void upload.abort(), PUT_TIMEOUT_MS);
+    try {
+      await upload.done();
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async getText(key: string): Promise<string> {
