@@ -20,6 +20,17 @@ function apiGet(path: string, cookie: string, timeoutMs: number): Promise<Respon
   });
 }
 
+/** The signed-in user, or null when signed out or the API can't be reached (for public pages). */
+export async function currentUser(): Promise<User | null> {
+  const cookie = await browserCookies();
+  try {
+    const response = await apiGet("auth/me", cookie, 5_000);
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function requireUser(): Promise<User> {
   const cookie = await browserCookies();
   let response: Response;
