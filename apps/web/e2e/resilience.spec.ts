@@ -1,9 +1,5 @@
 import { expect, test } from "@playwright/test";
-
-// A throwaway account; `make e2e` removes accounts like this one after the run.
-// Unique per test file: specs load in the same millisecond.
-const email = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
-const password = "correct-horse-battery";
+import { signUp } from "./account";
 
 test("the dashboard shows a failed list as an error, then recovers on its own", async ({ page }) => {
   // Listing scrapes fails like a gateway with the API down, until the error has been seen.
@@ -14,11 +10,7 @@ test("the dashboard shows a failed list as an error, then recovers on its own", 
       : route.continue(),
   );
 
-  await page.goto("/register");
-  await page.getByLabel("Email address").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await signUp(page);
 
   // An outage is not an empty account, and it stays out of the URL form.
   await expect(page.getByText("We couldn’t load your scrapes")).toBeVisible();

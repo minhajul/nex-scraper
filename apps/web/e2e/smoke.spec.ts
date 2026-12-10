@@ -1,17 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { signUp } from "./account";
 
-// A throwaway account; `make e2e` removes accounts like this one after the run.
-// Unique per test file: specs load in the same millisecond.
-const email = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
-const password = "correct-horse-battery";
 const exampleText = "This domain is for use in documentation examples";
 
 test("sign up, scrape a page, find it, delete it and sign out", async ({ page }) => {
-  await page.goto("/register");
-  await page.getByLabel("Email address").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await signUp(page);
 
   // Submitting opens the scrape's page, which polls until the job completes and then shows its Markdown.
   await page.getByPlaceholder("https://example.com/docs").fill("https://example.com/");
