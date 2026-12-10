@@ -15,6 +15,17 @@ SERVICE ?= web
 API_URL ?= http://localhost:3000
 BACKUP_DIR ?= backups
 
+# $(call pg,EXEC FLAGS,COMMAND) [DB] runs a Postgres client in the postgres pod as the pod's
+# POSTGRES_USER, against DB or else the pod's POSTGRES_DB.
+pg = $(KUBECTL) exec $(1) deployment/postgres -- sh -c '$(2) -U "$$POSTGRES_USER" -d "$${1:-$$POSTGRES_DB}"' sh
+# $(call confirm,ACCEPT,ABORTED) is the confirmation of a recipe that replaces or deletes data:
+# unless CONFIRM=yes, it runs the recipe's shell function question to say what will happen, reads
+# a reply and exits with the message ABORTED unless the reply matches the case pattern ACCEPT.
+confirm = if [ '$(CONFIRM)' != yes ]; then \
+  question; answer=; read -r answer || true; \
+  case "$$answer" in $(1)) ;; *) printf '%s\n' '$(2)' >&2; exit 1 ;; esac; \
+fi
+
 DEPLOYMENT_web := nex-web
 DEPLOYMENT_api := nestjs-api
 DEPLOYMENT_worker := scraper-worker
@@ -114,7 +125,7 @@ e2e: cluster-guard $(WEB_DIR)/node_modules/.package-lock.json
 	cd $(WEB_DIR) && npx playwright install chromium >/dev/null
 	@status=0; BASE_URL=$(API_URL) $(WEB_NPM) run e2e || status=$$?; \
 	printf '%s\n' "DELETE FROM users WHERE email LIKE 'e2e-%@example.test';" | \
-	  $(KUBECTL) exec -i deployment/postgres -- sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -q -v ON_ERROR_STOP=1'; \
+	  $(call pg,-i,psql -q -v ON_ERROR_STOP=1); \
 	exit $$status
 
 image:
@@ -154,7 +165,7 @@ forward: cluster-guard
 	$(KUBECTL) port-forward deployment/$(DEPLOYMENT_$(SERVICE)) $(LOCAL_PORT):$(PORT_$(SERVICE))
 
 psql: cluster-guard
-	$(KUBECTL) exec -it deployment/postgres -- sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+	$(call pg,-it,psql)
 
 # Writes a pg_dump custom-format archive and a tarball of the RustFS volume (/data in
 # k8s/rustfs.yaml), streamed from the pods. Each file is written under a temporary name and
@@ -164,7 +175,7 @@ backup: cluster-guard
 	db='$(BACKUP_DIR)'/nex-$$stamp.dump; files='$(BACKUP_DIR)'/rustfs-$$stamp.tar.gz; \
 	trap 'rm -f "$$db.partial" "$$files.partial"' EXIT; \
 	printf '==> Dumping the database to %s\n' "$$db"; \
-	$(KUBECTL) exec deployment/postgres -- sh -c 'pg_dump -Fc -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"' > "$$db.partial"; \
+	$(call pg,,pg_dump -Fc) > "$$db.partial"; \
 	mv "$$db.partial" "$$db"; \
 	printf '==> Archiving uploads to %s\n' "$$files"; \
 	$(KUBECTL) exec deployment/rustfs -- tar -czf - -C /data . > "$$files.partial"; \
@@ -178,17 +189,16 @@ restore: cluster-guard
 	@set -e; dump='$(FILE)'; uploads='$(RUSTFS_FILE)'; db='$(DB)'; \
 	for f in $$dump $$uploads; do [ -s "$$f" ] || { printf 'Error: %s is missing or empty.\n' "$$f" >&2; exit 1; }; done; \
 	if [ -n "$$dump" ] && [ -z "$$db" ]; then db="$$($(KUBECTL) exec deployment/postgres -- printenv POSTGRES_DB)"; fi; \
-	if [ '$(CONFIRM)' != yes ]; then \
+	question() { \
 	  printf 'In namespace "%s" on context "%s", this replaces:\n' '$(NAMESPACE)' '$(CONTEXT)'; \
 	  if [ -n "$$dump" ]; then printf '  database "%s" with %s\n' "$$db" "$$dump"; fi; \
 	  if [ -n "$$uploads" ]; then printf '  all uploads in RustFS with %s\n' "$$uploads"; fi; \
-	  printf 'Continue? [y/N] '; answer=; read -r answer || true; \
-	  case "$$answer" in y|Y|yes) ;; *) printf 'Aborted; nothing was changed.\n' >&2; exit 1 ;; esac; \
-	fi; \
+	  printf 'Continue? [y/N] '; \
+	}; \
+	$(call confirm,y|Y|yes,Aborted; nothing was changed.); \
 	if [ -n "$$dump" ]; then \
 	  printf '==> Restoring %s into database "%s"\n' "$$dump" "$$db"; \
-	  $(KUBECTL) exec -i deployment/postgres -- sh -c \
-	    'pg_restore --clean --if-exists --no-owner --single-transaction -U "$$POSTGRES_USER" -d "$$1"' sh "$$db" < "$$dump"; \
+	  $(call pg,-i,pg_restore --clean --if-exists --no-owner --single-transaction) "$$db" < "$$dump"; \
 	fi; \
 	if [ -n "$$uploads" ]; then \
 	  printf '==> Restoring uploads from %s\n' "$$uploads"; \
@@ -199,13 +209,12 @@ restore: cluster-guard
 	printf '==> Restored. Run make restart so the API and worker reconnect to the restored data.\n'
 
 destroy: cluster-guard
-	@if [ '$(CONFIRM)' != yes ]; then \
+	@question() { \
 	  printf 'This deletes namespace "%s" on context "%s": every pod, secret and both volumes,\n' '$(NAMESPACE)' '$(CONTEXT)'; \
 	  printf 'postgres-data (accounts, scrapes, chats) and rustfs-data (uploads). It cannot be undone.\n'; \
 	  printf 'Run make backup first to keep a copy.\nType the namespace name to confirm: '; \
-	  answer=; read -r answer || true; \
-	  [ "$$answer" = '$(NAMESPACE)' ] || { printf 'Aborted; nothing was deleted.\n' >&2; exit 1; }; \
-	fi
+	}; \
+	$(call confirm,'$(NAMESPACE)',Aborted; nothing was deleted.)
 	@printf '==> Tearing down Kubernetes namespace "%s" and all associated resources...\n' "$(NAMESPACE)"
 	$(KUBECTL) delete namespace $(NAMESPACE) --ignore-not-found=true
 	@printf '==> Namespace "%s" and all resources (pods, volumes, secrets) destroyed.\n' "$(NAMESPACE)"
