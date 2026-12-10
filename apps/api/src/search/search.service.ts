@@ -1,22 +1,9 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import type { SearchResponse, SearchResult } from '@nex/shared';
 import { JobsService } from '../scrape/jobs.service';
 import { plainText } from './plain-text';
 
-export interface SearchResultItem {
-  id: string;
-  score: number;
-  text: string;
-  jobId: string;
-  title: string;
-  url: string;
-}
-
-export interface SearchResponse {
-  query: string;
-  results: SearchResultItem[];
-}
-
-export interface MatchedPage extends SearchResultItem {
+export interface MatchedPage extends SearchResult {
   markdown: string;
 }
 
@@ -57,7 +44,7 @@ export class SearchService {
        FROM (${MATCH_SQL}) m ORDER BY m.score DESC, m.id::bigint DESC`,
       [ownerId, query, limit, []],
     );
-    return { query, results: rows.map(row => toItem(row, row.text)) };
+    return { query, results: rows.map((row) => toItem(row, row.text)) };
   }
 
   /** Full Markdown of the best-matching pages, for answering questions. */
@@ -67,7 +54,7 @@ export class SearchService {
        FROM (${MATCH_SQL}) m ORDER BY m.score DESC, m.id::bigint DESC`,
       [ownerId, query, limit, excludeIds],
     );
-    return rows.map(row => ({ ...toItem(row, row.text), markdown: row.markdown as string }));
+    return rows.map((row) => ({ ...toItem(row, row.text), markdown: row.markdown as string }));
   }
 
   /**
@@ -75,7 +62,13 @@ export class SearchService {
    * out `excludeIds`. Pages matching the query come first, the rest follow in
    * crawl order, so a chat about one scrape sees all of it when it fits.
    */
-  async jobPages(query: string, ownerId: string, jobId: string, limit: number, excludeIds: string[] = []): Promise<MatchedPage[]> {
+  async jobPages(
+    query: string,
+    ownerId: string,
+    jobId: string,
+    limit: number,
+    excludeIds: string[] = [],
+  ): Promise<MatchedPage[]> {
     const rows = await this.run(
       `SELECT p.id::text, p.job_id, p.title, p.url, p.markdown,
               COALESCE(ts_rank_cd(p.search, q.query, 1 | 32), 0) AS score,
@@ -90,7 +83,7 @@ export class SearchService {
        LIMIT $4`,
       [ownerId, query, jobId, limit, excludeIds],
     );
-    return rows.map(row => ({ ...toItem(row, row.text), markdown: row.markdown as string }));
+    return rows.map((row) => ({ ...toItem(row, row.text), markdown: row.markdown as string }));
   }
 
   /** The owner's pages with these ids, in the order given; unknown ids are skipped. */
@@ -101,8 +94,10 @@ export class SearchService {
        FROM pages p WHERE p.owner_id = $1 AND p.id::text = ANY($2::text[])`,
       [ownerId, ids],
     );
-    const byId = new Map(rows.map(row => [row.id as string, { ...toItem(row, row.text), markdown: row.markdown as string }]));
-    return ids.flatMap(id => byId.get(id) ?? []);
+    const byId = new Map(
+      rows.map((row) => [row.id as string, { ...toItem(row, row.text), markdown: row.markdown as string }]),
+    );
+    return ids.flatMap((id) => byId.get(id) ?? []);
   }
 
   private async run(sql: string, params: unknown[]): Promise<Record<string, unknown>[]> {
@@ -116,7 +111,7 @@ export class SearchService {
   }
 }
 
-function toItem(row: Record<string, unknown>, text: unknown): SearchResultItem {
+function toItem(row: Record<string, unknown>, text: unknown): SearchResult {
   return {
     id: row.id as string,
     score: Number(row.score),

@@ -15,7 +15,8 @@
     "strict": true,
     "strictPropertyInitialization": false,
     "forceConsistentCasingInFileNames": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "paths": { "@nex/shared": ["../../packages/shared/api.d.ts"] }
   },
   "include": ["src/**/*"],
   "exclude": ["node_modules", "dist"]

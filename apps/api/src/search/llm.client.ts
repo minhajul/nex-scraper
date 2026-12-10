@@ -4,7 +4,13 @@ import { plainText, readableMarkdown } from './plain-text';
 export const DEFAULT_ANSWER_MODEL = 'claude-opus-5-5';
 
 /** Models that accept the server-side refusal fallback (`fallbacks: "default"`). */
-const FALLBACK_MODELS = new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
+const FALLBACK_MODELS = new Set([
+  'claude-fable-5-2',
+  'claude-fable-5-1',
+  'claude-opus-5-5',
+  'claude-opus-5',
+  'claude-sonnet-5-5',
+]);
 
 /** Models that accept `output_config.effort`; older ones (e.g. Sonnet 4.5, Haiku 4.5) reject it. */
 const EFFORT_MODELS = /^claude-(fable|mythos|opus-5|opus-4-[5-8]|sonnet-5|sonnet-4-6|haiku-5)/;
@@ -67,14 +73,18 @@ export class ClaudeAnswerClient {
 
   async generate({ system, turns }: AnswerRequest): Promise<Answer> {
     const fallback = FALLBACK_MODELS.has(this.model);
-    const messages: Anthropic.Beta.Messages.BetaMessageParam[] = turns.flatMap(turn => [
+    const messages: Anthropic.Beta.Messages.BetaMessageParam[] = turns.flatMap((turn) => [
       {
         role: 'user' as const,
         content: [
-          ...turn.sources.map(source => ({
+          ...turn.sources.map((source) => ({
             type: 'document' as const,
             // Without image links and link URLs, so quoted passages read as sentences.
-            source: { type: 'text' as const, media_type: 'text/plain' as const, data: readableMarkdown(source.markdown) || source.markdown },
+            source: {
+              type: 'text' as const,
+              media_type: 'text/plain' as const,
+              data: readableMarkdown(source.markdown) || source.markdown,
+            },
             title: source.title,
             context: `URL: ${source.url}`,
             citations: { enabled: true },
@@ -87,17 +97,20 @@ export class ClaudeAnswerClient {
 
     // Streamed: a long answer over ~100k tokens of pages keeps the connection
     // busy instead of hitting a request timeout. One overall budget, no retry.
-    const stream = this.client.beta.messages.stream({
-      model: this.model,
-      max_tokens: 16000,
-      ...(EFFORT_MODELS.test(this.model) ? { output_config: { effort: 'medium' as const } } : {}),
-      // If a safety classifier declines, the API retries on a suitable model in the same call.
-      ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
-      // Caches the whole prompt; the next question in the chat reads the pages from cache.
-      cache_control: { type: 'ephemeral' },
-      system,
-      messages,
-    }, { signal: AbortSignal.timeout(ANSWER_BUDGET_MS) });
+    const stream = this.client.beta.messages.stream(
+      {
+        model: this.model,
+        max_tokens: 16000,
+        ...(EFFORT_MODELS.test(this.model) ? { output_config: { effort: 'medium' as const } } : {}),
+        // If a safety classifier declines, the API retries on a suitable model in the same call.
+        ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+        // Caches the whole prompt; the next question in the chat reads the pages from cache.
+        cache_control: { type: 'ephemeral' },
+        system,
+        messages,
+      },
+      { signal: AbortSignal.timeout(ANSWER_BUDGET_MS) },
+    );
     const response = await stream.finalMessage();
 
     if (response.stop_reason === 'refusal') {
@@ -120,7 +133,10 @@ export class ClaudeAnswerClient {
           quotes.set(citation.document_index, quote);
         }
       }
-      text += [...cited].sort((a, b) => a - b).map(index => `[${index + 1}]`).join('');
+      text += [...cited]
+        .sort((a, b) => a - b)
+        .map((index) => `[${index + 1}]`)
+        .join('');
     }
     text = text.trim();
     if (!text) throw new Error('Claude returned no answer text.');

@@ -1,12 +1,14 @@
 "use client";
+import type { JobAccepted, JobContent, JobResponse } from "@nex/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, Job, active, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
+import { active, api, date, fileSize, kindIcon, kindLabel } from "@/lib/client";
+import { usePolled } from "@/lib/use-polled";
 import { useCapabilities } from "./capabilities";
+import { Alert, EmptyState, Loading } from "./feedback";
 import { Icon } from "./icon";
 import { Status } from "./job-list";
-import { Alert, EmptyState, Loading } from "./feedback";
 import {
   alert,
   backLink,
@@ -26,13 +28,13 @@ export function Details({ id }: { id: string }) {
   const capabilities = useCapabilities();
   const searchEnabled = capabilities.search.enabled;
   const answersEnabled = capabilities.search.model !== null;
-  const [job, setJob] = useState<Job | null>(null);
+  const [version, setVersion] = useState(0);
+  const { data: job, error: loadError } = usePolled(() => api<JobResponse>(`scrape/${id}`), active, [id, version]);
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [contentError, setContentError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [version, setVersion] = useState(0);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
@@ -40,7 +42,8 @@ export function Details({ id }: { id: string }) {
     if (!job) return;
     const name = job.title || job.fileName || job.url;
     const what = job.kind === "upload" ? "its Markdown, the uploaded file" : "its Markdown";
-    if (!window.confirm(`Delete “${name}”?\n\nThis removes ${what} and any chats about it. It can't be undone.`)) return;
+    if (!window.confirm(`Delete “${name}”?\n\nThis removes ${what} and any chats about it. It can't be undone.`))
+      return;
     setDeleting(true);
     setDeleteError("");
     try {
@@ -51,45 +54,26 @@ export function Details({ id }: { id: string }) {
       setDeleting(false);
     }
   }
+  // The Markdown, once the job has completed.
+  const completed = job?.status === "completed";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is the reload button; it refetches the content too.
   useEffect(() => {
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    setError("");
-    setJob(null);
     setMarkdown(null);
     setContentError("");
-    async function load() {
-      try {
-        const result = await api<Job>(`scrape/${id}`);
-        if (cancelled) return;
-        setJob(result);
-        setError("");
-        if (active(result)) timer = setTimeout(load, 2500);
-        if (result.status === "completed") {
-          try {
-            const content = await api<{ markdown: string }>(
-              `scrape/${id}/content`,
-            );
-            if (!cancelled) setMarkdown(content.markdown);
-          } catch (error) {
-            if (!cancelled) setContentError((error as Error).message);
-          }
-        }
-      } catch (error) {
-        if (!cancelled) setError((error as Error).message);
-      }
-    }
-    void load();
+    if (!completed) return;
+    let cancelled = false;
+    api<JobContent>(`scrape/${id}/content`)
+      .then((content) => !cancelled && setMarkdown(content.markdown))
+      .catch((err: Error) => !cancelled && setContentError(err.message));
     return () => {
       cancelled = true;
-      clearTimeout(timer);
     };
-  }, [id, version]);
+  }, [id, version, completed]);
   async function retry() {
     setBusy(true);
     setError("");
     try {
-      const result = await api<Job>(`scrape/${id}/retry`, { method: "POST" });
+      const result = await api<JobAccepted>(`scrape/${id}/retry`, { method: "POST" });
       router.push(`/scrapes/${result.id}`);
     } catch (error) {
       setError((error as Error).message);
@@ -111,10 +95,7 @@ export function Details({ id }: { id: string }) {
   const toolbarLabel = "max-md:sr-only";
   const chatNoun = job?.kind === "crawl" ? "website" : job?.kind === "upload" ? "file" : "page";
   const reload = (
-    <button
-      className={btn("secondary", "sm")}
-      onClick={() => setVersion((v) => v + 1)}
-    >
+    <button type="button" className={btn("secondary", "sm")} onClick={() => setVersion((v) => v + 1)}>
       Try again
     </button>
   );
@@ -127,9 +108,7 @@ export function Details({ id }: { id: string }) {
 
       <div className="mb-8 flex items-start justify-between gap-6 max-sm:flex-col max-sm:gap-3">
         <div className="min-w-0">
-          <h1 className={`${pageTitle} wrap-anywhere`}>
-            {job?.title || job?.fileName || "Scrape details"}
-          </h1>
+          <h1 className={`${pageTitle} wrap-anywhere`}>{job?.title || job?.fileName || "Scrape details"}</h1>
           {job?.kind === "upload" ? (
             <p className="mt-2 inline-flex items-center gap-1.5 text-sm wrap-anywhere text-slate-500">
               <Icon name="upload" size={14} />
@@ -137,27 +116,29 @@ export function Details({ id }: { id: string }) {
               {job.title && job.title !== job.fileName ? job.fileName : "Uploaded file"}
               {job.fileSize !== null && <span className="text-slate-400">· File size {fileSize(job.fileSize)}</span>}
             </p>
-          ) : job?.url && (
-            <a
-              className="mt-2 inline-flex items-center gap-1.5 text-sm wrap-anywhere text-slate-500 transition-colors hover:text-brand-600"
-              href={job.url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {job.url} <Icon name="external" size={14} />
-            </a>
+          ) : (
+            job?.url && (
+              <a
+                className="mt-2 inline-flex items-center gap-1.5 text-sm wrap-anywhere text-slate-500 transition-colors hover:text-brand-600"
+                href={job.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {job.url} <Icon name="external" size={14} />
+              </a>
+            )
           )}
         </div>
         {job && <Status status={job.status} className="mt-1.5" />}
       </div>
 
-      {error && (
+      {(error || loadError) && (
         <Alert className="mb-6" action={reload}>
-          {error}
+          {error || loadError}
         </Alert>
       )}
 
-      {!job && !error && (
+      {!job && !error && !loadError && (
         <div className={card}>
           <Loading label="Loading scrape details…" />
         </div>
@@ -169,14 +150,14 @@ export function Details({ id }: { id: string }) {
             {(
               [
                 [kindIcon(job.kind), "Collection type", kindLabel(job.kind)],
-                ["files", "Pages collected", (
+                [
+                  "files",
+                  "Pages collected",
                   <>
                     {job.pageCount}
-                    {job.pageTotal > 0 && (
-                      <span className="font-normal text-slate-400"> / {job.pageTotal}</span>
-                    )}
-                  </>
-                )],
+                    {job.pageTotal > 0 && <span className="font-normal text-slate-400"> / {job.pageTotal}</span>}
+                  </>,
+                ],
                 ["database", "Markdown size", job.sizeBytes === null ? "—" : fileSize(job.sizeBytes)],
                 ["clock", "Created", date(job.createdAt)],
               ] as const
@@ -185,9 +166,7 @@ export function Details({ id }: { id: string }) {
                 <dt className="flex items-center gap-1.5 text-xs text-slate-500">
                   <Icon name={icon} size={14} /> {label}
                 </dt>
-                <dd className="mt-1.5 text-[15px] font-semibold text-slate-900 max-md:text-sm">
-                  {value}
-                </dd>
+                <dd className="mt-1.5 text-[15px] font-semibold text-slate-900 max-md:text-sm">{value}</dd>
               </div>
             ))}
           </dl>
@@ -197,14 +176,11 @@ export function Details({ id }: { id: string }) {
               <span className={pageLoader} />
               <div>
                 <strong className="font-semibold">
-                  {job.status === "queued"
-                    ? "Your scrape is waiting in the queue."
-                    : "Extracting content…"}
+                  {job.status === "queued" ? "Your scrape is waiting in the queue." : "Extracting content…"}
                 </strong>
                 <p className="mt-0.5 text-xs text-brand-700/80">
-                  This page updates on its own. The Markdown is saved to your
-                  library{answersEnabled && " and ready for questions"} when
-                  it’s ready.
+                  This page updates on its own. The Markdown is saved to your library
+                  {answersEnabled && " and ready for questions"} when it’s ready.
                 </p>
               </div>
             </div>
@@ -217,19 +193,16 @@ export function Details({ id }: { id: string }) {
                   <Icon name="alert" size={18} />
                 </span>
                 <div>
-                  <h2 className="text-base font-semibold text-rose-900">
-                    This scrape didn’t finish
-                  </h2>
+                  <h2 className="text-base font-semibold text-rose-900">This scrape didn’t finish</h2>
                   <p className="mt-1 text-[13px] wrap-anywhere text-rose-700">
                     {job.error || "The scrape could not be completed."}
                   </p>
                   <p className="mt-2 text-xs text-rose-600/80">
-                    Retrying starts a new scrape and keeps this one in your
-                    history.
+                    Retrying starts a new scrape and keeps this one in your history.
                   </p>
                 </div>
               </div>
-              <button className={btn("primary")} onClick={retry} disabled={busy}>
+              <button type="button" className={btn("primary")} onClick={retry} disabled={busy}>
                 <Icon name="retry" size={16} />
                 {busy ? "Retrying…" : "Retry scrape"}
               </button>
@@ -265,13 +238,15 @@ export function Details({ id }: { id: string }) {
                       <span className="md:hidden">Chat</span>
                       <span className="max-md:hidden">Chat with this {chatNoun}</span>
                     </Link>
-                  ) : searchEnabled && (
-                    <Link href="/ask" className={btn("secondary", "toolbar")} title="Search your scrapes">
-                      <Icon name="search" size={15} />
-                      <span className={toolbarLabel}>Search</span>
-                    </Link>
+                  ) : (
+                    searchEnabled && (
+                      <Link href="/ask" className={btn("secondary", "toolbar")} title="Search your scrapes">
+                        <Icon name="search" size={15} />
+                        <span className={toolbarLabel}>Search</span>
+                      </Link>
+                    )
                   )}
-                  <button className={btn("secondary", "toolbar")} onClick={copy} title="Copy Markdown">
+                  <button type="button" className={btn("secondary", "toolbar")} onClick={copy} title="Copy Markdown">
                     <Icon name={copied ? "check" : "copy"} size={15} />
                     <span className={toolbarLabel}>{copied ? "Copied" : "Copy"}</span>
                   </button>
@@ -308,10 +283,7 @@ export function Details({ id }: { id: string }) {
 
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-400">
             <span>
-              Job ID{" "}
-              <code className={`${inlineCode} ml-1`}>
-                {job.id}
-              </code>
+              Job ID <code className={`${inlineCode} ml-1`}>{job.id}</code>
             </span>
             <span>Attempts: {job.attempts}</span>
             {job.finishedAt && <span>Finished {date(job.finishedAt)}</span>}

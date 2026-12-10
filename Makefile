@@ -7,7 +7,6 @@ NAMESPACE ?= nex-scraper
 IMAGE ?= nex-scraper-api:0.1.0
 SERVICE ?= web
 API_URL ?= http://localhost:3000
-API_KEY ?=
 
 DEPLOYMENT_web := nex-web
 DEPLOYMENT_api := nestjs-api
@@ -24,14 +23,13 @@ PORT_storage := 9000
 LOCAL_PORT ?= $(PORT_$(SERVICE))
 
 .DEFAULT_GOAL := help
-.PHONY: help run key install dev dev-api dev-worker build start clean test image deploy status restart logs forward psql scrape destroy secrets
+.PHONY: help run install dev dev-api dev-worker build start clean test e2e lint format image deploy status restart logs forward psql scrape destroy secrets
 
 help:
 	@printf '%s\n' \
 	  'Quick start' \
 	  '  make run                 Build, deploy and open localhost:3000' \
-	  '  make scrape URL=...      Submit a scrape (key read from Kubernetes)' \
-	  '  make key                 Show the API key' \
+	  '  make scrape URL=... EMAIL=...  Submit a scrape as your account (asks for the password)' \
 	  '' 'Local development' \
 	  '  make install             Install locked dependencies' \
 	  '  make dev                 Start Next.js (API at localhost:3001)' \
@@ -41,6 +39,8 @@ help:
 	  '  make clean               Remove build output' \
 	  '' 'Checks' \
 	  '  make test                Run focused tests' \
+	  '  make e2e                 Browser smoke test against localhost:3000 (needs make run or make forward)' \
+	  '  make lint / format       Check / fix formatting and lint (Biome)' \
 	  '' 'Deployment' \
 	  '  make secrets             Apply credentials from k8s/secrets.local.yaml' \
 	  '  make image               Build image (IMAGE=name:tag)' \
@@ -85,15 +85,29 @@ test: $(APP_DIR)/node_modules/.package-lock.json $(WEB_DIR)/node_modules/.packag
 	$(NPM) test
 	$(WEB_NPM) run typecheck
 
+node_modules/.package-lock.json: package-lock.json
+	npm ci --no-fund --no-audit
+
+lint: node_modules/.package-lock.json
+	npx biome check .
+
+format: node_modules/.package-lock.json
+	npx biome check --write .
+
+# Signs up a throwaway e2e-*@example.test account per run, then deletes those accounts and their scrapes.
+e2e: $(WEB_DIR)/node_modules/.package-lock.json
+	cd $(WEB_DIR) && npx playwright install chromium >/dev/null
+	@status=0; BASE_URL=$(API_URL) $(WEB_NPM) run e2e || status=$$?; \
+	kubectl -n $(NAMESPACE) exec deployment/postgres -- psql -U postgres -d nex_scraper -qc \
+	  "DELETE FROM users WHERE email LIKE 'e2e-%@example.test'"; \
+	exit $$status
+
 image:
-	docker build -t $(IMAGE) $(APP_DIR)
-	docker build -t $(WEB_IMAGE) $(WEB_DIR)
+	docker build -t $(IMAGE) -f $(APP_DIR)/Dockerfile .
+	docker build -t $(WEB_IMAGE) -f $(WEB_DIR)/Dockerfile .
 
 run:
 	./deploy.sh run
-
-key:
-	@kubectl -n $(NAMESPACE) get secret api-auth -o go-template='{{index .data "API_KEY" | base64decode}}{{"\n"}}'
 
 secrets:
 	@if [ ! -f k8s/secrets.local.yaml ]; then \
@@ -133,14 +147,19 @@ destroy:
 	@printf '==> Namespace "%s" and all resources (pods, volumes, secrets) destroyed.\n' "$(NAMESPACE)"
 
 scrape: export REQUEST_URL := $(value URL)
-scrape: export REQUEST_API_KEY := $(value API_KEY)
+scrape: export REQUEST_EMAIL := $(value EMAIL)
+scrape: export REQUEST_PASSWORD := $(value PASSWORD)
 scrape: export REQUEST_API_URL := $(value API_URL)
 scrape:
-	$(if $(strip $(value URL)),,$(error URL is required, e.g. make scrape URL=https://example.com))
-	@if [ -z "$$REQUEST_API_KEY" ]; then \
-	  REQUEST_API_KEY=$$(kubectl -n $(NAMESPACE) get secret api-auth -o go-template='{{index .data "API_KEY" | base64decode}}') || exit 1; \
+	$(if $(strip $(value URL)),,$(error URL is required, e.g. make scrape URL=https://example.com EMAIL=you@example.com))
+	$(if $(strip $(value EMAIL)),,$(error EMAIL is required: the account to scrape as))
+	@set -e; base="$${REQUEST_API_URL%/}"; jar="$$(mktemp)"; trap 'rm -f "$$jar"' EXIT; \
+	if [ -z "$$REQUEST_PASSWORD" ]; then \
+	  printf 'Password for %s: ' "$$REQUEST_EMAIL" >&2; stty -echo; IFS= read -r REQUEST_PASSWORD; stty echo; printf '\n' >&2; \
 	fi; \
+	login="$$(node -e 'process.stdout.write(JSON.stringify({email: process.env.REQUEST_EMAIL, password: process.env.REQUEST_PASSWORD}))' | \
+	  curl --fail-with-body --silent --show-error --cookie-jar "$$jar" --request POST "$$base/api/auth/login" \
+	    --header 'Content-Type: application/json' --header "Origin: $$base" --data-binary @-)" || { printf '%s\n' "$$login" >&2; exit 1; }; \
 	node -e 'process.stdout.write(JSON.stringify({url: process.env.REQUEST_URL}))' | \
-	  curl --fail-with-body --silent --show-error --request POST "$${REQUEST_API_URL%/}/api/scrape" \
-	    --header 'Content-Type: application/json' --header "Authorization: Bearer $$REQUEST_API_KEY" \
-	    --data-binary @- --write-out '\n'
+	  curl --fail-with-body --silent --show-error --cookie "$$jar" --request POST "$$base/api/scrape" \
+	    --header 'Content-Type: application/json' --header "Origin: $$base" --data-binary @- --write-out '\n'

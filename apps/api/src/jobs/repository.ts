@@ -1,12 +1,12 @@
-import { Pool, PoolClient } from "pg";
-import { STALE_JOB_SECONDS } from "./policy";
+import { Pool, PoolClient } from 'pg';
+import { STALE_JOB_SECONDS } from './policy';
 
-export type ScrapeJobStatus = "queued" | "running" | "completed" | "failed";
-export type ScrapeJobKind = "scrape" | "crawl" | "upload";
+export type ScrapeJobStatus = 'queued' | 'running' | 'completed' | 'failed';
+export type ScrapeJobKind = 'scrape' | 'crawl' | 'upload';
 
 export interface ScrapeJobRow {
   id: string;
-  ownerId: string | null;
+  ownerId: string;
   url: string;
   status: ScrapeJobStatus;
   kind: ScrapeJobKind;
@@ -47,10 +47,21 @@ export const JOBS_TABLE_DDL = `
   );
   CREATE TABLE IF NOT EXISTS jobs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL DEFAULT 'scrape'
+      CONSTRAINT jobs_kind_check CHECK (kind IN ('scrape', 'crawl', 'upload')),
     url TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'queued'
       CONSTRAINT jobs_status_check CHECK (status IN ('queued', 'running', 'completed', 'failed')),
     title TEXT,
+    page_count INTEGER NOT NULL DEFAULT 0,
+    page_total INTEGER NOT NULL DEFAULT 0,
+    warning TEXT,
+    -- For uploads: the original file name, its object key in RustFS, size and type.
+    file_name TEXT,
+    file_key TEXT,
+    file_size BIGINT,
+    file_type TEXT,
     size_bytes INTEGER,
     error TEXT,
     attempts INTEGER NOT NULL DEFAULT 0,
@@ -60,29 +71,9 @@ export const JOBS_TABLE_DDL = `
   );
   CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs (status);
   CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs (created_at DESC);
-  ALTER TABLE jobs
-    ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'scrape' CHECK (kind IN ('scrape', 'crawl', 'upload')),
-    ADD COLUMN IF NOT EXISTS page_count INTEGER NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS page_total INTEGER NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS warning TEXT,
-    ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id),
-    -- The scraped Markdown; all pages of a crawl combined.
-    ADD COLUMN IF NOT EXISTS markdown TEXT,
-    ADD COLUMN IF NOT EXISTS file_name TEXT,
-    ADD COLUMN IF NOT EXISTS file_key TEXT,
-    ADD COLUMN IF NOT EXISTS file_size BIGINT,
-    ADD COLUMN IF NOT EXISTS file_type TEXT;
-  -- Databases created before uploads only allowed scrape and crawl jobs.
-  DO $$ BEGIN
-    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'jobs'::regclass AND conname = 'jobs_kind_check'
-               AND pg_get_constraintdef(oid) NOT LIKE '%upload%') THEN
-      ALTER TABLE jobs DROP CONSTRAINT jobs_kind_check;
-      ALTER TABLE jobs ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('scrape', 'crawl', 'upload'));
-    END IF;
-  END $$;
   CREATE INDEX IF NOT EXISTS idx_jobs_owner_created ON jobs(owner_id, created_at DESC, id DESC);
-  UPDATE jobs SET page_count = 1, page_total = 1
-    WHERE kind = 'scrape' AND status = 'completed' AND page_total = 0;
+  -- The jobs table is the queue: workers claim the oldest queued row.
+  CREATE INDEX IF NOT EXISTS idx_jobs_queued ON jobs (created_at, id) WHERE status = 'queued';
   -- One row per scraped page of a user's job, searchable with Postgres full-text search.
   CREATE TABLE IF NOT EXISTS pages (
     id BIGSERIAL PRIMARY KEY,
@@ -124,20 +115,16 @@ export const JOBS_TABLE_DDL = `
   );
 `;
 
-const SCHEMA_LOCK_KEY = "nex-scraper:schema";
+const SCHEMA_LOCK_KEY = 'nex-scraper:schema';
 
 export async function ensureSchema(pool: Pool): Promise<void> {
   const client = await pool.connect();
   try {
-    await client.query(
-      `SELECT pg_advisory_lock(hashtext('${SCHEMA_LOCK_KEY}')::bigint)`,
-    );
+    await client.query(`SELECT pg_advisory_lock(hashtext('${SCHEMA_LOCK_KEY}')::bigint)`);
     try {
       await client.query(JOBS_TABLE_DDL);
     } finally {
-      await client.query(
-        `SELECT pg_advisory_unlock(hashtext('${SCHEMA_LOCK_KEY}')::bigint)`,
-      );
+      await client.query(`SELECT pg_advisory_unlock(hashtext('${SCHEMA_LOCK_KEY}')::bigint)`);
     }
   } finally {
     client.release();
@@ -145,12 +132,12 @@ export async function ensureSchema(pool: Pool): Promise<void> {
 }
 
 const COLUMNS =
-  "id, owner_id, url, status, kind, page_count, page_total, warning, title, file_name, file_key, file_size, file_type, size_bytes, error, attempts, created_at, updated_at, finished_at";
+  'id, owner_id, url, status, kind, page_count, page_total, warning, title, file_name, file_key, file_size, file_type, size_bytes, error, attempts, created_at, updated_at, finished_at';
 
 function mapRow(row: Record<string, unknown>): ScrapeJobRow {
   return {
     id: row.id as string,
-    ownerId: (row.owner_id as string | null) ?? null,
+    ownerId: row.owner_id as string,
     url: row.url as string,
     status: row.status as ScrapeJobStatus,
     kind: row.kind as ScrapeJobKind,
@@ -186,12 +173,12 @@ export interface StoredPage {
 }
 
 export interface CompletionResult {
-  /** The scraped Markdown; all pages of a crawl combined. */
-  markdown: string;
-  /** Pages saved for search and Q&A when the job belongs to a user. */
-  pages?: StoredPage[];
+  /** The job's content, none empty: one page for a single page or file, up to 25 for a crawl. */
+  pages: StoredPage[];
+  /** Size of the job's assembled Markdown (see jobMarkdown). */
+  sizeBytes: number;
   title?: string;
-  pageCount?: number;
+  /** Pages a crawl attempted; otherwise the stored pages. */
   pageTotal?: number;
   warning?: string;
 }
@@ -206,87 +193,78 @@ const capMessage = (text: string): string => text.slice(0, MAX_MESSAGE_LENGTH);
 export class JobsRepository {
   constructor(private readonly pool: Pool) {}
 
-  async createJob(
-    url: string,
-    client: Pool | PoolClient = this.pool,
-    kind: ScrapeJobKind = "scrape",
-    ownerId?: string,
-    file?: UploadedFile,
-  ): Promise<ScrapeJobRow> {
-    const result = await client.query(
+  async createJob(url: string, kind: ScrapeJobKind, ownerId: string, file?: UploadedFile): Promise<ScrapeJobRow> {
+    const result = await this.pool.query(
       `INSERT INTO jobs (url, kind, owner_id, file_name, file_key, file_size, file_type)
        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${COLUMNS}`,
-      [url, kind, ownerId ?? null, file?.name ?? null, file?.key ?? null, file?.size ?? null, file?.type ?? null],
+      [url, kind, ownerId, file?.name ?? null, file?.key ?? null, file?.size ?? null, file?.type ?? null],
     );
     return mapRow(result.rows[0]);
   }
 
-  async getJobById(id: string, ownerId?: string): Promise<ScrapeJobRow | null> {
-    const result = await this.pool.query(
-      `SELECT ${COLUMNS} FROM jobs WHERE id = $1 AND ($2::uuid IS NULL OR owner_id = $2)`,
-      [id, ownerId ?? null],
-    );
+  async getJobById(id: string, ownerId: string): Promise<ScrapeJobRow | null> {
+    const result = await this.pool.query(`SELECT ${COLUMNS} FROM jobs WHERE id = $1 AND owner_id = $2`, [id, ownerId]);
     return result.rows[0] ? mapRow(result.rows[0]) : null;
   }
 
-  async listRecentJobs(
-    ownerId?: string,
-    offset = 0,
-    limit = 25,
-  ): Promise<ScrapeJobRow[]> {
+  async listRecentJobs(ownerId: string, offset = 0, limit = 25): Promise<ScrapeJobRow[]> {
     const result = await this.pool.query(
-      `SELECT ${COLUMNS} FROM jobs WHERE ($1::uuid IS NULL OR owner_id = $1) ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
-      [ownerId ?? null, limit, offset],
+      `SELECT ${COLUMNS} FROM jobs WHERE owner_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
+      [ownerId, limit, offset],
     );
     return result.rows.map(mapRow);
   }
 
-  async claimJob(id: string): Promise<ScrapeJobRow | null> {
+  /**
+   * Marks the oldest queued job running and returns it, or null when none is queued.
+   * SKIP LOCKED lets several workers claim at once without ever taking the same job.
+   */
+  async claimNextJob(): Promise<ScrapeJobRow | null> {
     const result = await this.pool.query(
       `UPDATE jobs
        SET status = 'running', attempts = attempts + 1, error = NULL,
            finished_at = NULL, updated_at = now()
-       WHERE id = $1 AND status = 'queued'
+       WHERE id = (SELECT id FROM jobs WHERE status = 'queued'
+                   ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
        RETURNING ${COLUMNS}`,
-      [id],
     );
     return result.rows[0] ? mapRow(result.rows[0]) : null;
   }
 
-  async markCompleted(id: string, result: CompletionResult): Promise<boolean> {
+  /** Stores a running job's result; false when the job is no longer running. */
+  async markCompleted(id: string, ownerId: string, result: CompletionResult): Promise<boolean> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       // Indexing up to 25 large pages can take longer than the pool's 5s
       // statement timeout; failing here would discard a finished crawl.
       await client.query(`SET LOCAL statement_timeout = '${COMPLETION_TIMEOUT}'`);
-      const updated = await client.query<{ owner_id: string | null }>(
+      const updated = await client.query(
         `UPDATE jobs
          SET status = 'completed',
-             markdown = $2,
-             size_bytes = octet_length($2),
+             size_bytes = $2,
              title = $3,
              page_count = $4, page_total = $5, warning = $6,
              error = NULL,
              finished_at = now(),
              updated_at = now()
-         WHERE id = $1 AND status = 'running'
-         RETURNING owner_id`,
+         WHERE id = $1 AND status = 'running'`,
         [
           id,
-          withoutNul(result.markdown),
+          result.sizeBytes,
           result.title ? withoutNul(result.title) : null,
-          result.pageCount ?? 1,
-          result.pageTotal ?? 1,
+          result.pages.length,
+          result.pageTotal ?? result.pages.length,
           result.warning ? capMessage(withoutNul(result.warning)) : null,
         ],
       );
-      const ownerId = updated.rows[0]?.owner_id;
-      // Empty pages have nothing to search or cite, and Claude rejects empty documents.
-      const pages = result.pages?.filter(page => page.markdown.trim()) ?? [];
-      if (ownerId && pages.length) await insertPages(client, id, ownerId, pages);
+      if (updated.rowCount !== 1) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+      if (result.pages.length) await insertPages(client, id, ownerId, result.pages);
       await client.query('COMMIT');
-      return updated.rowCount === 1;
+      return true;
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
       throw error;
@@ -297,19 +275,23 @@ export class JobsRepository {
 
   /**
    * Deletes a job that isn't running, with its searchable pages and any chats
-   * about it (both by cascade). Returns null when there is no such job for the
-   * owner. `fileKey` is the job's uploaded file, `fileInUse` whether another
+   * about it (both by cascade). Returns null when the owner has no such job. `fileKey` is the job's uploaded file, `fileInUse` whether another
    * job (a retry of the same upload) still points at it.
    */
-  async deleteJob(id: string, ownerId?: string): Promise<null | { deleted: false; status: ScrapeJobStatus } | { deleted: true; fileKey: string | null; fileInUse: boolean }> {
+  async deleteJob(
+    id: string,
+    ownerId: string,
+  ): Promise<
+    null | { deleted: false; status: ScrapeJobStatus } | { deleted: true; fileKey: string | null; fileInUse: boolean }
+  > {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       // Locking the row keeps a worker from claiming the job while it is deleted.
-      const found = await client.query(
-        `SELECT status, file_key FROM jobs WHERE id = $1 AND ($2::uuid IS NULL OR owner_id = $2) FOR UPDATE`,
-        [id, ownerId ?? null],
-      );
+      const found = await client.query(`SELECT status, file_key FROM jobs WHERE id = $1 AND owner_id = $2 FOR UPDATE`, [
+        id,
+        ownerId,
+      ]);
       const job = found.rows[0];
       if (!job) {
         await client.query('ROLLBACK');
@@ -322,7 +304,8 @@ export class JobsRepository {
       await client.query(`DELETE FROM jobs WHERE id = $1`, [id]);
       const fileKey = (job.file_key as string | null) ?? null;
       const inUse = fileKey
-        ? (await client.query(`SELECT EXISTS (SELECT 1 FROM jobs WHERE file_key = $1) AS used`, [fileKey])).rows[0].used === true
+        ? (await client.query(`SELECT EXISTS (SELECT 1 FROM jobs WHERE file_key = $1) AS used`, [fileKey])).rows[0]
+            .used === true
         : false;
       await client.query('COMMIT');
       return { deleted: true, fileKey, fileInUse: inUse };
@@ -334,14 +317,27 @@ export class JobsRepository {
     }
   }
 
-  /** The Markdown of a job, if it exists and belongs to the owner (when given). */
-  async getMarkdown(id: string, ownerId?: string): Promise<{ status: ScrapeJobStatus; markdown: string | null } | null> {
+  /** A job's status and kind with its pages in order, if it exists and belongs to the owner. */
+  async getContent(
+    id: string,
+    ownerId: string,
+  ): Promise<{ status: ScrapeJobStatus; kind: ScrapeJobKind; pages: StoredPage[] } | null> {
     const result = await this.pool.query(
-      `SELECT status, markdown FROM jobs WHERE id = $1 AND ($2::uuid IS NULL OR owner_id = $2)`,
-      [id, ownerId ?? null],
+      `SELECT j.status, j.kind, p.url, p.title, p.markdown
+       FROM jobs j LEFT JOIN pages p ON p.job_id = j.id
+       WHERE j.id = $1 AND j.owner_id = $2
+       ORDER BY p.position`,
+      [id, ownerId],
     );
-    const row = result.rows[0];
-    return row ? { status: row.status, markdown: row.markdown ?? null } : null;
+    const [first] = result.rows;
+    if (!first) return null;
+    return {
+      status: first.status,
+      kind: first.kind,
+      pages: result.rows
+        .filter((row) => row.markdown !== null)
+        .map((row) => ({ url: row.url, title: row.title, markdown: row.markdown })),
+    };
   }
 
   async updateCrawlProgress(id: string, completed: number): Promise<void> {
@@ -350,8 +346,7 @@ export class JobsRepository {
        WHERE id = $1 AND status = 'running'`,
       [id, completed],
     );
-    if (result.rowCount !== 1)
-      throw new Error(`Job ${id} is no longer running`);
+    if (result.rowCount !== 1) throw new Error(`Job ${id} is no longer running`);
   }
 
   async markFailed(id: string, error: string): Promise<boolean> {
@@ -380,14 +375,24 @@ export class JobsRepository {
 }
 
 /** Postgres text cannot hold NUL characters, which scraped binary content sometimes contains. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: removing NUL is the point.
 const withoutNul = (text: string): string => text.replace(/\u0000/g, '');
 
-async function insertPages(client: Pool | PoolClient, jobId: string, ownerId: string, pages: StoredPage[]): Promise<void> {
+async function insertPages(
+  client: Pool | PoolClient,
+  jobId: string,
+  ownerId: string,
+  pages: StoredPage[],
+): Promise<void> {
   await client.query(
     `INSERT INTO pages (job_id, owner_id, position, url, title, markdown)
      SELECT $1, $2, p.position, p.url, p.title, p.markdown
      FROM unnest($3::text[], $4::text[], $5::text[]) WITH ORDINALITY AS p(url, title, markdown, position)
      ON CONFLICT (job_id, position) DO NOTHING`,
-    [jobId, ownerId, ...(['url', 'title', 'markdown'] as const).map(field => pages.map(page => withoutNul(page[field])))],
+    [
+      jobId,
+      ownerId,
+      ...(['url', 'title', 'markdown'] as const).map((field) => pages.map((page) => withoutNul(page[field]))),
+    ],
   );
 }

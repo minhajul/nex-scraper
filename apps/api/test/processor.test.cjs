@@ -3,20 +3,21 @@ const { test } = require('node:test');
 const { ScrapeProcessor } = require('../dist/processor');
 
 function fixture() {
-  const rows = new Map(['first', 'second'].map(id => [id, { id, url: 'https://example.com/', status: 'queued' }]));
+  const rows = new Map(['first', 'second'].map((id) => [id, { id, url: 'https://example.com/', status: 'queued' }]));
   const completions = [];
   let scrapes = 0;
   const repository = {
-    async claimJob(id) {
-      const row = rows.get(id);
-      if (!row || row.status !== 'queued') return null;
+    // Like the SQL: the oldest queued row is marked running and returned.
+    async claimNextJob() {
+      const row = [...rows.values()].find((r) => r.status === 'queued');
+      if (!row) return null;
       row.status = 'running';
       return row;
     },
-    async markCompleted(id, result) {
+    async markCompleted(id, ownerId, result) {
       const row = rows.get(id);
       if (row.status !== 'running') return false;
-      Object.assign(row, result, { status: 'completed' });
+      Object.assign(row, result, { status: 'completed', storedFor: ownerId });
       completions.push(id);
       return true;
     },
@@ -27,43 +28,72 @@ function fixture() {
       return true;
     },
   };
-  const firecrawl = { async scrapeMarkdown() { scrapes++; return { markdown: '# Result' }; } };
-  return { rows, completions, repository, firecrawl, get scrapes() { return scrapes; },
-    processor: new ScrapeProcessor(repository, firecrawl) };
+  const firecrawl = {
+    async scrapeMarkdown(url) {
+      scrapes++;
+      return { pages: [{ url, markdown: '# Result' }] };
+    },
+  };
+  return {
+    rows,
+    completions,
+    repository,
+    firecrawl,
+    get scrapes() {
+      return scrapes;
+    },
+    processor: new ScrapeProcessor(repository, firecrawl),
+  };
 }
 
-test('same URL uses distinct job keys and completed deliveries are skipped', async () => {
+test('queued jobs are claimed oldest first, each scraped once', async () => {
   const f = fixture();
-  await Promise.all([f.processor.process('first'), f.processor.process('second')]);
-  await f.processor.process('first');
-  assert.deepEqual(f.completions.sort(), ['first', 'second']);
-  assert.equal(f.rows.get('first').markdown, '# Result');
+  assert.equal(await f.processor.processNext(), true);
+  assert.deepEqual(f.completions, ['first']);
+  assert.equal(await f.processor.processNext(), true);
+  assert.equal(await f.processor.processNext(), false);
+  assert.deepEqual(f.completions, ['first', 'second']);
+  assert.equal(f.rows.get('first').pages[0].markdown, '# Result');
   assert.equal(f.scrapes, 2);
 });
 
-test('concurrent delivery of the same job only processes one claim', async () => {
+test('workers claiming at the same time never take the same job', async () => {
   const f = fixture();
-  await Promise.all([f.processor.process('first'), f.processor.process('first')]);
-  assert.equal(f.scrapes, 1);
-  assert.equal(f.completions.length, 1);
+  const worked = await Promise.all([f.processor.processNext(), f.processor.processNext(), f.processor.processNext()]);
+  assert.deepEqual(worked.sort(), [false, true, true]);
+  assert.equal(f.scrapes, 2);
+  assert.deepEqual(f.completions.sort(), ['first', 'second']);
 });
 
-test('failed jobs are terminal and do not scrape again', async () => {
+test('a failed job records its error and is not claimed again', async () => {
   const f = fixture();
-  f.repository.markCompleted = async () => { throw new Error('database unavailable'); };
-  await assert.rejects(f.processor.process('first'), /database unavailable/);
+  f.repository.markCompleted = async () => {
+    throw new Error('database unavailable');
+  };
+  assert.equal(await f.processor.processNext(), true);
   assert.equal(f.rows.get('first').status, 'failed');
-  await f.processor.process('first');
-  assert.equal(f.scrapes, 1);
+  assert.match(f.rows.get('first').error, /database unavailable/);
+  await f.processor.processNext();
+  assert.equal(f.rows.get('second').status, 'failed');
+  assert.equal(await f.processor.processNext(), false);
+  assert.equal(f.scrapes, 2);
+});
+
+test('claim errors are thrown for the worker loop to report', async () => {
+  const f = fixture();
+  f.repository.claimNextJob = async () => {
+    throw new Error('connection refused');
+  };
+  await assert.rejects(f.processor.processNext(), /connection refused/);
 });
 
 test('a late completion cannot overwrite a job already failed by recovery', async () => {
   const f = fixture();
   f.firecrawl.scrapeMarkdown = async () => {
     Object.assign(f.rows.get('first'), { status: 'failed', error: 'interrupted' });
-    return { markdown: '# Late' };
+    return { pages: [{ url: 'https://example.com/', markdown: '# Late' }] };
   };
-  await assert.rejects(f.processor.process('first'), /no longer running/);
+  await f.processor.processNext();
   assert.equal(f.rows.get('first').error, 'interrupted');
 });
 
@@ -71,50 +101,92 @@ test('website jobs record progress and save combined content with page details',
   const f = fixture();
   f.rows.get('first').kind = 'crawl';
   f.repository.updateCrawlProgress = async (id, completed) => {
-    assert.equal(id, 'first'); assert.equal(completed, 2);
+    assert.equal(id, 'first');
+    assert.equal(completed, 2);
   };
-  f.firecrawl.crawlMarkdown = async (url, progress) => {
+  f.firecrawl.crawlMarkdown = async (_url, progress) => {
     await progress(2);
-    return {markdown:'# Page one\n\n---\n\n# Page two',title:'Website',pageCount:2,pageTotal:3,warning:'One page failed'};
+    return {
+      pages: [
+        { url: 'https://example.com/', title: 'Page one', markdown: 'One' },
+        { url: 'https://example.com/2', title: 'Page two', markdown: 'Two' },
+      ],
+      title: 'Website',
+      pageCount: 2,
+      pageTotal: 3,
+      warning: 'One page failed',
+    };
   };
-  await f.processor.process('first');
-  assert.equal(f.scrapes,0);
-  assert.equal(f.rows.get('first').pageCount,2);
-  assert.equal(f.rows.get('first').warning,'One page failed');
-  assert.equal(f.rows.get('first').markdown,'# Page one\n\n---\n\n# Page two');
+  await f.processor.processNext();
+  assert.equal(f.scrapes, 0);
+  assert.equal(f.rows.get('first').pages.length, 2);
+  assert.equal(f.rows.get('first').warning, 'One page failed');
+  const combined =
+    '# Page one\n\nSource: https://example.com/\n\nOne\n\n---\n\n# Page two\n\nSource: https://example.com/2\n\nTwo';
+  assert.equal(f.rows.get('first').sizeBytes, Buffer.byteLength(combined));
 });
 
-test('crawl pages are passed to the repository to store for search', async () => {
+test('crawl pages are stored for their owner, without empty pages', async () => {
   const f = fixture();
   Object.assign(f.rows.get('first'), { kind: 'crawl', ownerId: 'alice' });
-  f.firecrawl.crawlMarkdown = async () => ({ markdown: 'Combined', pages: [
-    { url: 'https://example.com/', title: 'Home', markdown: 'Home content' },
-    { url: 'https://example.com/about', markdown: 'About content' },
-  ] });
-  await f.processor.process('first');
-  assert.equal(f.rows.get('first').markdown, 'Combined');
-  assert.deepEqual(f.rows.get('first').pages, [
+  f.firecrawl.crawlMarkdown = async () => ({
+    pages: [
+      { url: 'https://example.com/', title: 'Home', markdown: 'Home content' },
+      { url: 'https://example.com/empty', title: 'Empty', markdown: '  ' },
+      { url: 'https://example.com/about', markdown: 'About content' },
+    ],
+  });
+  await f.processor.processNext();
+  const row = f.rows.get('first');
+  assert.equal(row.storedFor, 'alice');
+  // Empty pages are dropped before the size is measured, so it matches the stored content.
+  assert.deepEqual(row.pages, [
     { url: 'https://example.com/', title: 'Home', markdown: 'Home content' },
     { url: 'https://example.com/about', title: 'https://example.com/about', markdown: 'About content' },
   ]);
+  assert.equal(
+    row.sizeBytes,
+    Buffer.byteLength(
+      '# Home\n\nSource: https://example.com/\n\nHome content\n\n---\n\n# https://example.com/about\n\nSource: https://example.com/about\n\nAbout content',
+    ),
+  );
 });
 
 test('a single-page scrape is stored as one page', async () => {
   const f = fixture();
   f.rows.get('first').ownerId = 'alice';
-  await f.processor.process('first');
-  assert.deepEqual(f.rows.get('first').pages, [{ url: 'https://example.com/', title: 'https://example.com/', markdown: '# Result' }]);
+  await f.processor.processNext();
+  assert.deepEqual(f.rows.get('first').pages, [
+    { url: 'https://example.com/', title: 'https://example.com/', markdown: '# Result' },
+  ]);
 });
 
 test('uploaded documents are converted through a signed link and stored under their file name', async () => {
   const f = fixture();
-  Object.assign(f.rows.get('first'), { kind: 'upload', ownerId: 'alice', url: 'Q3.pdf', fileName: 'Q3.pdf', fileKey: 'uploads/alice/x/Q3.pdf', fileType: 'application/pdf' });
+  Object.assign(f.rows.get('first'), {
+    kind: 'upload',
+    ownerId: 'alice',
+    url: 'Q3.pdf',
+    fileName: 'Q3.pdf',
+    fileKey: 'uploads/alice/x/Q3.pdf',
+    fileType: 'application/pdf',
+  });
   const signed = 'http://rustfs:9000/nex-uploads/uploads/alice/x/Q3.pdf?X-Amz-Signature=secret';
   const processor = new ScrapeProcessor(f.repository, f.firecrawl, {
-    storage: { signedGetUrl: async key => { assert.equal(key, 'uploads/alice/x/Q3.pdf'); return signed; } },
-    converter: { scrapeMarkdown: async url => { assert.equal(url, signed); return { markdown: '# Revenue', title: '' }; } },
+    storage: {
+      signedGetUrl: async (key) => {
+        assert.equal(key, 'uploads/alice/x/Q3.pdf');
+        return signed;
+      },
+    },
+    converter: {
+      scrapeMarkdown: async (url) => {
+        assert.equal(url, signed);
+        return { pages: [{ url, markdown: '# Revenue' }], title: '' };
+      },
+    },
   });
-  await processor.process('first');
+  await processor.processNext();
   const row = f.rows.get('first');
   assert.equal(row.status, 'completed');
   assert.equal(row.title, 'Q3.pdf');
@@ -123,22 +195,36 @@ test('uploaded documents are converted through a signed link and stored under th
 
 test('uploaded text is stored as-is, and conversion errors never show the signed link', async () => {
   const f = fixture();
-  Object.assign(f.rows.get('first'), { kind: 'upload', fileName: 'notes.md', fileKey: 'k1', fileType: 'text/markdown; charset=utf-8' });
-  Object.assign(f.rows.get('second'), { kind: 'upload', fileName: 'scan.pdf', fileKey: 'k2', fileType: 'application/pdf' });
+  Object.assign(f.rows.get('first'), {
+    kind: 'upload',
+    fileName: 'notes.md',
+    fileKey: 'k1',
+    fileType: 'text/markdown; charset=utf-8',
+  });
+  Object.assign(f.rows.get('second'), {
+    kind: 'upload',
+    fileName: 'scan.pdf',
+    fileKey: 'k2',
+    fileType: 'application/pdf',
+  });
   const signed = 'http://rustfs:9000/b/k2?X-Amz-Signature=secret';
   const processor = new ScrapeProcessor(f.repository, f.firecrawl, {
     storage: { getText: async () => '# Notes', signedGetUrl: async () => signed },
-    converter: { scrapeMarkdown: async url => { throw new Error(`Firecrawl found no readable text on ${url}`); } },
+    converter: {
+      scrapeMarkdown: async (url) => {
+        throw new Error(`Firecrawl found no readable text on ${url}`);
+      },
+    },
   });
-  await processor.process('first');
-  assert.equal(f.rows.get('first').markdown, '# Notes');
-  await assert.rejects(processor.process('second'));
+  await processor.processNext();
+  assert.equal(f.rows.get('first').pages[0].markdown, '# Notes');
+  await processor.processNext();
   assert.equal(f.rows.get('second').error, 'Firecrawl found no readable text on scan.pdf');
 });
 
 test('upload jobs fail clearly when the worker has no file conversion', async () => {
   const f = fixture();
   Object.assign(f.rows.get('first'), { kind: 'upload', fileName: 'a.pdf', fileKey: 'k', fileType: 'application/pdf' });
-  await assert.rejects(f.processor.process('first'));
+  await f.processor.processNext();
   assert.match(f.rows.get('first').error, /File conversion is not set up/);
 });

@@ -15,7 +15,11 @@ export interface StorageConfig {
   secretKey: string;
 }
 
-const clean = (value?: string) => value?.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim() || undefined;
+const clean = (value?: string) =>
+  value
+    ?.trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .trim() || undefined;
 
 /** RustFS settings from the environment, or undefined when uploads aren't set up. */
 export function readStorageConfig(env: Record<string, unknown>): StorageConfig | undefined {
@@ -24,7 +28,12 @@ export function readStorageConfig(env: Record<string, unknown>): StorageConfig |
   const accessKey = get('STORAGE_ACCESS_KEY');
   const secretKey = get('STORAGE_SECRET_KEY');
   if (!endpoint || !accessKey || !secretKey) return undefined;
-  return { endpoint: endpoint.replace(/\/+$/, ''), bucket: get('STORAGE_BUCKET') ?? 'nex-uploads', accessKey, secretKey };
+  return {
+    endpoint: endpoint.replace(/\/+$/, ''),
+    bucket: get('STORAGE_BUCKET') ?? 'nex-uploads',
+    accessKey,
+    secretKey,
+  };
 }
 
 /** Uploaded files in RustFS (S3-compatible), one bucket. */
@@ -78,7 +87,9 @@ export class StorageClient {
 
   /** A short-lived download link, for the converter to fetch the file. */
   signedGetUrl(key: string, expiresInSeconds = 600): Promise<string> {
-    return getSignedUrl(this.s3, new GetObjectCommand({ Bucket: this.config.bucket, Key: key }), { expiresIn: expiresInSeconds });
+    return getSignedUrl(this.s3, new GetObjectCommand({ Bucket: this.config.bucket, Key: key }), {
+      expiresIn: expiresInSeconds,
+    });
   }
 
   close(): void {

@@ -1,0 +1,323 @@
+"use client";
+import type { Answer, AskResponse, JobKind, JobResponse, SavedChat, SearchResponse } from "@nex/shared";
+import Link from "next/link";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { api } from "@/lib/client";
+import { Alert } from "../feedback";
+import { Icon } from "../icon";
+import { btn, loader, segment, segmented } from "../ui";
+import { EmptyState, LIBRARY_SUGGESTIONS, SCRAPE_SUGGESTIONS } from "./empty-state";
+import { AssistantMessage, AssistantShell, Passages, UserMessage } from "./messages";
+
+type Mode = "chat" | "search";
+
+/** A chat holds up to this many questions (the API's limit). */
+const MAX_CHAT_TURNS = 10;
+
+/** What a scrape-scoped chat is about, in words. */
+const scopeNoun = (kind: JobKind | null) =>
+  kind === "crawl" ? "website" : kind === "upload" ? "file" : kind === "scrape" ? "page" : "source";
+
+export function Chat({
+  initialChatId,
+  scrapeId,
+  answersEnabled,
+  onSaved,
+  onNewChat,
+  onToggleList,
+}: {
+  initialChatId?: string;
+  scrapeId?: string;
+  answersEnabled: boolean;
+  onSaved: (chatId: string) => void;
+  onNewChat: (scope?: string) => void;
+  onToggleList?: () => void;
+}) {
+  const [mode, setMode] = useState<Mode>(answersEnabled ? "chat" : "search");
+  const [chatId, setChatId] = useState(initialChatId);
+  const [loadingChat, setLoadingChat] = useState(Boolean(initialChatId));
+  // The scrape this chat is about: from the URL for a new chat, from the saved chat otherwise.
+  const [scope, setScope] = useState(scrapeId);
+  const [scopeTitle, setScopeTitle] = useState<string | null>(null);
+  const [scopeKind, setScopeKind] = useState<JobKind | null>(null);
+  const [scopeError, setScopeError] = useState("");
+  const [input, setInput] = useState("");
+  const [turns, setTurns] = useState<Answer[]>([]);
+  const [pending, setPending] = useState<string | null>(null);
+  const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const scroller = useRef<HTMLDivElement>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const chatFull = turns.length >= MAX_CHAT_TURNS;
+  const chatting = mode === "chat";
+
+  useEffect(() => {
+    if (!initialChatId) return;
+    api<SavedChat>(`chats/${initialChatId}`)
+      .then((chat) => {
+        setTurns(chat.turns);
+        setScope(chat.jobId ?? undefined);
+        if (chat.jobId) setScopeTitle(chat.jobTitle);
+      })
+      .catch((err: Error) => {
+        setError(err.message);
+        setChatId(undefined);
+      })
+      .finally(() => setLoadingChat(false));
+  }, [initialChatId]);
+
+  // The scraped page, website or file this chat is about.
+  useEffect(() => {
+    if (!scope) return;
+    api<JobResponse>(`scrape/${scope}`)
+      .then((job) => {
+        setScopeTitle(job.title || job.fileName || job.url);
+        setScopeKind(job.kind);
+      })
+      .catch((err: Error) => setScopeError(err.message));
+  }, [scope]);
+
+  // Keep the newest message in view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll again whenever a message, answer or error appears.
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
+  }, [turns.length, pending, error, searchResponse]);
+
+  // Grow the composer with its text, up to about six lines.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: resize whenever the text changes.
+  useEffect(() => {
+    const el = textarea.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
+  }, [input]);
+
+  async function send(text?: string) {
+    const q = (text ?? input).trim();
+    if (!q || busy || loadingChat || (chatting && chatFull)) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (chatting) {
+        setPending(q);
+        setInput("");
+        const res = await api<AskResponse>("ask", {
+          method: "POST",
+          body: JSON.stringify({ question: q, ...(chatId ? { chatId } : scope ? { jobId: scope } : {}) }),
+        });
+        setTurns((all) => [...all, res]);
+        setChatId(res.chatId);
+        onSaved(res.chatId);
+      } else {
+        setSearchResponse(null);
+        setSearchResponse(await api<SearchResponse>("search", { method: "POST", body: JSON.stringify({ query: q }) }));
+      }
+    } catch (err) {
+      setError((err as Error).message);
+      if (chatting) setInput(q);
+    } finally {
+      setBusy(false);
+      setPending(null);
+      textarea.current?.focus();
+    }
+  }
+
+  const empty = chatting ? !turns.length && !pending && !loadingChat : !searchResponse;
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 px-5 py-3 max-sm:px-4">
+        <div className="flex min-w-0 items-center gap-3">
+          {onToggleList && (
+            <button
+              type="button"
+              className={`${btn("secondary", "icon")} md:hidden`}
+              onClick={onToggleList}
+              title="Saved chats"
+              aria-label="Show chats"
+            >
+              <Icon name="chat" size={16} />
+            </button>
+          )}
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-brand-100 max-sm:hidden">
+            <Icon name={scope ? "files" : chatting ? "sparkles" : "search"} size={17} />
+          </span>
+          <div className="min-w-0">
+            <h1 className="truncate text-[15px] font-semibold text-slate-900">
+              {!chatting
+                ? "Search"
+                : turns[0]?.question
+                  ? turns[0].question
+                  : scope
+                    ? `Chat with this ${scopeNoun(scopeKind)}`
+                    : "Ask AI"}
+            </h1>
+            <p className="truncate text-xs text-slate-500">
+              {chatting && scope ? (
+                <>
+                  {scopeError ? (
+                    <span className="text-red-600">{scopeError}</span>
+                  ) : (
+                    <Link className="hover:text-brand-700" href={`/scrapes/${scope}`}>
+                      {scopeTitle ?? "Loading…"}
+                    </Link>
+                  )}
+                  {" · "}
+                  <button
+                    type="button"
+                    className="font-medium text-brand-600 hover:text-brand-800"
+                    onClick={() => onNewChat()}
+                  >
+                    Chat with all scrapes
+                  </button>
+                </>
+              ) : chatting ? (
+                "Answers with sources from everything you’ve scraped"
+              ) : (
+                "Keyword search across everything you’ve scraped"
+              )}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {answersEnabled && (
+            <div className={segmented} role="tablist" aria-label="Mode">
+              {(
+                [
+                  ["chat", "sparkles", "Chat"],
+                  ["search", "search", "Passages"],
+                ] as const
+              ).map(([key, icon, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === key}
+                  className={segment(mode === key)}
+                  onClick={() => {
+                    setMode(key);
+                    setError("");
+                  }}
+                >
+                  <Icon name={icon} size={14} /> {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {chatting && turns.length > 0 && (
+            <button
+              type="button"
+              className={`${btn("secondary", "sm")} md:hidden`}
+              onClick={() => onNewChat(scope)}
+              disabled={busy}
+            >
+              <Icon name="plus" size={14} /> New
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div
+        ref={scroller}
+        className="flex-1 overflow-y-auto px-5 py-6 max-sm:px-3"
+        aria-live="polite"
+        aria-busy={busy || loadingChat}
+      >
+        <div className="mx-auto flex max-w-3xl flex-col gap-6">
+          {chatting && loadingChat && (
+            <p className="inline-flex items-center gap-2 self-center py-10 text-[13px] text-slate-500">
+              <span className={loader} /> Loading chat…
+            </p>
+          )}
+
+          {empty && (
+            <EmptyState
+              chatting={chatting}
+              scopeTitle={scope ? (scopeTitle ?? `this ${scopeNoun(scopeKind)}`) : undefined}
+              suggestions={scope ? SCRAPE_SUGGESTIONS : LIBRARY_SUGGESTIONS}
+              disabled={busy}
+              onPick={(text) => void send(text)}
+            />
+          )}
+
+          {chatting &&
+            turns.map((turn, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: chat turns are only ever appended.
+              <Fragment key={index}>
+                <UserMessage text={turn.question} />
+                <AssistantMessage turn={turn} />
+              </Fragment>
+            ))}
+
+          {chatting && pending && (
+            <>
+              <UserMessage text={pending} />
+              <AssistantShell>
+                <p className="inline-flex items-center gap-2 py-1 text-[13px] text-slate-500">
+                  <span className={loader} /> Reading your pages…
+                </p>
+              </AssistantShell>
+            </>
+          )}
+
+          {!chatting && searchResponse && <Passages response={searchResponse} />}
+
+          {error && <Alert>{error}</Alert>}
+        </div>
+      </div>
+
+      <form
+        className="border-t border-slate-200/70 bg-white/70 px-5 py-4 max-sm:px-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl bg-white p-2 shadow-soft ring-1 ring-slate-200 focus-within:ring-2 focus-within:ring-brand-400">
+          <textarea
+            ref={textarea}
+            rows={1}
+            className="max-h-42 flex-1 resize-none border-0 bg-transparent px-2 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none disabled:text-slate-500"
+            placeholder={
+              !chatting
+                ? "Search your scraped pages by keyword…"
+                : chatFull
+                  ? "This chat is full. Start a new chat to keep asking."
+                  : turns.length
+                    ? "Ask a follow-up question…"
+                    : scope
+                      ? `Ask anything about this ${scopeNoun(scopeKind)}…`
+                      : "Ask anything about your scrapes…"
+            }
+            maxLength={1000}
+            value={input}
+            disabled={busy || loadingChat || (chatting && chatFull)}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                void send();
+              }
+            }}
+            aria-label={chatting ? "Message" : "Search query"}
+          />
+          <button
+            type="submit"
+            className={btn("primary", "icon")}
+            disabled={busy || loadingChat || !input.trim() || (chatting && chatFull)}
+            title={chatting ? "Send" : "Search"}
+            aria-label={chatting ? "Send" : "Search"}
+          >
+            {busy ? <span className={loader} /> : <Icon name={chatting ? "arrow" : "search"} size={16} />}
+          </button>
+        </div>
+        <p className="mx-auto mt-2 max-w-3xl px-1 text-[11px] text-slate-400">
+          {chatting
+            ? `Enter to send, Shift+Enter for a new line. Chats are saved automatically${turns.length ? ` · ${turns.length}/${MAX_CHAT_TURNS} questions` : ""}.`
+            : "Keyword search over your scraped pages."}
+        </p>
+      </form>
+    </div>
+  );
+}

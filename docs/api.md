@@ -1,22 +1,30 @@
 # API reference
 
-`apps/api` serves JSON only. In the browser, Next.js forwards same-origin `/api/*` requests to NestJS, so API keys and database credentials never reach frontend bundles.
+`apps/api` serves JSON (and Markdown downloads). Next.js rewrites `/api/*` on its own origin to NestJS, so the browser only ever talks to one origin and credentials never reach frontend bundles.
 
 ## Authentication
 
-Every scrape, upload, search and chat endpoint accepts either a **user bearer session** or the **operator API key** (`make key`). A user session only sees its own jobs; the operator key sees all jobs, including those created before accounts existed. Content and history responses disable caching.
+Every scrape, upload, search and chat endpoint needs a signed-in session and acts only on that account's jobs, pages and chats. Content and history responses disable caching.
+
+From the command line, sign in through the web app with a cookie jar, then send the cookie and a matching `Origin` header:
+
+```bash
+curl -c jar -H 'Origin: http://localhost:3000' -H 'content-type: application/json' \
+  -d '{"email": "you@example.com", "password": "..."}' http://localhost:3000/api/auth/login
+```
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/api/auth/register` | `{ "email", "password" }` → account and bearer session |
-| POST | `/api/auth/login` | Same credentials → new bearer session |
-| GET | `/api/auth/me` | Current account (user session only) |
-| POST | `/api/auth/logout` | Revoke the current session |
+| POST | `/api/auth/register` | `{ "email", "password" }` → account, signed in |
+| POST | `/api/auth/login` | Same credentials → signed in |
+| GET | `/api/auth/me` | Current account |
+| POST | `/api/auth/logout` | Revoke the current session and clear the cookie |
 
 - Passwords need 10–128 characters and are stored as salted scrypt hashes; session tokens are stored as SHA-256 hashes.
-- Direct NestJS responses contain `{ token, user, expiresIn }`. Next.js keeps the token in a seven-day HttpOnly, SameSite=Lax cookie and returns only the user to browser JavaScript. Cookie-based mutations require a matching request origin.
-- Auth attempts are limited to 20 per minute per connecting IP, stored in Postgres so the limit holds across API replicas. Behind the Next.js proxy, browser attempts share the proxy's IP.
-- No email verification, password reset, social login or teams. For HTTPS hosting set `COOKIE_SECURE=true` on Next.js.
+- Signing in sets a seven-day HttpOnly, SameSite=Lax `nex_session` cookie (Secure when `COOKIE_SECURE=true`) and returns only `{ user }`; the token never reaches JavaScript.
+- Every `POST`, `PUT` and `DELETE` under `/api` needs an `Origin` header matching the host the browser used, or it gets `403`.
+- Auth attempts are limited to 20 per minute per connecting IP, stored in Postgres so the limit holds across API replicas. Behind the Next.js rewrite, browser attempts share the web pod's IP.
+- No email verification, password reset, social login or teams. For HTTPS hosting set `COOKIE_SECURE=true` in the API's `nestjs-config`.
 
 ## Scrapes
 
@@ -25,8 +33,8 @@ Every scrape, upload, search and chat endpoint accepts either a **user bearer se
 Creates a job and returns `202` immediately.
 
 ```bash
-curl -X POST http://localhost:3000/api/scrape \
-  -H "authorization: Bearer $(make -s key)" \
+curl -X POST http://localhost:3000/api/scrape -b jar \
+  -H 'Origin: http://localhost:3000' \
   -H 'content-type: application/json' \
   -d '{"url": "https://example.com/article"}'
 ```
@@ -42,7 +50,7 @@ curl -X POST http://localhost:3000/api/scrape \
 
 - Add `"mode": "crawl"` for a same-website crawl (see [Website crawls](#website-crawls)); omit it for one page.
 - `400` invalid or non-public URL · `401` missing/invalid/expired auth · `502` job could not be enqueued.
-- The job row and queue message commit in one transaction before `202`. A response lost after commit means a resubmit creates a second job; there is no request deduplication.
+- The job is saved as a queued row before `202`, and a worker claims it from there. A response lost after that means a resubmit creates a second job; there is no request deduplication.
 
 ### `GET /api/scrape/:id`
 
@@ -72,7 +80,7 @@ Poll for progress:
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/api/scrape?limit=25&offset=0` | Jobs, newest first (limit 1–100) |
-| GET | `/api/scrape/:id/content` | `{ "markdown": "..." }`; `404` unknown, `409` not finished, `503` storage unreadable |
+| GET | `/api/scrape/:id/content` | `{ "markdown": "..." }`, or a `.md` file with `?download=1`; `404` unknown, `409` not finished, `410` content missing |
 | POST | `/api/scrape/:id/retry` | Retry a failed job as a new job (`202`); `409` if it is not failed. The failed attempt stays in history |
 | DELETE | `/api/scrape/:id` | Delete the job, its Markdown, pages and chats about it, plus the uploaded file unless a retry still uses it. `204`; `404` unknown; `409` while running |
 
@@ -99,7 +107,7 @@ Every page of a completed job (one for a single page, up to 25 for a crawl) is s
 | Method | Endpoint | Purpose |
 |---|---|---|
 | POST | `/api/search` | Rank your pages with Postgres full-text search; results include a snippet |
-| POST | `/api/ask` | Ask Claude about your pages (also `/api/search/ask`) |
+| POST | `/api/ask` | Ask Claude about your pages |
 | GET | `/api/chats` | List your chats |
 | GET | `/api/chats/:id` | A chat with its questions, answers and sources |
 | DELETE | `/api/chats/:id` | Delete a chat |

@@ -6,11 +6,18 @@
 # --build-arg WITH_CHROME=true and follow "Enabling JavaScript rendering" in the README.
 
 FROM rust:1.98-slim-trixie AS build
-ARG FIRECRAWL_LOCAL_VERSION=0.1.0
 RUN apt-get update \
   && apt-get install -y --no-install-recommends build-essential \
   && rm -rf /var/lib/apt/lists/*
-RUN cargo install firecrawl-local --version "${FIRECRAWL_LOCAL_VERSION}" --locked --root /out
+ARG FIRECRAWL_LOCAL_VERSION=0.1.0
+# The registry and the compiled artefacts live in cache mounts, so a rebuild reuses
+# them instead of compiling every crate again. Cache mounts are not part of the
+# image: the binary is installed to /out, which is.
+ENV CARGO_TARGET_DIR=/cargo-target
+RUN --mount=type=cache,id=cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=cargo-git,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,id=firecrawl-local-target,target=/cargo-target,sharing=locked \
+    cargo install firecrawl-local --version "${FIRECRAWL_LOCAL_VERSION}" --locked --root /out
 
 FROM debian:trixie-slim
 ARG WITH_CHROME=false

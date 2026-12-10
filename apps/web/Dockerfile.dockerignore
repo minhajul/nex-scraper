@@ -1,0 +1,13 @@
+# The image is built from the repository root; send only the web app and packages/shared.
+*
+!apps/web
+!packages/shared
+apps/web/node_modules
+apps/web/.next
+apps/web/.env*
+apps/web/tsconfig.tsbuildinfo
+apps/web/e2e
+apps/web/playwright.config.ts
+apps/web/test-results
+apps/web/playwright-report
+**/.DS_Store
