@@ -4,9 +4,12 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: nex-scraper
 labels:
+  # On every object and its pods.
   - pairs:
       app.kubernetes.io/part-of: nex-scraper
-      # deploy.sh prunes by layer, so applying one layer never removes the other's objects.
+    includeTemplates: true
+  # deploy.sh prunes by layer, so applying one layer never removes the other's objects.
+  - pairs:
       nex-scraper/layer: data
 resources:
   - network-policies.yaml

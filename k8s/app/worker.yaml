@@ -2,11 +2,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: scraper-worker
-  namespace: nex-scraper
   labels:
     app.kubernetes.io/name: scraper-worker
     app.kubernetes.io/component: worker
-    app.kubernetes.io/part-of: nex-scraper
 spec:
   replicas: 1
   selector:
@@ -19,7 +17,6 @@ spec:
       labels:
         app.kubernetes.io/name: scraper-worker
         app.kubernetes.io/component: worker
-        app.kubernetes.io/part-of: nex-scraper
     spec:
       terminationGracePeriodSeconds: 180
       automountServiceAccountToken: false
@@ -39,8 +36,8 @@ spec:
           startupProbe:
             exec:
               command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3002"]
-            periodSeconds: 2
-            failureThreshold: 30
+            periodSeconds: 1
+            failureThreshold: 60
           livenessProbe:
             exec:
               command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3002"]
@@ -73,8 +70,8 @@ spec:
           startupProbe:
             exec:
               command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3003"]
-            periodSeconds: 2
-            failureThreshold: 30
+            periodSeconds: 1
+            failureThreshold: 60
           livenessProbe:
             exec:
               command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3003"]
@@ -107,29 +104,16 @@ spec:
             - secretRef:
                 name: rustfs-credentials
                 optional: true
+            - secretRef:
+                name: postgres-credentials
           env:
-            - name: POSTGRES_USER
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-credentials
-                  key: POSTGRES_USER
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-credentials
-                  key: POSTGRES_PASSWORD
-            - name: POSTGRES_DB
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-credentials
-                  key: POSTGRES_DB
             - name: DATABASE_URL
-              value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres.nex-scraper.svc.cluster.local:5432/$(POSTGRES_DB)"
+              value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)"
           startupProbe:
             exec:
               command: ["sh", "-c", "find /tmp/worker-heartbeat -mmin -1 | grep -q ."]
-            periodSeconds: 5
-            failureThreshold: 30
+            periodSeconds: 1
+            failureThreshold: 150
           livenessProbe:
             exec:
               command: ["sh", "-c", "find /tmp/worker-heartbeat -mmin -1 | grep -q ."]

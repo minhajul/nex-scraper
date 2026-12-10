@@ -2,7 +2,6 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: nex-web
-  namespace: nex-scraper
 spec:
   replicas: 1
   selector:
@@ -12,7 +11,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: nex-web
-        app.kubernetes.io/part-of: nex-scraper
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -74,7 +72,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: nex-web
-  namespace: nex-scraper
 spec:
   selector:
     app.kubernetes.io/name: nex-web
