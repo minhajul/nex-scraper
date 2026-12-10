@@ -42,6 +42,16 @@ export interface AnswerRequest {
   system: string;
   /** Earlier turns first; the last turn is the question to answer. */
   turns: ChatTurn[];
+  /** Stops the answer early, e.g. when the asker has gone; the answer budget applies as well. */
+  signal?: AbortSignal;
+}
+
+/** Tokens one answer used, as Claude reported them. */
+export interface AnswerUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
 }
 
 export interface Answer {
@@ -49,9 +59,13 @@ export interface Answer {
   text: string;
   /** First passage Claude quoted from each source, keyed by the source's index across all turns. */
   quotes: Map<number, string>;
+  usage?: AnswerUsage;
 }
 
 type MessagesClient = Pick<Anthropic, 'beta'>;
+
+/** One Anthropic client for the process (its connections are reused), made on first use. */
+let shared: { apiKey: string; client: Anthropic } | undefined;
 
 /**
  * Answers questions about whole scraped pages with Claude. Each page is a
@@ -68,10 +82,11 @@ export class ClaudeAnswerClient {
   ) {}
 
   static fromApiKey(apiKey: string, model?: string): ClaudeAnswerClient {
-    return new ClaudeAnswerClient(new Anthropic({ apiKey, maxRetries: 1 }), model);
+    if (shared?.apiKey !== apiKey) shared = { apiKey, client: new Anthropic({ apiKey, maxRetries: 1 }) };
+    return new ClaudeAnswerClient(shared.client, model);
   }
 
-  async generate({ system, turns }: AnswerRequest): Promise<Answer> {
+  async generate({ system, turns, signal }: AnswerRequest): Promise<Answer> {
     const fallback = FALLBACK_MODELS.has(this.model);
     const messages: Anthropic.Beta.Messages.BetaMessageParam[] = turns.flatMap((turn) => [
       {
@@ -109,7 +124,11 @@ export class ClaudeAnswerClient {
         system,
         messages,
       },
-      { signal: AbortSignal.timeout(ANSWER_BUDGET_MS) },
+      {
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(ANSWER_BUDGET_MS)])
+          : AbortSignal.timeout(ANSWER_BUDGET_MS),
+      },
     );
     const response = await stream.finalMessage();
 
@@ -143,6 +162,16 @@ export class ClaudeAnswerClient {
     if (response.stop_reason === 'max_tokens') {
       text += '\n\n(This answer was cut off because it reached the length limit. Try a narrower question.)';
     }
-    return { text, quotes };
+    const { usage } = response;
+    return {
+      text,
+      quotes,
+      usage: usage && {
+        inputTokens: usage.input_tokens,
+        outputTokens: usage.output_tokens,
+        cacheReadTokens: usage.cache_read_input_tokens ?? 0,
+        cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
+      },
+    };
   }
 }
