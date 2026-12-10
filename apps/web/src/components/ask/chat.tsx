@@ -228,12 +228,12 @@ export function Chat({
         </div>
         <div className="flex items-center gap-2">
           {answersEnabled && (
-            <fieldset className={segmented}>
+            <fieldset className={segmented("sm")}>
               <legend className="sr-only">Mode</legend>
               {MODES.map(([key, icon, label]) => (
                 <label
                   key={key}
-                  className={`${segment(mode === key)} cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-brand-400`}
+                  className={`${segment(mode === key, "sm")} cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-brand-400`}
                 >
                   <input
                     type="radio"

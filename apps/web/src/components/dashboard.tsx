@@ -143,7 +143,7 @@ export function Dashboard() {
           <div className="mt-8 max-w-[760px]">
             <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <legend className="sr-only">What should we collect?</legend>
-              <div className={`${segmented} max-sm:flex max-sm:w-full`}>
+              <div className={`${segmented()} max-sm:flex max-sm:w-full`}>
                 {modes.map((key) => (
                   <label
                     key={key}
