@@ -16,8 +16,9 @@ const DELAYS_MS = [2_500, 2_500, 5_000, 10_000, 30_000];
  * tab is hidden and loads again as soon as it is visible. `retry()` loads again right away.
  *
  * `initialData`, such as a result the server already loaded, is shown from the first render
- * instead of loading it again; polling starts only if `keepPolling(initialData)`. It is used
- * until `deps` first change.
+ * instead of loading it again; polling starts only if `keepPolling(initialData)`, after the
+ * usual 2.5s. It is read once, on the first render, and stands for the component's whole life:
+ * remount (key) the component to change it, rather than changing `deps` alongside it.
  */
 export function usePolled<T>(
   load: () => Promise<T>,
@@ -29,12 +30,9 @@ export function usePolled<T>(
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(initialData === undefined);
   const loadNow = useRef(() => {});
-  // `initialData` stands for the first `deps` only (Strict Mode runs the effect twice with them).
-  const firstDeps = useRef(deps);
-  const depsChanged = useRef(false);
+  const initial = useRef(initialData);
   useEffect(() => {
-    if (!sameDeps(firstDeps.current, deps)) depsChanged.current = true;
-    const start = depsChanged.current ? undefined : initialData;
+    const start = initial.current;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let inFlight = false;
@@ -96,6 +94,3 @@ export function usePolled<T>(
   const retry = useCallback(() => loadNow.current(), []);
   return { data, error, loading, retry };
 }
-
-const sameDeps = (a: DependencyList, b: DependencyList) =>
-  a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
