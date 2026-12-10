@@ -39,6 +39,9 @@ spec:
       app.kubernetes.io/name: nestjs-api
   template:
     metadata:
+      annotations:
+        # Replaced by deploy.sh with a checksum of the config and secrets, so a change rolls the pods.
+        nex-scraper/config-checksum: CONFIG_CHECKSUM
       labels:
         app.kubernetes.io/name: nestjs-api
         app.kubernetes.io/component: api-gateway
