@@ -69,11 +69,12 @@ async function main(): Promise<void> {
       );
     }, REAP_INTERVAL_MS);
 
+    // The heartbeat says the process is alive, which is all the liveness probe checks: a database
+    // outage must not restart the worker (the job loop logs it and resumes once Postgres is back).
     const beat = (): Promise<void> =>
-      runtime.pool
-        .query('SELECT 1')
-        .then(() => writeFile(HEARTBEAT_FILE, String(Date.now())))
-        .catch((error: unknown) => logger.warn(`Heartbeat skipped: ${errorMessage(error)}`));
+      writeFile(HEARTBEAT_FILE, String(Date.now())).catch((error: unknown) =>
+        logger.warn(`Heartbeat not written: ${errorMessage(error)}`),
+      );
     await beat();
     const heartbeatTimer = setInterval(() => void beat(), HEARTBEAT_INTERVAL_MS);
 

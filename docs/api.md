@@ -25,7 +25,7 @@ curl -c jar -H 'Origin: http://localhost:3000' -H 'content-type: application/jso
 - Signing in sets a seven-day HttpOnly, SameSite=Lax `nex_session` cookie (Secure when `COOKIE_SECURE=true`) and returns only `{ user }`; the token never reaches JavaScript.
 - Every `POST`, `PUT` and `DELETE` under `/api` needs an `Origin` header matching the host the browser used, or it gets `403`.
 - Only refused sign-ins and registrations count towards the rate limits (a wrong email or password, or registering an email that already has an account): 10 per minute per email address and 100 per minute in all, across every email, after which both endpoints return `429` until the minute is up. The total is one bucket shared by everyone (behind the Next.js rewrite the API can't tell clients apart by IP), so it is only a backstop, and successful sign-ins never use it up. The counts are stored in Postgres so they hold across API replicas.
-- No email verification, password reset, social login or teams. For HTTPS hosting set `COOKIE_SECURE=true` in the API's `nestjs-config`.
+- No email verification, password reset, social login or teams. For HTTPS hosting set `COOKIE_SECURE=true` in `nestjs-config` in `k8s/app/kustomization.yaml`.
 
 ## Scrapes
 
