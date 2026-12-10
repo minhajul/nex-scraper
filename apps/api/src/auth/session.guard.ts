@@ -1,12 +1,7 @@
-import {
-  CanActivate,
-  ExecutionContext,
-  Injectable,
-  UnauthorizedException,
-} from "@nestjs/common";
-import type { User } from "@nex/shared";
-import { AuthService } from "./auth.service";
-import { sessionToken } from "./session-cookie";
+import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import type { User } from '@nex/shared';
+import { AuthService } from './auth.service';
+import { sessionToken } from './session-cookie';
 
 /** A request that passed SessionGuard: `user` is the signed-in account. */
 export interface AuthRequest {
@@ -22,12 +17,9 @@ export class SessionGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthRequest>();
     const token = sessionToken(request.headers.cookie);
-    if (!token) throw new UnauthorizedException("Sign in to continue.");
+    if (!token) throw new UnauthorizedException('Sign in to continue.');
     const user = await this.auth.userForToken(token);
-    if (!user)
-      throw new UnauthorizedException(
-        "Your session has expired. Sign in again.",
-      );
+    if (!user) throw new UnauthorizedException('Your session has expired. Sign in again.');
     request.user = user;
     return true;
   }

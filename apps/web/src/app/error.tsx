@@ -9,14 +9,12 @@ export default function ErrorPage({ reset }: { reset: () => void }) {
       <span className={iconTile("lg", "danger")}>
         <Icon name="alert" size={24} />
       </span>
-      <h1 className="mt-6 text-2xl font-bold tracking-tight">
-        We couldn’t load this page.
-      </h1>
+      <h1 className="mt-6 text-2xl font-bold tracking-tight">We couldn’t load this page.</h1>
       <p className="mt-2 max-w-sm text-sm text-slate-500">
         The service may be temporarily unavailable. Please try again.
       </p>
       <div className="mt-8 flex gap-3">
-        <button className={btn("primary")} onClick={reset}>
+        <button type="button" className={btn("primary")} onClick={reset}>
           <Icon name="retry" size={16} /> Try again
         </button>
         <Link className={btn("secondary")} href="/">

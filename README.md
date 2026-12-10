@@ -68,6 +68,7 @@ Each account only sees its own jobs. This is a local proof of concept: no email 
 | `make psql` | psql inside the Postgres pod |
 | `make test` | Type-check, build and run tests |
 | `make e2e` | Browser smoke test (Playwright) against the running app on :3000 |
+| `make lint` / `make format` | Check / fix formatting and lint with Biome |
 
 ## Local development
 

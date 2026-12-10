@@ -6,14 +6,9 @@ export const metadata: Metadata = {
     default: "Nex Scraper — The web, in your workspace",
     template: "%s | Nex Scraper",
   },
-  description:
-    "Turn web pages into clean Markdown. Submit URLs, follow progress, and keep your scrapes in one place.",
+  description: "Turn web pages into clean Markdown. Submit URLs, follow progress, and keep your scrapes in one place.",
 };
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>{children}</body>

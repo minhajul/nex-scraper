@@ -1,7 +1,7 @@
-import { errorMessage, logger } from './logger';
 import { FirecrawlClient, ScrapeResult } from './firecrawl/firecrawl.client';
-import { JobsRepository, ScrapeJobRow } from './jobs/repository';
 import { jobMarkdown } from './jobs/content';
+import { JobsRepository, ScrapeJobRow } from './jobs/repository';
+import { errorMessage, logger } from './logger';
 import { StorageClient } from './storage/storage.client';
 
 /** What converting uploads needs: the stored files and a Firecrawl Local allowed to fetch them. */
@@ -36,7 +36,7 @@ export class ScrapeProcessor {
       throw new Error(errorMessage(error).split(url).join(fileName));
     }
     const title = converted.title?.trim() || fileName;
-    return { ...converted, title, pages: converted.pages.map(page => ({ ...page, url: fileName, title })) };
+    return { ...converted, title, pages: converted.pages.map((page) => ({ ...page, url: fileName, title })) };
   }
 
   /**
@@ -51,15 +51,18 @@ export class ScrapeProcessor {
     logger.info(`Job ${jobId} running: ${job.url}`);
 
     try {
-      const result = job.kind === 'crawl'
-        ? await this.firecrawl.crawlMarkdown(job.url, completed => this.repository.updateCrawlProgress(jobId, completed))
-        : job.kind === 'upload'
-          ? await this.convertUpload(job)
-          : await this.firecrawl.scrapeMarkdown(job.url);
+      const result =
+        job.kind === 'crawl'
+          ? await this.firecrawl.crawlMarkdown(job.url, (completed) =>
+              this.repository.updateCrawlProgress(jobId, completed),
+            )
+          : job.kind === 'upload'
+            ? await this.convertUpload(job)
+            : await this.firecrawl.scrapeMarkdown(job.url);
       // Empty pages have nothing to show, search or cite, and Claude rejects empty documents.
       const pages = result.pages
-        .filter(page => page.markdown.trim())
-        .map(page => ({ url: page.url, title: page.title ?? page.url, markdown: page.markdown }));
+        .filter((page) => page.markdown.trim())
+        .map((page) => ({ url: page.url, title: page.title ?? page.url, markdown: page.markdown }));
       const sizeBytes = Buffer.byteLength(jobMarkdown(job.kind, pages), 'utf8');
       const completed = await this.repository.markCompleted(jobId, job.ownerId, {
         pages,
@@ -71,14 +74,14 @@ export class ScrapeProcessor {
       if (!completed) {
         throw new Error(`Job ${jobId} is no longer running; result was not recorded`);
       }
-      logger.info(
-        `Job ${jobId} completed (${sizeBytes} bytes, ${pages.length} page(s))`,
-      );
+      logger.info(`Job ${jobId} completed (${sizeBytes} bytes, ${pages.length} page(s))`);
     } catch (error) {
       const reason = errorMessage(error);
-      await this.repository.markFailed(jobId, reason).catch((saveError: unknown) =>
-        logger.error(`Job ${jobId}: could not record the failure: ${errorMessage(saveError)}`),
-      );
+      await this.repository
+        .markFailed(jobId, reason)
+        .catch((saveError: unknown) =>
+          logger.error(`Job ${jobId}: could not record the failure: ${errorMessage(saveError)}`),
+        );
       logger.error(`Job ${jobId} failed: ${reason}`);
     }
     return true;

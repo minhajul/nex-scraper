@@ -1,9 +1,9 @@
 "use client";
+import type { ChatSummary } from "@nex/shared";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
-import { btn, loader } from "../ui";
 import { Icon } from "../icon";
-import type { ChatSummary } from "@nex/shared";
+import { btn, loader } from "../ui";
 
 const ago = (value: string) => {
   const minutes = Math.round((Date.now() - new Date(value).getTime()) / 60_000);
@@ -35,6 +35,7 @@ export function ChatList({
   const [chats, setChats] = useState<ChatSummary[] | null>(null);
   const [error, setError] = useState("");
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `version` reloads the list after a chat is saved or deleted.
   useEffect(() => {
     api<ChatSummary[]>("chats?limit=50")
       .then((list) => {
@@ -61,7 +62,13 @@ export function ChatList({
     >
       <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 px-4 py-3">
         <span className="flex items-center gap-1">
-          <button type="button" className={`${btn("ghost", "icon")} md:hidden`} onClick={onClose} aria-label="Back to chat" title="Back to chat">
+          <button
+            type="button"
+            className={`${btn("ghost", "icon")} md:hidden`}
+            onClick={onClose}
+            aria-label="Back to chat"
+            title="Back to chat"
+          >
             <Icon name="back" size={16} />
           </button>
           <span className="text-[13px] font-semibold text-slate-700">Chats</span>
@@ -93,12 +100,17 @@ export function ChatList({
                   chat.id === activeId ? "bg-brand-50 ring-1 ring-brand-100" : "hover:bg-slate-100/80"
                 }`}
               >
-                <span className={`w-full truncate text-[13px] ${chat.id === activeId ? "font-semibold text-brand-800" : "font-medium text-slate-800"}`}>
+                <span
+                  className={`w-full truncate text-[13px] ${chat.id === activeId ? "font-semibold text-brand-800" : "font-medium text-slate-800"}`}
+                >
                   {chat.title}
                 </span>
                 <span className="flex w-full items-center gap-1.5 truncate text-[11px] text-slate-400">
                   {chat.jobId && (
-                    <span className="inline-flex min-w-0 items-center gap-1 truncate" title={chat.jobTitle ?? undefined}>
+                    <span
+                      className="inline-flex min-w-0 items-center gap-1 truncate"
+                      title={chat.jobTitle ?? undefined}
+                    >
                       <Icon name="files" size={11} />
                       <span className="truncate">{chat.jobTitle ?? "Scrape"}</span>
                       <span>·</span>

@@ -1,6 +1,6 @@
 "use client";
-import { chip } from "../ui";
 import { Icon } from "../icon";
+import { chip } from "../ui";
 
 export const LIBRARY_SUGGESTIONS = [
   "What is this website or product about?",

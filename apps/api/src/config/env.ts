@@ -3,7 +3,10 @@ function requireString(config: Record<string, unknown>, key: string): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new Error(`Missing required environment variable: ${key}`);
   }
-  const cleaned = value.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+  const cleaned = value
+    .trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .trim();
   if (cleaned.length === 0) {
     throw new Error(`Environment variable ${key} cannot be empty`);
   }
@@ -13,7 +16,10 @@ function requireString(config: Record<string, unknown>, key: string): string {
 function optionalString(config: Record<string, unknown>, key: string): string | undefined {
   const value = config[key];
   if (typeof value !== 'string') return undefined;
-  const cleaned = value.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+  const cleaned = value
+    .trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .trim();
   return cleaned || undefined;
 }
 
@@ -37,7 +43,6 @@ function requirePostgresUrl(config: Record<string, unknown>, key: string): strin
     throw new Error(`Environment variable ${key} must be a postgresql:// connection string`);
   }
   try {
-
     new URL(value);
   } catch {
     throw new Error(`Environment variable ${key} is not a valid URL: "${value}"`);
@@ -56,9 +61,7 @@ export interface ApiEnv {
 export function validateApiEnv(config: Record<string, unknown>): Record<string, unknown> {
   const port = Number(config.PORT ?? 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(
-      `Environment variable PORT must be an integer between 1 and 65535, got "${String(config.PORT)}"`,
-    );
+    throw new Error(`Environment variable PORT must be an integer between 1 and 65535, got "${String(config.PORT)}"`);
   }
   const env: ApiEnv = {
     NODE_ENV: (config.NODE_ENV as string) ?? 'development',
@@ -86,6 +89,7 @@ export function loadWorkerEnv(config: Record<string, unknown>): WorkerEnv {
     FIRECRAWL_API_URL: requireUrl(config, 'FIRECRAWL_API_URL'),
     FIRECRAWL_API_KEY: optionalString(config, 'FIRECRAWL_API_KEY'),
     FIRECRAWL_CONVERT_URL: optionalString(config, 'FIRECRAWL_CONVERT_URL')
-      ? requireUrl(config, 'FIRECRAWL_CONVERT_URL') : undefined,
+      ? requireUrl(config, 'FIRECRAWL_CONVERT_URL')
+      : undefined,
   };
 }

@@ -1,12 +1,12 @@
 "use client";
+import type { UploadResponse } from "@nex/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import type { UploadResponse } from "@nex/shared";
 import { api, fileSize } from "@/lib/client";
 import { Alert } from "./feedback";
-import { btn, loader } from "./ui";
 import { Icon } from "./icon";
+import { btn, loader } from "./ui";
 
 /** Matches the API's limits (apps/api/src/uploads/file-types.ts). */
 const MAX_FILES = 10;
@@ -85,7 +85,8 @@ export function UploadForm() {
         </span>
         <span className="text-[15px] font-medium text-slate-800">Drop files here or click to choose</span>
         <span className="text-[13px] text-slate-500">
-          PDF, Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, text, Markdown or CSV · up to {MAX_FILES} files, 25 MB each
+          PDF, Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, text, Markdown or CSV · up to {MAX_FILES} files, 25 MB
+          each
         </span>
         <input
           ref={input}
@@ -106,7 +107,11 @@ export function UploadForm() {
         <div className="mt-3 rounded-2xl bg-white p-2 shadow-soft ring-1 ring-slate-200/80">
           <ul className="flex flex-col">
             {files.map((file, index) => (
-              <li key={`${file.name}-${index}`} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-slate-50">
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: the same file can be picked twice; the list is never reordered.
+                key={`${file.name}-${index}`}
+                className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-slate-50"
+              >
                 <Icon name="files" size={15} className="shrink-0 text-slate-400" />
                 <span className="min-w-0 flex-1 truncate text-slate-800">{file.name}</span>
                 <span className={`shrink-0 text-xs ${file.size > MAX_BYTES ? "text-red-600" : "text-slate-400"}`}>
@@ -125,7 +130,7 @@ export function UploadForm() {
             ))}
           </ul>
           <div className="mt-1 flex justify-end px-1 pb-1">
-            <button className={btn("primary", "lg")} disabled={busy}>
+            <button type="submit" className={btn("primary", "lg")} disabled={busy}>
               {busy ? (
                 <>
                   <span className={loader} /> Uploading…

@@ -1,9 +1,9 @@
 "use client";
-import Link from "next/link";
 import type { JobResponse, JobStatus } from "@nex/shared";
+import Link from "next/link";
 import { date, fileSize, kindIcon, kindLabel } from "@/lib/client";
-import { Icon } from "./icon";
 import { EmptyState, Loading } from "./feedback";
+import { Icon } from "./icon";
 import { link, statusDot, statusPill } from "./ui";
 
 function safeHostname(rawUrl: string) {
@@ -14,15 +14,7 @@ function safeHostname(rawUrl: string) {
   }
 }
 
-export function Status({
-  status,
-  label,
-  className = "",
-}: {
-  status: JobStatus;
-  label?: string;
-  className?: string;
-}) {
+export function Status({ status, label, className = "" }: { status: JobStatus; label?: string; className?: string }) {
   return (
     <span className={`${statusPill(status)} ${className}`}>
       <span className={statusDot(status)} />
@@ -31,10 +23,8 @@ export function Status({
   );
 }
 
-const headCell =
-  "px-4 py-3 text-xs font-medium text-slate-500 first:pl-6 last:pr-6 max-md:first:pl-4 max-md:last:pr-4";
-const bodyCell =
-  "px-4 py-3.5 text-[13px] first:pl-6 last:pr-6 max-md:first:pl-4 max-md:last:pr-4";
+const headCell = "px-4 py-3 text-xs font-medium text-slate-500 first:pl-6 last:pr-6 max-md:first:pl-4 max-md:last:pr-4";
+const bodyCell = "px-4 py-3.5 text-[13px] first:pl-6 last:pr-6 max-md:first:pl-4 max-md:last:pr-4";
 const hideOnMobile = "max-md:hidden";
 
 export function JobList({ jobs, loading }: { jobs: JobResponse[]; loading: boolean }) {
@@ -64,10 +54,7 @@ export function JobList({ jobs, loading }: { jobs: JobResponse[]; loading: boole
         </thead>
         <tbody className="divide-y divide-slate-100">
           {jobs.map((job) => (
-            <tr
-              key={job.id}
-              className="group relative transition-colors hover:bg-brand-50/40"
-            >
+            <tr key={job.id} className="group relative transition-colors hover:bg-brand-50/40">
               <td className={bodyCell}>
                 <Link
                   className="flex items-center gap-3 after:absolute after:inset-0 focus-visible:outline-none"
@@ -81,7 +68,9 @@ export function JobList({ jobs, loading }: { jobs: JobResponse[]; loading: boole
                       {job.title || job.fileName || safeHostname(job.url)}
                     </strong>
                     <small className="block max-w-[280px] truncate text-xs text-slate-400 max-md:max-w-[150px]">
-                      {job.kind === "upload" && job.fileSize !== null ? `${job.fileName} · ${fileSize(job.fileSize)}` : job.url}
+                      {job.kind === "upload" && job.fileSize !== null
+                        ? `${job.fileName} · ${fileSize(job.fileSize)}`
+                        : job.url}
                     </small>
                   </span>
                 </Link>
@@ -89,12 +78,8 @@ export function JobList({ jobs, loading }: { jobs: JobResponse[]; loading: boole
               <td className={bodyCell}>
                 <Status status={job.status} />
               </td>
-              <td className={`${bodyCell} ${hideOnMobile} text-slate-500`}>
-                {kindLabel(job.kind)}
-              </td>
-              <td className={`${bodyCell} ${hideOnMobile} text-slate-500`}>
-                {date(job.createdAt)}
-              </td>
+              <td className={`${bodyCell} ${hideOnMobile} text-slate-500`}>{kindLabel(job.kind)}</td>
+              <td className={`${bodyCell} ${hideOnMobile} text-slate-500`}>{date(job.createdAt)}</td>
               <td className={`${bodyCell} text-right`}>
                 <Icon
                   name="chevron"

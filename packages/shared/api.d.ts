@@ -6,8 +6,8 @@
  * from here reaches either app's JavaScript. Dates are ISO 8601 strings, as sent.
  */
 
-export type JobStatus = "queued" | "running" | "completed" | "failed";
-export type JobKind = "scrape" | "crawl" | "upload";
+export type JobStatus = 'queued' | 'running' | 'completed' | 'failed';
+export type JobKind = 'scrape' | 'crawl' | 'upload';
 
 /** A scrape, crawl or upload job: GET /api/scrape (a list) and GET /api/scrape/:id. */
 export interface JobResponse {

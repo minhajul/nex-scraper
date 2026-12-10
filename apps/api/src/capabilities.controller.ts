@@ -1,6 +1,6 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
-import type { Capabilities } from '@nex/shared';
 import { ConfigService } from '@nestjs/config';
+import type { Capabilities } from '@nex/shared';
 import { SessionGuard } from './auth/session.guard';
 import { readAnswerConfig } from './search/config';
 import { readStorageConfig } from './storage/storage.client';
@@ -14,11 +14,13 @@ export class CapabilitiesController {
   get(): Capabilities {
     // Keyword search runs in Postgres and is always on; answers need a Claude model and key.
     const { apiKey, model } = readAnswerConfig(this.config);
-    const uploads = Boolean(readStorageConfig({
-      STORAGE_ENDPOINT: this.config.get('STORAGE_ENDPOINT'),
-      STORAGE_ACCESS_KEY: this.config.get('STORAGE_ACCESS_KEY'),
-      STORAGE_SECRET_KEY: this.config.get('STORAGE_SECRET_KEY'),
-    }));
+    const uploads = Boolean(
+      readStorageConfig({
+        STORAGE_ENDPOINT: this.config.get('STORAGE_ENDPOINT'),
+        STORAGE_ACCESS_KEY: this.config.get('STORAGE_ACCESS_KEY'),
+        STORAGE_SECRET_KEY: this.config.get('STORAGE_SECRET_KEY'),
+      }),
+    );
     return { search: { enabled: true, model: apiKey ? model : null }, uploads: { enabled: uploads } };
   }
 }

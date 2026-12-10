@@ -1,8 +1,8 @@
 import "server-only";
+import type { Capabilities, User } from "@nex/shared";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { API_URL } from "./api-url";
-import type { Capabilities, User } from "@nex/shared";
 import { NO_CAPABILITIES } from "./client";
 
 /** The browser's cookies, to pass its session on to the API. Reading request headers
@@ -29,8 +29,7 @@ export async function requireUser(): Promise<User> {
     throw new Error("The API is unavailable. Please try again shortly.");
   }
   if (response.status === 401) redirect("/login");
-  if (!response.ok)
-    throw new Error("Unable to load your account. Please try again shortly.");
+  if (!response.ok) throw new Error("Unable to load your account. Please try again shortly.");
   return response.json();
 }
 

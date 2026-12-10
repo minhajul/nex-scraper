@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noArrayIndexKey: pieces of one answer's text, rebuilt from it and never reordered.
 import { Fragment, type ReactNode } from "react";
 import { inlineCode } from "../ui";
 
@@ -15,8 +16,18 @@ function Inline({ text, showMarkers = true }: { text: string; showMarkers?: bool
   return (
     <>
       {parts.map((part, i) => {
-        if (/^\*\*[^*]+\*\*$/.test(part)) return <strong key={i} className="font-semibold text-slate-900">{part.slice(2, -2)}</strong>;
-        if (/^`[^`]+`$/.test(part)) return <code key={i} className={inlineCode}>{part.slice(1, -1)}</code>;
+        if (/^\*\*[^*]+\*\*$/.test(part))
+          return (
+            <strong key={i} className="font-semibold text-slate-900">
+              {part.slice(2, -2)}
+            </strong>
+          );
+        if (/^`[^`]+`$/.test(part))
+          return (
+            <code key={i} className={inlineCode}>
+              {part.slice(1, -1)}
+            </code>
+          );
         const marker = /^\[(\d+)\]$/.exec(part);
         if (marker) return showMarkers ? <CitationBadge key={i} n={Number(marker[1])} /> : null;
         return <Fragment key={i}>{part}</Fragment>;

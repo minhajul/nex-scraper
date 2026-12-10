@@ -1,11 +1,11 @@
 "use client";
-import { useState } from "react";
 import type { JobResponse } from "@nex/shared";
-import { api, active } from "@/lib/client";
+import { useState } from "react";
+import { active, api } from "@/lib/client";
 import { usePolled } from "@/lib/use-polled";
-import { JobList } from "./job-list";
-import { Icon } from "./icon";
 import { Alert } from "./feedback";
+import { Icon } from "./icon";
+import { JobList } from "./job-list";
 import { btn, card, pageDescription, pageTitle } from "./ui";
 
 const PAGE_SIZE = 25;
@@ -25,20 +25,15 @@ export function History() {
       <div className="mb-8 flex items-end justify-between gap-4">
         <div>
           <h1 className={pageTitle}>All scrapes</h1>
-          <p className={pageDescription}>
-            Every URL, every result. All in one place.
-          </p>
+          <p className={pageDescription}>Every URL, every result. All in one place.</p>
         </div>
         <button
+          type="button"
           className={btn("secondary", "sm")}
           onClick={() => setVersion((v) => v + 1)}
           disabled={loading}
         >
-          <Icon
-            name="refresh"
-            size={15}
-            className={loading ? "animate-spin motion-reduce:animate-none" : ""}
-          />
+          <Icon name="refresh" size={15} className={loading ? "animate-spin motion-reduce:animate-none" : ""} />
           Refresh
         </button>
       </div>
@@ -54,6 +49,7 @@ export function History() {
           <span>Page {page + 1}</span>
           <div className="flex gap-2">
             <button
+              type="button"
               className={btn("secondary", "sm")}
               disabled={page === 0 || loading}
               onClick={() => setPage((p) => p - 1)}
@@ -61,6 +57,7 @@ export function History() {
               <Icon name="back" size={14} /> Previous
             </button>
             <button
+              type="button"
               className={btn("secondary", "sm")}
               disabled={!more || loading}
               onClick={() => setPage((p) => p + 1)}

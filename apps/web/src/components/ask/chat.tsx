@@ -1,11 +1,11 @@
 "use client";
+import type { Answer, AskResponse, JobKind, JobResponse, SavedChat, SearchResponse } from "@nex/shared";
 import Link from "next/link";
 import { Fragment, useEffect, useRef, useState } from "react";
-import type { Answer, AskResponse, JobKind, JobResponse, SavedChat, SearchResponse } from "@nex/shared";
 import { api } from "@/lib/client";
 import { Alert } from "../feedback";
-import { btn, loader, segment, segmented } from "../ui";
 import { Icon } from "../icon";
+import { btn, loader, segment, segmented } from "../ui";
 import { EmptyState, LIBRARY_SUGGESTIONS, SCRAPE_SUGGESTIONS } from "./empty-state";
 import { AssistantMessage, AssistantShell, Passages, UserMessage } from "./messages";
 
@@ -79,11 +79,13 @@ export function Chat({
   }, [scope]);
 
   // Keep the newest message in view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll again whenever a message, answer or error appears.
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
   }, [turns.length, pending, error, searchResponse]);
 
   // Grow the composer with its text, up to about six lines.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: resize whenever the text changes.
   useEffect(() => {
     const el = textarea.current;
     if (!el) return;
@@ -109,9 +111,7 @@ export function Chat({
         onSaved(res.chatId);
       } else {
         setSearchResponse(null);
-        setSearchResponse(
-          await api<SearchResponse>("search", { method: "POST", body: JSON.stringify({ query: q }) }),
-        );
+        setSearchResponse(await api<SearchResponse>("search", { method: "POST", body: JSON.stringify({ query: q }) }));
       }
     } catch (err) {
       setError((err as Error).message);
@@ -130,7 +130,13 @@ export function Chat({
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 px-5 py-3 max-sm:px-4">
         <div className="flex min-w-0 items-center gap-3">
           {onToggleList && (
-            <button type="button" className={`${btn("secondary", "icon")} md:hidden`} onClick={onToggleList} title="Saved chats" aria-label="Show chats">
+            <button
+              type="button"
+              className={`${btn("secondary", "icon")} md:hidden`}
+              onClick={onToggleList}
+              title="Saved chats"
+              aria-label="Show chats"
+            >
               <Icon name="chat" size={16} />
             </button>
           )}
@@ -139,7 +145,13 @@ export function Chat({
           </span>
           <div className="min-w-0">
             <h1 className="truncate text-[15px] font-semibold text-slate-900">
-              {!chatting ? "Search" : turns[0]?.question ? turns[0].question : scope ? `Chat with this ${scopeNoun(scopeKind)}` : "Ask AI"}
+              {!chatting
+                ? "Search"
+                : turns[0]?.question
+                  ? turns[0].question
+                  : scope
+                    ? `Chat with this ${scopeNoun(scopeKind)}`
+                    : "Ask AI"}
             </h1>
             <p className="truncate text-xs text-slate-500">
               {chatting && scope ? (
@@ -152,7 +164,11 @@ export function Chat({
                     </Link>
                   )}
                   {" · "}
-                  <button type="button" className="font-medium text-brand-600 hover:text-brand-800" onClick={() => onNewChat()}>
+                  <button
+                    type="button"
+                    className="font-medium text-brand-600 hover:text-brand-800"
+                    onClick={() => onNewChat()}
+                  >
                     Chat with all scrapes
                   </button>
                 </>
@@ -190,14 +206,24 @@ export function Chat({
             </div>
           )}
           {chatting && turns.length > 0 && (
-            <button type="button" className={`${btn("secondary", "sm")} md:hidden`} onClick={() => onNewChat(scope)} disabled={busy}>
+            <button
+              type="button"
+              className={`${btn("secondary", "sm")} md:hidden`}
+              onClick={() => onNewChat(scope)}
+              disabled={busy}
+            >
               <Icon name="plus" size={14} /> New
             </button>
           )}
         </div>
       </header>
 
-      <div ref={scroller} className="flex-1 overflow-y-auto px-5 py-6 max-sm:px-3" aria-live="polite" aria-busy={busy || loadingChat}>
+      <div
+        ref={scroller}
+        className="flex-1 overflow-y-auto px-5 py-6 max-sm:px-3"
+        aria-live="polite"
+        aria-busy={busy || loadingChat}
+      >
         <div className="mx-auto flex max-w-3xl flex-col gap-6">
           {chatting && loadingChat && (
             <p className="inline-flex items-center gap-2 self-center py-10 text-[13px] text-slate-500">
@@ -217,6 +243,7 @@ export function Chat({
 
           {chatting &&
             turns.map((turn, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: chat turns are only ever appended.
               <Fragment key={index}>
                 <UserMessage text={turn.question} />
                 <AssistantMessage turn={turn} />
@@ -276,6 +303,7 @@ export function Chat({
             aria-label={chatting ? "Message" : "Search query"}
           />
           <button
+            type="submit"
             className={btn("primary", "icon")}
             disabled={busy || loadingChat || !input.trim() || (chatting && chatFull)}
             title={chatting ? "Send" : "Search"}

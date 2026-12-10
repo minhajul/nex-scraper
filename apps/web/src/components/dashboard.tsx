@@ -1,12 +1,14 @@
 "use client";
+import type { JobAccepted, JobResponse } from "@nex/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type { JobAccepted, JobResponse } from "@nex/shared";
-import { api, active } from "@/lib/client";
+import { active, api } from "@/lib/client";
 import { usePolled } from "@/lib/use-polled";
 import { useCapabilities } from "./capabilities";
 import { Alert, Glow } from "./feedback";
+import { Icon } from "./icon";
+import { JobList } from "./job-list";
 import {
   btn,
   card,
@@ -23,8 +25,6 @@ import {
   segment,
   segmented,
 } from "./ui";
-import { Icon } from "./icon";
-import { JobList } from "./job-list";
 import { UploadForm } from "./upload-form";
 
 const MODES = {
@@ -81,9 +81,12 @@ const SAMPLE_URLS = [
 export function Dashboard() {
   const router = useRouter();
   const capabilities = useCapabilities();
-  const searchEnabled = capabilities.search.enabled;
   const answersEnabled = capabilities.search.model !== null;
-  const recent = usePolled(() => api<JobResponse[]>("scrape?limit=5"), (result) => result.some(active), []);
+  const recent = usePolled(
+    () => api<JobResponse[]>("scrape?limit=5"),
+    (result) => result.some(active),
+    [],
+  );
   const jobs = recent.data ?? [];
   const [mode, setMode] = useState<keyof typeof MODES>("scrape");
   const uploadsEnabled = capabilities.uploads.enabled;
@@ -130,9 +133,11 @@ export function Dashboard() {
             </span>
           </h1>
           <p className="mt-3 max-w-[560px] text-[15px] leading-relaxed text-slate-500">
-            Paste a link to save one page or crawl a whole site{uploadsEnabled ? ", or upload your own documents" : ""}. We strip the
-            clutter and keep the content in your library
-            {answersEnabled ? ", ready to read, download or ask questions about." : ", ready to read, download or search."}
+            Paste a link to save one page or crawl a whole site{uploadsEnabled ? ", or upload your own documents" : ""}.
+            We strip the clutter and keep the content in your library
+            {answersEnabled
+              ? ", ready to read, download or ask questions about."
+              : ", ready to read, download or search."}
           </p>
 
           <div className="mt-8 max-w-[760px]">
@@ -166,65 +171,59 @@ export function Dashboard() {
             {mode === "upload" ? (
               <UploadForm />
             ) : (
-            <form onSubmit={submit}>
+              <form onSubmit={submit}>
+                <label htmlFor="url" className="sr-only">
+                  Website or page URL
+                </label>
+                <div className="mt-3 flex gap-2 rounded-2xl bg-white p-2 shadow-lifted ring-1 ring-slate-200/80 transition-shadow focus-within:ring-2 focus-within:ring-brand-300 max-sm:flex-col">
+                  <div className="relative flex flex-1 items-center">
+                    <Icon name="link" size={18} className="pointer-events-none absolute left-3.5 text-slate-400" />
+                    <input
+                      id="url"
+                      type="url"
+                      className="h-12 w-full rounded-xl bg-transparent pr-3 pl-11 text-[15px] text-slate-900 outline-none placeholder:text-slate-400"
+                      placeholder="https://example.com/docs"
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                      required
+                      disabled={busy}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className={`${btn("primary", "lg")} max-sm:w-full`}
+                    disabled={busy || !url.trim()}
+                  >
+                    {busy ? (
+                      <>
+                        <span className={loader} /> Starting…
+                      </>
+                    ) : (
+                      <>
+                        {mode === "crawl" ? "Crawl website" : "Scrape page"}
+                        <Icon name="arrow" size={17} />
+                      </>
+                    )}
+                  </button>
+                </div>
 
-            <label htmlFor="url" className="sr-only">
-              Website or page URL
-            </label>
-            <div className="mt-3 flex gap-2 rounded-2xl bg-white p-2 shadow-lifted ring-1 ring-slate-200/80 transition-shadow focus-within:ring-2 focus-within:ring-brand-300 max-sm:flex-col">
-              <div className="relative flex flex-1 items-center">
-                <Icon
-                  name="link"
-                  size={18}
-                  className="pointer-events-none absolute left-3.5 text-slate-400"
-                />
-                <input
-                  id="url"
-                  type="url"
-                  className="h-12 w-full rounded-xl bg-transparent pr-3 pl-11 text-[15px] text-slate-900 outline-none placeholder:text-slate-400"
-                  placeholder="https://example.com/docs"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  required
-                  disabled={busy}
-                />
-              </div>
-              <button
-                className={`${btn("primary", "lg")} max-sm:w-full`}
-                disabled={busy || !url.trim()}
-              >
-                {busy ? (
-                  <>
-                    <span className={loader} /> Starting…
-                  </>
-                ) : (
-                  <>
-                    {mode === "crawl" ? "Crawl website" : "Scrape page"}
-                    <Icon name="arrow" size={17} />
-                  </>
-                )}
-              </button>
-            </div>
+                <div className={`${chipRow} mt-4`}>
+                  <span className={chipRowLabel}>Try one:</span>
+                  {SAMPLE_URLS.map((sample) => (
+                    <button
+                      key={sample.url}
+                      type="button"
+                      className={chip}
+                      disabled={busy}
+                      onClick={() => setUrl(sample.url)}
+                    >
+                      {sample.label}
+                    </button>
+                  ))}
+                </div>
 
-            <div className={`${chipRow} mt-4`}>
-              <span className={chipRowLabel}>Try one:</span>
-              {SAMPLE_URLS.map((sample, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  className={chip}
-                  disabled={busy}
-                  onClick={() => setUrl(sample.url)}
-                >
-                  {sample.label}
-                </button>
-              ))}
-            </div>
-
-            {(error || recent.error) && (
-              <Alert className="mt-4">{error || recent.error}</Alert>
-            )}
-            </form>
+                {(error || recent.error) && <Alert className="mt-4">{error || recent.error}</Alert>}
+              </form>
             )}
           </div>
         </div>
@@ -240,17 +239,12 @@ export function Dashboard() {
           }`}
         >
           {steps.map((step, index) => (
-            <li
-              key={step.title}
-              className={`${card} p-5 transition-shadow hover:shadow-lifted max-md:p-4`}
-            >
+            <li key={step.title} className={`${card} p-5 transition-shadow hover:shadow-lifted max-md:p-4`}>
               <div className="flex items-center justify-between">
                 <span className={iconTile()}>
                   <Icon name={step.icon} size={18} />
                 </span>
-                <span className="font-display text-xs font-semibold text-slate-300">
-                  0{index + 1}
-                </span>
+                <span className="font-display text-xs font-semibold text-slate-300">0{index + 1}</span>
               </div>
               <h3 className="mt-4 text-[15px] font-semibold max-md:text-sm">{step.title}</h3>
               <p className="mt-1 text-[13px] leading-relaxed text-slate-500">{step.text}</p>

@@ -106,7 +106,10 @@ export class IsPublicHttpUrlConstraint implements ValidatorConstraintInterface {
 
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
 
-    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    const host = parsed.hostname
+      .toLowerCase()
+      .replace(/^\[|\]$/g, '')
+      .replace(/\.$/, '');
     if (BLOCKED_HOSTNAMES.has(host) || BLOCKED_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) {
       return false;
     }
@@ -128,7 +131,7 @@ export class IsPublicHttpUrlConstraint implements ValidatorConstraintInterface {
 }
 
 export function IsPublicHttpUrl(validationOptions?: ValidationOptions) {
-  return function (object: object, propertyName: string) {
+  return (object: object, propertyName: string) => {
     registerDecorator({
       target: object.constructor,
       propertyName,

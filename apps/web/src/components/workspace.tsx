@@ -1,13 +1,13 @@
 "use client";
+import type { Capabilities } from "@nex/shared";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import type { Capabilities } from "@nex/shared";
 import { api } from "@/lib/client";
 import { CapabilitiesProvider } from "./capabilities";
 import { Alert } from "./feedback";
-import { btn, iconTile } from "./ui";
 import { Brand, Icon } from "./icon";
+import { btn, iconTile } from "./ui";
 
 export function Workspace({
   email,
@@ -41,13 +41,22 @@ export function Workspace({
     { href: "/dashboard", icon: "grid", label: "Dashboard", selected: onDashboard },
     { href: "/scrapes", icon: "files", label: "Scrapes", selected: pathname.startsWith("/scrapes") },
     ...(searchEnabled
-      ? ([{ href: "/ask", icon: answersEnabled ? "sparkles" : "search", label: answersEnabled ? "Ask AI" : "Search", selected: pathname === "/ask" }] as const)
+      ? ([
+          {
+            href: "/ask",
+            icon: answersEnabled ? "sparkles" : "search",
+            label: answersEnabled ? "Ask AI" : "Search",
+            selected: pathname === "/ask",
+          },
+        ] as const)
       : []),
   ] as const;
   const section = onDashboard
     ? "Dashboard"
     : pathname === "/ask"
-      ? answersEnabled ? "Ask AI" : "Search"
+      ? answersEnabled
+        ? "Ask AI"
+        : "Search"
       : pathname === "/scrapes"
         ? "All scrapes"
         : "Details";
@@ -94,17 +103,13 @@ export function Workspace({
             {email.slice(0, 1).toUpperCase()}
           </span>
           <div className="min-w-0 flex-1 max-md:hidden">
-            <strong className="block truncate text-[13px] font-medium text-slate-900">
-              Personal workspace
-            </strong>
-            <span
-              className="block truncate text-xs text-slate-500"
-              title={email}
-            >
+            <strong className="block truncate text-[13px] font-medium text-slate-900">Personal workspace</strong>
+            <span className="block truncate text-xs text-slate-500" title={email}>
               {email}
             </span>
           </div>
           <button
+            type="button"
             className={btn("ghost", "icon")}
             aria-label="Sign out"
             title="Sign out"
@@ -114,9 +119,7 @@ export function Workspace({
             <Icon name="logout" size={17} />
           </button>
         </div>
-        {error && (
-          <Alert className="mt-3 max-md:basis-full">{error}</Alert>
-        )}
+        {error && <Alert className="mt-3 max-md:basis-full">{error}</Alert>}
       </aside>
       <div className="flex min-w-0 flex-1 flex-col md:ml-64">
         <header className="sticky top-0 z-10 flex h-16 items-center justify-between gap-4 border-b border-slate-200/70 bg-canvas/90 px-8 backdrop-blur-sm max-lg:px-6 max-md:hidden">
@@ -136,9 +139,7 @@ export function Workspace({
             >
               <span className="size-2 rounded-full bg-emerald-500 ring-3 ring-emerald-100" />
               Storage connected
-              {answersEnabled && (
-                <span className="text-slate-400">· AI answers on</span>
-              )}
+              {answersEnabled && <span className="text-slate-400">· AI answers on</span>}
             </span>
             {!onDashboard && (
               <Link className={btn("primary", "sm")} href="/dashboard">
@@ -148,9 +149,7 @@ export function Workspace({
           </div>
         </header>
         <main className="mx-auto w-full flex-1 px-8 py-8 max-lg:px-6 max-md:px-4 max-md:py-6">
-          <CapabilitiesProvider value={capabilities}>
-            {children}
-          </CapabilitiesProvider>
+          <CapabilitiesProvider value={capabilities}>{children}</CapabilitiesProvider>
         </main>
         <footer className="mx-auto flex w-full justify-between px-8 py-6 text-xs text-slate-400 max-lg:px-6 max-md:px-4">
           <span>Nex Scraper</span>
