@@ -7,12 +7,12 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "rm -rf dist && tsc -p tsconfig.json",
     "test": "npm run build && node --test test/*.test.cjs",
     "start": "node dist/main.js",
     "start:worker": "node dist/worker.js",
-    "dev": "tsx watch src/main.ts",
-    "dev:worker": "tsx watch src/worker.ts"
+    "dev": "node scripts/dev.cjs dist/main.js",
+    "dev:worker": "node scripts/dev.cjs dist/worker.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.10.0",
@@ -33,7 +33,6 @@
   "devDependencies": {
     "@types/node": "^22.20.2",
     "@types/pg": "^8.23.1",
-    "tsx": "^4.23.13",
     "typescript": "^7.0.2"
   }
 }
