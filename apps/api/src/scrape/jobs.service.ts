@@ -12,6 +12,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { ScrapeJobKind, ScrapeJobRow, UploadedFile } from "../jobs/repository";
 import { JobsRuntime, openJobsRuntime } from "../jobs/runtime";
+import { jobMarkdown } from "../jobs/content";
 
 @Injectable()
 export class JobsService implements OnModuleInit, OnModuleDestroy {
@@ -73,20 +74,19 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     id: string,
     ownerId: string,
   ): Promise<{ markdown: string }> {
-    const job = await this.runtime.repository.getMarkdown(id, ownerId);
+    const job = await this.runtime.repository.getContent(id, ownerId);
     if (!job) throw new NotFoundException("Scrape job not found");
     if (job.status !== "completed") {
       throw new ConflictException(
         "Content is available after the job completes",
       );
     }
-    if (job.markdown === null) {
-      // Completed before Markdown moved into Postgres and never copied over.
+    if (!job.pages.length) {
       throw new GoneException(
         "The content of this scrape is no longer available. Scrape the page again to get it.",
       );
     }
-    return { markdown: job.markdown };
+    return { markdown: jobMarkdown(job.kind, job.pages) };
   }
 
   async isDbReady(): Promise<boolean> {

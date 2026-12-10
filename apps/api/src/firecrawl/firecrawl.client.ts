@@ -18,9 +18,9 @@ export interface ScrapePage {
   markdown: string;
 }
 
+/** One page for a single scrape or a converted file; up to CRAWL_PAGE_LIMIT for a crawl. */
 export interface ScrapeResult {
-  pages?: ScrapePage[];
-  markdown: string;
+  pages: ScrapePage[];
   title?: string;
   pageCount?: number;
   pageTotal?: number;
@@ -98,7 +98,7 @@ export class FirecrawlClient {
       throw new Error(`Firecrawl found no readable text on ${url}${typeof warning === 'string' && warning ? `: ${warning}` : ''}`);
     }
     return {
-      markdown, title: metadata?.title,
+      title: metadata?.title,
       pages: [{ url, markdown, title: metadata?.title }],
       warning: typeof warning === 'string' && warning ? warning : undefined,
     };
@@ -243,7 +243,6 @@ function collectPages(host: string, found: ReturnType<typeof readablePages>, err
   return {
     pages: [...pages].map(([url, page]) => ({ url, ...page })),
     title: `Website: ${host}`,
-    markdown: [...pages].map(([source, page]) => `# ${page.title}\n\nSource: ${source}\n\n${page.markdown}`).join('\n\n---\n\n'),
     pageCount: pages.size, pageTotal: total,
     warning: warning || undefined,
   };

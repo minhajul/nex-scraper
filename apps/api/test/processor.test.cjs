@@ -28,7 +28,7 @@ function fixture() {
       return true;
     },
   };
-  const firecrawl = { async scrapeMarkdown() { scrapes++; return { markdown: '# Result' }; } };
+  const firecrawl = { async scrapeMarkdown(url) { scrapes++; return { pages: [{ url, markdown: '# Result' }] }; } };
   return { rows, completions, repository, firecrawl, get scrapes() { return scrapes; },
     processor: new ScrapeProcessor(repository, firecrawl) };
 }
@@ -40,7 +40,7 @@ test('queued jobs are claimed oldest first, each scraped once', async () => {
   assert.equal(await f.processor.processNext(), true);
   assert.equal(await f.processor.processNext(), false);
   assert.deepEqual(f.completions, ['first', 'second']);
-  assert.equal(f.rows.get('first').markdown, '# Result');
+  assert.equal(f.rows.get('first').pages[0].markdown, '# Result');
   assert.equal(f.scrapes, 2);
 });
 
@@ -74,7 +74,7 @@ test('a late completion cannot overwrite a job already failed by recovery', asyn
   const f = fixture();
   f.firecrawl.scrapeMarkdown = async () => {
     Object.assign(f.rows.get('first'), { status: 'failed', error: 'interrupted' });
-    return { markdown: '# Late' };
+    return { pages: [{ url: 'https://example.com/', markdown: '# Late' }] };
   };
   await f.processor.processNext();
   assert.equal(f.rows.get('first').error, 'interrupted');
@@ -88,24 +88,25 @@ test('website jobs record progress and save combined content with page details',
   };
   f.firecrawl.crawlMarkdown = async (url, progress) => {
     await progress(2);
-    return {markdown:'# Page one\n\n---\n\n# Page two',title:'Website',pageCount:2,pageTotal:3,warning:'One page failed'};
+    return {pages:[{url:'https://example.com/',title:'Page one',markdown:'One'},{url:'https://example.com/2',title:'Page two',markdown:'Two'}],
+      title:'Website',pageCount:2,pageTotal:3,warning:'One page failed'};
   };
   await f.processor.processNext();
   assert.equal(f.scrapes,0);
   assert.equal(f.rows.get('first').pageCount,2);
   assert.equal(f.rows.get('first').warning,'One page failed');
-  assert.equal(f.rows.get('first').markdown,'# Page one\n\n---\n\n# Page two');
+  const combined = '# Page one\n\nSource: https://example.com/\n\nOne\n\n---\n\n# Page two\n\nSource: https://example.com/2\n\nTwo';
+  assert.equal(f.rows.get('first').sizeBytes, Buffer.byteLength(combined));
 });
 
 test('crawl pages are passed to the repository to store for search', async () => {
   const f = fixture();
   Object.assign(f.rows.get('first'), { kind: 'crawl', ownerId: 'alice' });
-  f.firecrawl.crawlMarkdown = async () => ({ markdown: 'Combined', pages: [
+  f.firecrawl.crawlMarkdown = async () => ({ pages: [
     { url: 'https://example.com/', title: 'Home', markdown: 'Home content' },
     { url: 'https://example.com/about', markdown: 'About content' },
   ] });
   await f.processor.processNext();
-  assert.equal(f.rows.get('first').markdown, 'Combined');
   assert.deepEqual(f.rows.get('first').pages, [
     { url: 'https://example.com/', title: 'Home', markdown: 'Home content' },
     { url: 'https://example.com/about', title: 'https://example.com/about', markdown: 'About content' },
@@ -125,7 +126,7 @@ test('uploaded documents are converted through a signed link and stored under th
   const signed = 'http://rustfs:9000/nex-uploads/uploads/alice/x/Q3.pdf?X-Amz-Signature=secret';
   const processor = new ScrapeProcessor(f.repository, f.firecrawl, {
     storage: { signedGetUrl: async key => { assert.equal(key, 'uploads/alice/x/Q3.pdf'); return signed; } },
-    converter: { scrapeMarkdown: async url => { assert.equal(url, signed); return { markdown: '# Revenue', title: '' }; } },
+    converter: { scrapeMarkdown: async url => { assert.equal(url, signed); return { pages: [{ url, markdown: '# Revenue' }], title: '' }; } },
   });
   await processor.processNext();
   const row = f.rows.get('first');
@@ -144,7 +145,7 @@ test('uploaded text is stored as-is, and conversion errors never show the signed
     converter: { scrapeMarkdown: async url => { throw new Error(`Firecrawl found no readable text on ${url}`); } },
   });
   await processor.processNext();
-  assert.equal(f.rows.get('first').markdown, '# Notes');
+  assert.equal(f.rows.get('first').pages[0].markdown, '# Notes');
   await processor.processNext();
   assert.equal(f.rows.get('second').error, 'Firecrawl found no readable text on scan.pdf');
 });
