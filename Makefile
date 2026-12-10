@@ -50,12 +50,16 @@ help:
 	  '  make secrets             Apply credentials from k8s/secrets.local.yaml' \
 	  '  make image               Build image (IMAGE=name:tag)' \
 	  '  make deploy              Deploy the stack to Kubernetes' \
-	  '' 'Operations (NAMESPACE=nex-scraper)' \
+	  '' 'Operations (NAMESPACE=nex-scraper; CONTEXT=current kubectl context, local clusters only)' \
 	  '  make status / restart    Inspect / restart the application' \
 	  '  make logs SERVICE=web|api|worker|firecrawl|db|storage' \
 	  '  make forward SERVICE=web|api|firecrawl|db|storage [LOCAL_PORT=...]' \
 	  '  make psql                Open a database shell' \
-	  '  make destroy             Teardown Kubernetes namespace, secrets and volumes'
+	  '' 'Data' \
+	  '  make backup              Dump the database and uploads to backups/' \
+	  '  make restore FILE=backups/nex-<stamp>.dump [RUSTFS_FILE=backups/rustfs-<stamp>.tar.gz] [DB=...]' \
+	  '                           Restore a backup (asks first; CONFIRM=yes skips)' \
+	  '  make destroy             Delete the namespace, secrets and volumes (asks first)'
 
 # A prerequisite of every target that runs kubectl: the same allow-list as deploy.sh.
 cluster-guard:
