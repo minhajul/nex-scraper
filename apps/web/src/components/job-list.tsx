@@ -4,7 +4,7 @@ import Link from "next/link";
 import { date, fileSize, kindIcon, kindLabel } from "@/lib/client";
 import { Alert, EmptyState, ErrorState, Loading } from "./feedback";
 import { Icon } from "./icon";
-import { btn, link, statusDot, statusPill } from "./ui";
+import { link, statusDot, statusPill } from "./ui";
 
 function safeHostname(rawUrl: string) {
   try {
@@ -63,14 +63,7 @@ export function JobList({
     <>
       {error && (
         <div className="px-6 pt-4 max-md:px-4">
-          <Alert
-            variant="warning"
-            action={
-              <button type="button" className={btn("secondary", "sm")} onClick={onRetry} disabled={loading}>
-                Try again
-              </button>
-            }
-          >
+          <Alert variant="warning" onRetry={onRetry} retrying={loading}>
             Couldn’t refresh this list: {error}
           </Alert>
         </div>

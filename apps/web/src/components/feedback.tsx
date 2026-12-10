@@ -1,26 +1,33 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { Icon } from "./icon";
 import { type AlertVariant, alert, btn, iconTile, pageLoader } from "./ui";
 
+/** A notice. With `onRetry` it has a Try again button, disabled while `retrying`. */
 export function Alert({
   variant = "error",
-  action,
+  onRetry,
+  retrying = false,
   className = "",
   children,
 }: {
   variant?: AlertVariant;
-  action?: ReactNode;
+  onRetry?: () => void;
+  retrying?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <div
-      className={`${alert(variant, action ? "center" : "start")} ${className}`}
+      className={`${alert(variant, onRetry ? "center" : "start")} ${className}`}
       role={variant === "error" ? "alert" : undefined}
     >
-      <Icon name="alert" size={16} className={action ? "" : "mt-0.5"} />
+      <Icon name="alert" size={16} className={onRetry ? "" : "mt-0.5"} />
       <span className="flex-1">{children}</span>
-      {action}
+      {onRetry && (
+        <button type="button" className={btn("secondary", "sm")} onClick={onRetry} disabled={retrying}>
+          Try again
+        </button>
+      )}
     </div>
   );
 }
@@ -34,14 +41,28 @@ export function Loading({ label }: { label: string }) {
   );
 }
 
-export function EmptyState({ title, children }: { title?: string; children: ReactNode }) {
+/** Stands in for content there isn't (yet). A `danger` one is announced as an alert. */
+export function EmptyState({
+  title,
+  tone = "brand",
+  icon = "files",
+  action,
+  children,
+}: {
+  title?: string;
+  tone?: "brand" | "danger";
+  icon?: ComponentProps<typeof Icon>["name"];
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <div className="flex flex-col items-center px-6 py-14 text-center">
-      <span className={iconTile("lg")}>
-        <Icon name="files" size={22} />
+    <div className="flex flex-col items-center px-6 py-14 text-center" role={tone === "danger" ? "alert" : undefined}>
+      <span className={iconTile("lg", tone)}>
+        <Icon name={icon} size={22} />
       </span>
       {title && <h3 className="mt-4 text-[15px] font-semibold">{title}</h3>}
-      <div className={`${title ? "mt-1" : "mt-4"} text-[13px] text-slate-500`}>{children}</div>
+      <div className={`${title ? "mt-1" : "mt-4"} max-w-md text-[13px] text-slate-500`}>{children}</div>
+      {action && <div className="mt-5">{action}</div>}
     </div>
   );
 }
@@ -59,17 +80,19 @@ export function ErrorState({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center px-6 py-14 text-center" role="alert">
-      <span className={iconTile("lg", "danger")}>
-        <Icon name="alert" size={22} />
-      </span>
-      <h3 className="mt-4 text-[15px] font-semibold">{title}</h3>
-      <div className="mt-1 max-w-md text-[13px] text-slate-500">{children}</div>
-      <button type="button" className={`${btn("secondary", "sm")} mt-5`} onClick={onRetry} disabled={retrying}>
-        <Icon name="retry" size={14} className={retrying ? "animate-spin motion-reduce:animate-none" : ""} />
-        {retrying ? "Trying again…" : "Try again"}
-      </button>
-    </div>
+    <EmptyState
+      title={title}
+      tone="danger"
+      icon="alert"
+      action={
+        <button type="button" className={btn("secondary", "sm")} onClick={onRetry} disabled={retrying}>
+          <Icon name="retry" size={14} className={retrying ? "animate-spin motion-reduce:animate-none" : ""} />
+          {retrying ? "Trying again…" : "Try again"}
+        </button>
+      }
+    >
+      {children}
+    </EmptyState>
   );
 }
 
