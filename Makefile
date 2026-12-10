@@ -7,10 +7,8 @@ API_DEPS := $(API_DIR)/node_modules/.package-lock.json
 WEB_DEPS := $(WEB_DIR)/node_modules/.package-lock.json
 ROOT_DEPS := node_modules/.package-lock.json
 NAMESPACE ?= nex-scraper
-# kubectl targets, and deploy.sh through make run/deploy, run only against a local cluster (see
-# cluster-guard); CONTEXT=... picks another than the current one. The current context is read on
-# first use and kept, so targets without kubectl never call it and the guard and the commands that
-# follow see the same context.
+# The current context is read once, on first use: targets without kubectl never call it, and the
+# guard and the commands after it see the same context.
 CONTEXT ?= $(eval CONTEXT := $$(shell kubectl config current-context 2>/dev/null))$(CONTEXT)
 KUBECTL = kubectl --context $(CONTEXT) -n $(NAMESPACE)
 SERVICE ?= web
@@ -167,9 +165,7 @@ psql: cluster-guard ## Open a database shell
 	$(call pg,-it,psql)
 
 ##@ Data
-# Writes a pg_dump custom-format archive and a tarball of the RustFS volume (/data in
-# k8s/data/rustfs.yaml), streamed from the pods. Each file is written under a temporary name and
-# renamed once complete, so a failed run leaves no truncated backup behind.
+# Each file is written as .partial and renamed once complete, so a failed run leaves no truncated backup.
 backup: cluster-guard ## Dump the database and uploads to backups/
 	@set -e; umask 077; mkdir -p '$(BACKUP_DIR)'; stamp="$$(date +%Y%m%d-%H%M%S)"; \
 	db='$(BACKUP_DIR)'/nex-$$stamp.dump; files='$(BACKUP_DIR)'/rustfs-$$stamp.tar.gz; \
@@ -182,8 +178,6 @@ backup: cluster-guard ## Dump the database and uploads to backups/
 	mv "$$files.partial" "$$files"; \
 	ls -lh "$$db" "$$files"
 
-# Restores FILE (from make backup) into DB, the pod's POSTGRES_DB unless set, in one transaction,
-# and/or RUSTFS_FILE into the RustFS volume, replacing everything in it.
 restore: cluster-guard ## Restore FILE=backups/nex-<stamp>.dump [RUSTFS_FILE=...] [DB=...] (asks first)
 	$(if $(FILE)$(RUSTFS_FILE),,$(error FILE=backups/nex-<stamp>.dump and/or RUSTFS_FILE=backups/rustfs-<stamp>.tar.gz is required))
 	@set -e; dump='$(FILE)'; uploads='$(RUSTFS_FILE)'; db='$(DB)'; \
