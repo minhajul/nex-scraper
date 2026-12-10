@@ -6,7 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  OnModuleDestroy,
+  OnApplicationShutdown,
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -18,7 +18,7 @@ import { JobsRuntime, openJobsRuntime } from '../jobs/runtime';
 import { errorMessage } from '../logger';
 
 @Injectable()
-export class JobsService implements OnModuleInit, OnModuleDestroy {
+export class JobsService implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(JobsService.name);
   private runtime!: JobsRuntime;
 
@@ -106,7 +106,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async onModuleDestroy(): Promise<void> {
+  /** Nest runs this after closing the HTTP server, so requests in flight can still use the pool. */
+  async onApplicationShutdown(): Promise<void> {
     await this.runtime?.close().catch((error: Error) => this.logger.error(`Shutdown failed: ${error.message}`));
   }
 }
