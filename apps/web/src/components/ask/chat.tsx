@@ -3,7 +3,7 @@ import type { Answer, AskResponse, JobKind, JobResponse, SavedChat, SearchRespon
 import Link from "next/link";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { LONG_TIMEOUT_MS } from "@/lib/api-url";
-import { api } from "@/lib/client";
+import { api, jobName } from "@/lib/client";
 import { Alert } from "../feedback";
 import { Icon } from "../icon";
 import { btn, loader, segment, segmented } from "../ui";
@@ -96,7 +96,7 @@ export function Chat({
     if (!scope) return;
     api<JobResponse>(`scrape/${scope}`)
       .then((job) => {
-        setScopeTitle(job.title || job.fileName || job.url);
+        setScopeTitle(jobName(job));
         setScopeKind(job.kind);
       })
       .catch((err: Error) => setScopeError(err.message));

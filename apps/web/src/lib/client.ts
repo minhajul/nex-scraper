@@ -58,13 +58,15 @@ export async function api<T>(
   return body as T;
 }
 
-export const date = (value: string) =>
-  new Date(value).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+/** A job or chat id, as the API makes them. */
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A job's name to show: its title, else its file name, else its URL (shortened by `formatUrl`). */
+export const jobName = (
+  job: Pick<JobResponse, "title" | "fileName" | "url">,
+  formatUrl: (url: string) => string = (url) => url,
+) => job.title || job.fileName || formatUrl(job.url);
+
 export const active = (job: JobResponse) => job.status === "queued" || job.status === "running";
 
 export const NO_CAPABILITIES: Capabilities = {

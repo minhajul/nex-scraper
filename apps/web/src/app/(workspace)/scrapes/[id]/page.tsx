@@ -3,11 +3,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { Details } from "@/components/details";
+import { jobName, UUID } from "@/lib/client";
 import { apiGetJson } from "@/lib/server";
 
 type Props = { params: Promise<{ id: string }> };
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The job, loaded once per request for both the title and the page. `null` when there is no such
@@ -23,7 +22,7 @@ const loadJob = cache(async (id: string): Promise<JobResponse | null | undefined
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // A missing scrape gets the root layout's title: a not-found.tsx below the root can't set one.
   const job = await loadJob((await params).id);
-  return { title: job ? job.title || job.fileName || job.url : "Scrape details" };
+  return { title: job ? jobName(job) : "Scrape details" };
 }
 
 export default async function Page({ params }: Props) {
