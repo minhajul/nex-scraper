@@ -98,15 +98,17 @@ const readAll = async (body) => {
 };
 
 /** The controller with a storage stub that reads each body as RustFS would. */
-function controller({ failPut, failQueue, waitingLimit = Infinity } = {}) {
+function controller({ failPut, failQueue, waiting = 0 } = {}) {
   const stored = [];
   const queued = [];
   const deleted = [];
+  const counted = [];
   const jobs = {
-    // Like JobsService.assertCanQueue: a 429 once the user has `waitingLimit` jobs waiting.
-    assertCanQueue: async () => {
-      if (queued.length >= waitingLimit)
-        throw new HttpException('You have 20 scrapes waiting. Let some finish first.', 429);
+    // The user has `waiting` jobs queued or running before the upload.
+    countActiveJobs: async (owner) => {
+      counted.push(owner);
+      if (waiting instanceof Error) throw waiting;
+      return waiting;
     },
     enqueueScrape: async (url, kind, owner, file) => {
       if (failQueue?.(url)) throw failQueue(url);
@@ -122,7 +124,7 @@ function controller({ failPut, failQueue, waitingLimit = Infinity } = {}) {
     delete: async (key) => deleted.push(key),
   };
   const uploads = new UploadsController(jobs, { get: () => storage });
-  return { uploads, stored, queued, deleted };
+  return { uploads, stored, queued, deleted, counted };
 }
 
 test('each supported file is stored and queued as its own upload job; others are reported', async () => {
@@ -229,22 +231,61 @@ test('a stored file that fails to queue is deleted again', async () => {
 });
 
 test('files past the waiting-jobs limit are refused without being stored; the others go through', async () => {
-  const { uploads, stored, queued } = controller({ waitingLimit: 1 });
+  const { uploads, stored, queued, counted } = controller({ waiting: 18 });
   const res = await uploads.upload(
     request([
       { name: 'first.pdf', body: pdf },
+      { name: 'virus.exe', body: Buffer.from('MZ') },
       { name: 'second.pdf', body: pdf },
+      { name: 'third.pdf', body: bigPdf },
+      { name: 'fourth.md', body: Buffer.from('# hi') },
     ]),
   );
+  // A refused file doesn't take a place.
   assert.deepEqual(
     res.accepted.map((file) => file.fileName),
-    ['first.pdf'],
+    ['first.pdf', 'second.pdf'],
   );
-  assert.deepEqual(res.rejected, [
-    { fileName: 'second.pdf', reason: 'You have 20 scrapes waiting. Let some finish first.' },
+  const full = 'You have 20 scrapes waiting. Let some finish first.';
+  assert.deepEqual(res.rejected.slice(1), [
+    { fileName: 'third.pdf', reason: full },
+    { fileName: 'fourth.md', reason: full },
   ]);
-  assert.equal(stored.length, 1);
-  assert.equal(queued.length, 1);
+  assert.equal(stored.length, 2);
+  assert.equal(queued.length, 2);
+  // Counted once for the whole request.
+  assert.deepEqual(counted, ['alice']);
+
+  // Already over the limit (two requests at once can overshoot it): nothing is stored.
+  const over = controller({ waiting: 21 });
+  const none = await over.uploads.upload(request([{ name: 'a.pdf', body: pdf }]));
+  assert.deepEqual(none.rejected, [
+    { fileName: 'a.pdf', reason: 'You have 21 scrapes waiting. Let some finish first.' },
+  ]);
+  assert.equal(over.stored.length, 0);
+});
+
+test('an upload fails as a whole when the waiting jobs cannot be counted', async () => {
+  const { uploads, stored } = controller({ waiting: new HttpException('Failed to enqueue scrape job', 502) });
+  await assert.rejects(uploads.upload(request([{ name: 'a.pdf', body: pdf }])), (e) => e.getStatus() === 502);
+  assert.equal(stored.length, 0);
+});
+
+test('a request cut off while a file is read fails as a whole instead of being reported as a refused file', async () => {
+  const { uploads, queued } = controller();
+  const cut = {
+    ...request([]),
+    async *files() {
+      const file = new Readable({
+        read() {
+          this.destroy(new Error('connection reset'));
+        },
+      });
+      yield { type: 'file', filename: 'a.pdf', file };
+    },
+  };
+  await assert.rejects(uploads.upload(cut), /connection reset/);
+  assert.equal(queued.length, 0);
 });
 
 test('uploads need multipart files and stop at the file limit', async () => {

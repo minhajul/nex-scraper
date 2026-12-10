@@ -101,7 +101,7 @@ Crawls use the [Firecrawl crawl API](https://docs.firecrawl.dev/api-reference/en
 
 - Accepted: PDF, Word (`.doc`, `.docx`), Excel (`.xls`, `.xlsx`), PowerPoint (`.ppt`, `.pptx`), OpenDocument (`.odt`, `.ods`, `.odp`), RTF, EPUB, text, Markdown and CSV. Files are checked by content, so a renamed program called `report.pdf` is refused.
 - Files stream into RustFS as they arrive rather than being held in memory. A file that is too large, unsupported, or can't be stored or queued is listed in `rejected`; the other files still go through.
-- Each file becomes its own job, handled like a scrape afterwards (history, content, retry, search, ask).
+- Each file becomes its own job, handled like a scrape afterwards (history, content, retry, search, ask). Files past the 20 jobs an account may have waiting are listed in `rejected` without being stored. The waiting jobs are counted once per request; if they can't be, the whole upload fails with `502`.
 - Scanned PDFs with no text layer fail with a clear message.
 
 ## Search and Ask
