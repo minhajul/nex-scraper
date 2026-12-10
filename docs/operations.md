@@ -62,7 +62,7 @@ Files go to RustFS at `uploads/<owner>/<random id>/<file name>` in the `nex-uplo
 
 Nothing else needs keeping: pods hold no state, Firecrawl Local keeps crawls in memory, and images are rebuilt by `make run`.
 
-The make targets that use `kubectl` run only against a local context (`orbstack`, `kind-*` or `minikube`), as `deploy.sh` does. They use the current context unless you pass `CONTEXT=...`.
+The make targets that use `kubectl`, `make run` and `make deploy` included, run only against a local context (`orbstack`, `kind-*` or `minikube`); the allow-list is in `deploy.sh`, which the other targets check with `./deploy.sh check-context`. They use the current context unless you pass `CONTEXT=...` (to `deploy.sh`, as an environment variable).
 
 ### Backup and restore
 

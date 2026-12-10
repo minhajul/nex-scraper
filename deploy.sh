@@ -75,14 +75,20 @@ cleanup() {
   rm -f "$FIRECRAWL_TMP"
 }
 
-for cmd in docker kubectl openssl; do
-  command -v "$cmd" >/dev/null || die "$cmd is required."
-done
-CONTEXT="$(kubectl config current-context)"
+# The one allow-list of clusters: make's kubectl targets run ./deploy.sh check-context first,
+# which stops here. CONTEXT=... picks a context other than the current one.
+command -v kubectl >/dev/null || die "kubectl is required."
+CONTEXT="${CONTEXT:-$(kubectl config current-context)}"
 case "$CONTEXT" in
   orbstack|kind-*|minikube) ;;
-  *) die "This POC setup supports OrbStack, kind and minikube. Select your local context first." ;;
+  *) die "kubectl context \"$CONTEXT\" is not a local cluster (orbstack, kind-*, minikube).
+Select one with kubectl config use-context, or pass CONTEXT=..." ;;
 esac
+if [ "${1:-}" = check-context ]; then exit 0; fi
+
+for cmd in docker openssl; do
+  command -v "$cmd" >/dev/null || die "$cmd is required."
+done
 kubectl --context "$CONTEXT" cluster-info >/dev/null
 # The Firecrawl Local sidecar is a native sidecar (init container with restartPolicy: Always).
 K8S_MINOR="$(kubectl --context "$CONTEXT" get --raw /version | sed -n 's/.*"minor": *"\([0-9]*\).*/\1/p')"
