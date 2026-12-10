@@ -5,20 +5,7 @@ const { JobsRepository, JOBS_TABLE_DDL } = require('../dist/jobs/repository');
 const { MAX_ACTIVE_JOBS_PER_USER } = require('../dist/jobs/policy');
 const { JobsService } = require('../dist/scrape/jobs.service');
 const { ScrapeController } = require('../dist/scrape/scrape.controller');
-
-/** A pool whose queries are recorded with whitespace collapsed and answered by `respond`. */
-function recordingPool(respond = () => ({ rows: [] })) {
-  const queries = [];
-  return {
-    queries,
-    pool: {
-      query: async (sql, params) => {
-        queries.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
-        return respond(sql, params);
-      },
-    },
-  };
-}
+const { recordingPool } = require('./helpers.cjs');
 
 /** A JobsService whose repository reports `active` unfinished jobs for the owner. */
 function service(active) {

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { JobsRepository } = require('../dist/jobs/repository');
+const { recordingPool } = require('./helpers.cjs');
 
 /** A fake pool; `running` says whether the job's completing UPDATE finds it still running. */
 function fakePool(running = true) {
@@ -13,20 +14,6 @@ function fakePool(running = true) {
     release: () => {},
   };
   return { queries, pool: { connect: async () => client, query: client.query } };
-}
-
-/** A pool whose queries are recorded in full and answered by `respond`. */
-function recordingPool(respond = () => ({ rows: [], rowCount: 0 })) {
-  const queries = [];
-  return {
-    queries,
-    pool: {
-      query: async (sql, params) => {
-        queries.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
-        return respond(sql, params);
-      },
-    },
-  };
 }
 
 test("completion stores the size and the owner's pages in one transaction, without NUL characters", async () => {

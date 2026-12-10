@@ -4,7 +4,7 @@ require('reflect-metadata');
 const { ConflictException, UnauthorizedException } = require('@nestjs/common');
 const { AuthService, TOTAL_FAILURE_LIMIT, EMAIL_FAILURE_LIMIT } = require('../dist/auth/auth.service');
 const { deleteExpiredRateLimits, takeRateLimit } = require('../dist/rate-limit');
-const { fakeRateLimitTable } = require('./helpers.cjs');
+const { fakeRateLimitTable, recordingPool } = require('./helpers.cjs');
 
 /** AuthService over an in-memory auth_rate_limits table; `clock.now` is in ms. */
 function fakeRateLimits() {
@@ -33,13 +33,7 @@ test('a capped bucket refuses uses past its limit without counting them', async 
 });
 
 test('the statement resets an expired bucket and only applies the cap when one is given', async () => {
-  const queries = [];
-  const pool = {
-    query: async (sql, params) => {
-      queries.push({ sql: sql.replace(/\s+/g, ' '), params });
-      return { rows: [] };
-    },
-  };
+  const { queries, pool } = recordingPool();
   assert.equal(await takeRateLimit(pool, 'k', { windowSeconds: 60 }), null);
   await takeRateLimit(pool, 'k', { windowSeconds: 3600, limit: 30 });
   assert.deepEqual(

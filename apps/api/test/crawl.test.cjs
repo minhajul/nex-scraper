@@ -2,17 +2,12 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { test } = require('node:test');
 const { FirecrawlClient } = require('../dist/firecrawl/firecrawl.client');
+const { readAll } = require('./helpers.cjs');
 
 async function fixture(t, handler, apiKey) {
   const server = http.createServer(async (req, res) => {
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const result = await handler(
-      req.method,
-      req.url,
-      chunks.length ? JSON.parse(Buffer.concat(chunks)) : undefined,
-      req.headers,
-    );
+    const body = await readAll(req);
+    const result = await handler(req.method, req.url, body.length ? JSON.parse(body) : undefined, req.headers);
     res.writeHead(result.code || 200, { 'content-type': 'application/json' });
     res.end(JSON.stringify(result.body));
   });

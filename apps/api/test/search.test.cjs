@@ -10,6 +10,7 @@ const { AskService, SYSTEM_PROMPT } = require('../dist/search/ask.service');
 const { SearchController, SearchDto, AskDto, clientGone } = require('../dist/search/search.controller');
 const { plainToInstance } = require('class-transformer');
 const { validate } = require('class-validator');
+const { fakeAnthropic } = require('./helpers.cjs');
 
 function fakePool(rows, check = () => {}) {
   return {
@@ -78,19 +79,6 @@ test('query validation trims input and rejects blank, long and non-string querie
     assert.ok((await validate(plainToInstance(SearchDto, { query }))).length);
   }
 });
-
-function fakeAnthropic(handler) {
-  return {
-    beta: {
-      messages: {
-        stream: (params, options) => {
-          assert.ok(options.signal instanceof AbortSignal);
-          return { finalMessage: async () => handler(params) };
-        },
-      },
-    },
-  };
-}
 
 const SOURCES = [
   { title: 'Pricing', url: 'https://ex.com/p', markdown: 'Price is $10/mo' },
@@ -311,35 +299,24 @@ async function withFakeClaude(fake, run) {
 }
 
 test('claude answer client stops when its caller aborts, as well as at the answer budget, and reports usage', async () => {
-  let options;
-  const client = new ClaudeAnswerClient({
-    beta: {
-      messages: {
-        stream: (_params, streamOptions) => {
-          options = streamOptions;
-          return {
-            finalMessage: async () => ({
-              stop_reason: 'end_turn',
-              content: [{ type: 'text', text: 'ok' }],
-              usage: {
-                input_tokens: 10,
-                output_tokens: 5,
-                cache_read_input_tokens: 900,
-                cache_creation_input_tokens: 0,
-              },
-            }),
-          };
-        },
-      },
+  const anthropic = fakeAnthropic(() => ({
+    stop_reason: 'end_turn',
+    content: [{ type: 'text', text: 'ok' }],
+    usage: {
+      input_tokens: 10,
+      output_tokens: 5,
+      cache_read_input_tokens: 900,
+      cache_creation_input_tokens: 0,
     },
-  });
+  }));
   const caller = new AbortController();
-  const answer = await client.generate({
+  const answer = await new ClaudeAnswerClient(anthropic).generate({
     system: 's',
     turns: [{ question: 'q', sources: SOURCES }],
     signal: caller.signal,
   });
   assert.deepEqual(answer.usage, { inputTokens: 10, outputTokens: 5, cacheReadTokens: 900, cacheWriteTokens: 0 });
+  const [{ options }] = anthropic.calls;
   assert.equal(options.signal.aborted, false);
   caller.abort();
   assert.equal(options.signal.aborted, true);
