@@ -6,10 +6,8 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: rustfs-data
-  namespace: nex-scraper
   labels:
     app.kubernetes.io/name: rustfs
-    app.kubernetes.io/part-of: nex-scraper
 spec:
   accessModes:
     - ReadWriteOnce
@@ -21,11 +19,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: rustfs
-  namespace: nex-scraper
   labels:
     app.kubernetes.io/name: rustfs
     app.kubernetes.io/component: storage
-    app.kubernetes.io/part-of: nex-scraper
 spec:
   replicas: 1
   strategy:
@@ -38,7 +34,6 @@ spec:
       labels:
         app.kubernetes.io/name: rustfs
         app.kubernetes.io/component: storage
-        app.kubernetes.io/part-of: nex-scraper
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -75,18 +70,23 @@ spec:
                 secretKeyRef:
                   name: rustfs-credentials
                   key: STORAGE_SECRET_KEY
+          startupProbe:
+            httpGet:
+              path: /health
+              port: s3
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /health
               port: s3
-            initialDelaySeconds: 3
             periodSeconds: 10
             timeoutSeconds: 3
           livenessProbe:
             httpGet:
               path: /health
               port: s3
-            initialDelaySeconds: 20
             periodSeconds: 20
             timeoutSeconds: 3
           securityContext:
@@ -121,10 +121,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: rustfs
-  namespace: nex-scraper
   labels:
     app.kubernetes.io/name: rustfs
-    app.kubernetes.io/part-of: nex-scraper
 spec:
   selector:
     app.kubernetes.io/name: rustfs

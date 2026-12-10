@@ -90,7 +90,7 @@ You can use your cluster's database and Firecrawl via `make forward SERVICE=db` 
 ## Documentation
 
 - [API reference](docs/api.md): auth, scrapes, crawls, uploads, search, Ask, health
-- [Operations](docs/operations.md): configuration, timeouts, storage, data and backups, enabling Chrome
+- [Operations](docs/operations.md): configuration, Kubernetes manifests (kustomize), health checks, timeouts, storage, data and backups, enabling Chrome
 
 ## Roadmap
 

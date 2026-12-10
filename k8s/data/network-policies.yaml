@@ -2,9 +2,6 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: default-deny-ingress
-  namespace: nex-scraper
-  labels:
-    app.kubernetes.io/part-of: nex-scraper
 spec:
   podSelector: {}
   policyTypes: [Ingress]
@@ -13,9 +10,6 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: web-ingress
-  namespace: nex-scraper
-  labels:
-    app.kubernetes.io/part-of: nex-scraper
 spec:
   podSelector:
     matchLabels:
@@ -29,9 +23,6 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: api-ingress
-  namespace: nex-scraper
-  labels:
-    app.kubernetes.io/part-of: nex-scraper
 spec:
   podSelector:
     matchLabels:
@@ -49,9 +40,6 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: postgres-ingress
-  namespace: nex-scraper
-  labels:
-    app.kubernetes.io/part-of: nex-scraper
 spec:
   podSelector:
     matchLabels:
@@ -71,9 +59,6 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: rustfs-ingress
-  namespace: nex-scraper
-  labels:
-    app.kubernetes.io/part-of: nex-scraper
 spec:
   podSelector:
     matchLabels:
