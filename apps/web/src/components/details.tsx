@@ -100,11 +100,6 @@ export function Details({ id }: { id: string }) {
 
   const toolbarLabel = "max-md:sr-only";
   const chatNoun = job?.kind === "crawl" ? "website" : job?.kind === "upload" ? "file" : "page";
-  const reload = (
-    <button type="button" className={btn("secondary", "sm")} onClick={() => setVersion((v) => v + 1)}>
-      Try again
-    </button>
-  );
 
   return (
     <>
@@ -139,16 +134,7 @@ export function Details({ id }: { id: string }) {
       </div>
 
       {(error || loadError) && (
-        <Alert
-          className="mb-6"
-          action={
-            !error && (
-              <button type="button" className={btn("secondary", "sm")} onClick={retryLoad} disabled={loading}>
-                Try again
-              </button>
-            )
-          }
-        >
+        <Alert className="mb-6" onRetry={error ? undefined : retryLoad} retrying={loading}>
           {error || loadError}
         </Alert>
       )}
@@ -279,7 +265,7 @@ export function Details({ id }: { id: string }) {
 
             {contentError && (
               <div className="px-6 pt-5 max-sm:px-4">
-                <Alert action={reload}>{contentError}</Alert>
+                <Alert onRetry={() => setVersion((v) => v + 1)}>{contentError}</Alert>
               </div>
             )}
 
