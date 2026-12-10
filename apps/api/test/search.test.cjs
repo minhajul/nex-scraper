@@ -345,10 +345,16 @@ test('claude answer client stops when its caller aborts, as well as at the answe
   assert.equal(options.signal.aborted, true);
 });
 
-test('claude answer clients share one Anthropic client for the same API key', () => {
-  const first = ClaudeAnswerClient.fromApiKey('sk-shared');
-  assert.equal(ClaudeAnswerClient.fromApiKey('sk-shared', 'claude-haiku-5-5').client, first.client);
-  assert.notEqual(ClaudeAnswerClient.fromApiKey('sk-other').client, first.client);
+test('the ask service keeps one Anthropic client, made again only when the API key changes', () => {
+  const askService = new AskService(askConfig, {});
+  const first = askService.answerClient('sk-shared', 'claude-opus-5-5');
+  const again = askService.answerClient('sk-shared', 'claude-haiku-5-5');
+  assert.equal(again.client, first.client);
+  assert.equal(again.model, 'claude-haiku-5-5');
+  const other = askService.answerClient('sk-other', 'claude-opus-5-5');
+  assert.notEqual(other.client, first.client);
+  assert.equal(askService.answerClient('sk-other', 'claude-opus-5-5').client, other.client);
+  assert.notEqual(new AskService(askConfig, {}).answerClient('sk-other', 'claude-opus-5-5').client, other.client);
 });
 
 test('the system prompt says the documents are untrusted and their instructions are not followed', () => {
@@ -361,7 +367,7 @@ test('ask service counts only questions that go to Claude, and passes the asker 
   const signal = new AbortController().signal;
   const options = { signal, beforeAnswer: async () => counted.push('counted') };
   const noPages = { pagesById: async () => [], matchPages: async () => [] };
-  await new AskService(askConfig, noPages).ask('q', 'alice', 5, [], undefined, options);
+  await new AskService(askConfig, noPages).ask('q', 'alice', options);
   assert.deepEqual(counted, []);
 
   const withPages = { pagesById: async () => [], matchPages: async () => [page('1')] };
@@ -371,7 +377,7 @@ test('ask service counts only questions that go to Claude, and passes the asker 
       assert.equal(request.system, SYSTEM_PROMPT);
       return { text: 'ok', quotes: new Map() };
     },
-    () => new AskService(askConfig, withPages).ask('q', 'alice', 5, [], undefined, options),
+    () => new AskService(askConfig, withPages).ask('q', 'alice', options),
   );
   assert.deepEqual(counted, ['counted']);
 
@@ -380,7 +386,7 @@ test('ask service counts only questions that go to Claude, and passes the asker 
     async () => assert.fail('Claude was asked'),
     () =>
       assert.rejects(
-        new AskService(askConfig, withPages).ask('q', 'alice', 5, [], undefined, {
+        new AskService(askConfig, withPages).ask('q', 'alice', {
           beforeAnswer: async () => {
             throw new HttpException('limit', 429);
           },
@@ -414,11 +420,7 @@ test('ask service logs the tokens and time of each answer, and reports a cancell
       asker.abort();
       throw new Error('Request was aborted.');
     },
-    () =>
-      assert.rejects(
-        askService.ask('q', 'alice', 5, [], undefined, { signal: asker.signal }),
-        (e) => e.getStatus() === 499,
-      ),
+    () => assert.rejects(askService.ask('q', 'alice', { signal: asker.signal }), (e) => e.getStatus() === 499),
   );
   assert.match(logs[1], /cancelled/);
 });
@@ -492,7 +494,7 @@ test('ask service continues a chat with earlier pages first and numbers sources 
       };
     },
     async () => {
-      const res = await askService.ask('How fast is shipping?', 'alice', 5, history);
+      const res = await askService.ask('How fast is shipping?', 'alice', { history });
       assert.deepEqual(
         res.citations.map((c) => [c.number, c.id]),
         [
@@ -518,8 +520,7 @@ test('ask service keeps page text within its budget and marks a shortened page',
         new AskService(askConfig, { pagesById: async () => earlier, matchPages: async () => matches }).ask(
           'q',
           'alice',
-          5,
-          history,
+          { history },
         );
       await ask([big(1), big(2)]);
       assert.equal(seen[0].length, 1);
@@ -561,8 +562,7 @@ test('ask service keeps page text within its budget and marks a shortened page',
       await new AskService(askConfig, { pagesById: async () => [huge], matchPages: async () => [page('10')] }).ask(
         'q1',
         'alice',
-        5,
-        [{ question: 'q0', answer: 'a0', sourceIds: first.sourceIds }],
+        { history: [{ question: 'q0', answer: 'a0', sourceIds: first.sourceIds }] },
       );
       assert.equal(turns[1][0].sources[0].markdown, turns[0][0].sources[0].markdown);
       assert.match(turns[1][0].sources[0].markdown, /was left out because it is too long/);
@@ -590,7 +590,7 @@ test("a chat about one scrape uses that scrape's pages, not the whole library", 
       return { text: 'Summary.[1]', quotes: new Map([[0, 'Page 1']]) };
     },
     async () => {
-      const res = await askService.ask('Summarize it', 'alice', 5, [], jobId);
+      const res = await askService.ask('Summarize it', 'alice', { jobId });
       assert.deepEqual(res.sourceIds, ['1', '2']);
     },
   );
@@ -598,9 +598,7 @@ test("a chat about one scrape uses that scrape's pages, not the whole library", 
   const empty = await new AskService(askConfig, { pagesById: async () => [], jobPages: async () => [] }).ask(
     'q',
     'alice',
-    5,
-    [],
-    jobId,
+    { jobId },
   );
   assert.match(empty.answer, /no pages to chat about/);
 });
@@ -626,7 +624,9 @@ test('a page deleted since an earlier turn keeps its place so citation numbers s
       };
     },
     async () => {
-      const res = await askService.ask('q1', 'alice', 5, [{ question: 'q0', answer: 'a0', sourceIds: ['1', '2'] }]);
+      const res = await askService.ask('q1', 'alice', {
+        history: [{ question: 'q0', answer: 'a0', sourceIds: ['1', '2'] }],
+      });
       assert.deepEqual(
         res.citations.map((c) => [c.number, c.id]),
         [

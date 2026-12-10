@@ -56,11 +56,12 @@ test('a first question starts a chat, saved with its answer in one transaction',
   );
   const res = await service.ask('What is it?\nMore detail', 'alice', { jobId: 'job' });
   assert.equal(res.chatId, 'new-chat');
+  const [[question, owner, { beforeAnswer, ...options }]] = asks;
   assert.deepEqual(
-    asks.map((args) => args.slice(0, 5)),
-    [['What is it?\nMore detail', 'alice', undefined, [], 'job']],
+    [question, owner, options],
+    ['What is it?\nMore detail', 'alice', { topK: undefined, history: [], jobId: 'job', signal: undefined }],
   );
-  assert.equal(typeof asks[0][5].beforeAnswer, 'function');
+  assert.equal(typeof beforeAnswer, 'function');
   assert.deepEqual(
     statements.map(([verb]) => verb),
     ['BEGIN', 'INSERT', 'INSERT', 'COMMIT'],
@@ -95,11 +96,11 @@ test("a follow-up replays the saved turns with the chat's own scope and appends 
   );
   const res = await service.ask('Q3', 'alice', { chatId: 'c1', jobId: 'ignored' });
   assert.equal(res.chatId, 'c1');
-  assert.deepEqual(asks[0][3], [
+  assert.deepEqual(asks[0][2].history, [
     { question: 'Q1', answer: 'A: Q1', sourceIds: ['7'] },
     { question: 'Q2', answer: 'A: Q2', sourceIds: ['7'] },
   ]);
-  assert.equal(asks[0][4], 'job');
+  assert.equal(asks[0][2].jobId, 'job');
   const insert = statements.find(([verb, sql]) => verb === 'INSERT' && sql.includes('chat_turns'));
   assert.deepEqual(insert[2].slice(0, 3), ['c1', 2, 'Q3']);
   assert.ok(statements.some(([verb, sql]) => verb === 'UPDATE' && sql.includes('updated_at')));
@@ -158,7 +159,7 @@ test("a question that goes to Claude counts against the asker's hourly limit", a
   const service = new ChatsService(
     { pool },
     {
-      ask: async (question, _owner, _topK, _history, _jobId, options) => {
+      ask: async (question, _owner, options) => {
         await options.beforeAnswer();
         asked++;
         return answer(question);
@@ -192,7 +193,7 @@ test('a question whose asker disconnected saves nothing', async () => {
   const service = new ChatsService(
     { pool, getJob: async () => ({ id: 'job' }) },
     {
-      ask: async (question, _owner, _topK, _history, _jobId, options) => {
+      ask: async (question, _owner, options) => {
         signals.push(options.signal);
         // The asker leaves just as the answer arrives.
         asker.abort();

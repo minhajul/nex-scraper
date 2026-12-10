@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import type { Answer, AskResponse, ChatSummary, SavedChat } from '@nex/shared';
 import { DatabaseError } from 'pg';
 import { JobsService } from '../scrape/jobs.service';
-import { AskOptions, AskService, askCancelled } from './ask.service';
+import { AskService, askCancelled } from './ask.service';
 import { countAsk } from './ask-limit';
 
 /** A chat holds at most this many questions; the API replays them all with each new one. */
@@ -50,52 +50,47 @@ export class ChatsService {
     ownerId: string,
     options: { chatId?: string; jobId?: string; topK?: number; signal?: AbortSignal } = {},
   ): Promise<AskResponse> {
-    const askOptions: AskOptions = {
-      signal: options.signal,
-      beforeAnswer: () => countAsk(this.jobs.pool, ownerId),
-    };
-    if (!options.chatId) {
-      // A chat about one scrape must be about the owner's own scrape.
-      if (options.jobId && !(await this.jobs.getJob(options.jobId, ownerId))) {
-        throw new NotFoundException('Scrape not found');
-      }
-      const answer = await this.askService.ask(question, ownerId, options.topK, [], options.jobId, askOptions);
-      if (options.signal?.aborted) throw askCancelled();
-      const chatId = await this.transaction(async (query) => {
-        const created = await query(`INSERT INTO chats (owner_id, job_id, title) VALUES ($1, $2, $3) RETURNING id`, [
-          ownerId,
-          options.jobId ?? null,
-          titleFrom(question),
-        ]);
-        const id = created.rows[0].id as string;
-        await this.insertTurn(query, id, 0, answer);
-        return id;
-      });
-      return { ...answer, chatId };
-    }
-
-    const chat = await this.get(ownerId, options.chatId);
-    if (!chat) throw new NotFoundException('Chat not found');
-    if (chat.turns.length >= MAX_CHAT_TURNS) {
+    const chat = options.chatId ? await this.get(ownerId, options.chatId) : undefined;
+    if (chat === null) throw new NotFoundException('Chat not found');
+    if (chat && chat.turns.length >= MAX_CHAT_TURNS) {
       throw new ConflictException(
         `This chat already has ${MAX_CHAT_TURNS} questions. Start a new chat to keep asking.`,
       );
     }
-    const history = chat.turns.map(({ question: q, answer, sourceIds }) => ({ question: q, answer, sourceIds }));
-    const answer = await this.askService.ask(
-      question,
-      ownerId,
-      options.topK,
+    // A follow-up keeps its chat's scope; a new chat about one scrape must be about the owner's own scrape.
+    if (!chat && options.jobId && !(await this.jobs.getJob(options.jobId, ownerId))) {
+      throw new NotFoundException('Scrape not found');
+    }
+    const history = chat?.turns.map(({ question: q, answer, sourceIds }) => ({ question: q, answer, sourceIds })) ?? [];
+    const jobId = chat ? (chat.jobId ?? undefined) : options.jobId;
+
+    const answer = await this.askService.ask(question, ownerId, {
+      topK: options.topK,
       history,
-      chat.jobId ?? undefined,
-      askOptions,
-    );
-    if (options.signal?.aborted) throw askCancelled();
-    await this.transaction(async (query) => {
-      await this.insertTurn(query, chat.id, chat.turns.length, answer);
-      await query(`UPDATE chats SET updated_at = now() WHERE id = $1`, [chat.id]);
+      jobId,
+      signal: options.signal,
+      beforeAnswer: () => countAsk(this.jobs.pool, ownerId),
     });
-    return { ...answer, chatId: chat.id };
+    if (options.signal?.aborted) throw askCancelled();
+
+    if (chat) {
+      await this.transaction(async (query) => {
+        await this.insertTurn(query, chat.id, chat.turns.length, answer);
+        await query(`UPDATE chats SET updated_at = now() WHERE id = $1`, [chat.id]);
+      });
+      return { ...answer, chatId: chat.id };
+    }
+    const chatId = await this.transaction(async (query) => {
+      const created = await query(`INSERT INTO chats (owner_id, job_id, title) VALUES ($1, $2, $3) RETURNING id`, [
+        ownerId,
+        jobId ?? null,
+        titleFrom(question),
+      ]);
+      const id = created.rows[0].id as string;
+      await this.insertTurn(query, id, 0, answer);
+      return id;
+    });
+    return { ...answer, chatId };
   }
 
   async list(ownerId: string, limit = 50, offset = 0): Promise<ChatSummary[]> {

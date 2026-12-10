@@ -64,9 +64,6 @@ export interface Answer {
 
 type MessagesClient = Pick<Anthropic, 'beta'>;
 
-/** One Anthropic client for the process (its connections are reused), made on first use. */
-let shared: { apiKey: string; client: Anthropic } | undefined;
-
 /**
  * Answers questions about whole scraped pages with Claude. Each page is a
  * document with citations enabled, so answers point at exact passages.
@@ -80,11 +77,6 @@ export class ClaudeAnswerClient {
     private readonly client: MessagesClient,
     private readonly model: string = DEFAULT_ANSWER_MODEL,
   ) {}
-
-  static fromApiKey(apiKey: string, model?: string): ClaudeAnswerClient {
-    if (shared?.apiKey !== apiKey) shared = { apiKey, client: new Anthropic({ apiKey, maxRetries: 1 }) };
-    return new ClaudeAnswerClient(shared.client, model);
-  }
 
   async generate({ system, turns, signal }: AnswerRequest): Promise<Answer> {
     const fallback = FALLBACK_MODELS.has(this.model);
