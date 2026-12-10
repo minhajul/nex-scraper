@@ -110,19 +110,21 @@ K8S_MINOR="$(kubectl --context "$CONTEXT" get --raw /version | sed -n 's/.*"mino
 [ "${K8S_MINOR:-0}" -ge 29 ] || die "Kubernetes 1.29 or newer is required (found 1.${K8S_MINOR:-unknown})."
 if [ "$CONTEXT" = minikube ]; then command -v minikube >/dev/null; fi
 if [[ "$CONTEXT" = kind-* ]]; then command -v kind >/dev/null; fi
-# The API and web images are tagged by a hash of their sources, so unchanged code reuses the
-# image and Kubernetes keeps its pods. Outside a Git checkout every run gets a new tag.
+# Images are tagged by a hash of their sources, so unchanged code reuses the image and
+# Kubernetes keeps its pods. Outside a Git checkout every run gets a new tag.
+FIRECRAWL_TAG="${FIRECRAWL_LOCAL_VERSION}"
+if [ "$FIRECRAWL_WITH_CHROME" = true ]; then FIRECRAWL_TAG="${FIRECRAWL_TAG}-chrome"; fi
 if command -v git >/dev/null && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   IMAGE="nex-scraper-api:$(source_hash apps/api)"
   WEB_IMAGE="nex-scraper-web:$(source_hash apps/web)"
+  FIRECRAWL_TAG="${FIRECRAWL_TAG}-$(source_hash apps/firecrawl-local)"
 else
   IMAGE="nex-scraper-api:local-$(date +%s)-$(openssl rand -hex 3)"
   WEB_IMAGE="${IMAGE/nex-scraper-api/nex-scraper-web}"
 fi
-FIRECRAWL_IMAGE="nex-scraper-firecrawl:${FIRECRAWL_LOCAL_VERSION}"
-if [ "$FIRECRAWL_WITH_CHROME" = true ]; then FIRECRAWL_IMAGE="${FIRECRAWL_IMAGE}-chrome"; fi
+FIRECRAWL_IMAGE="nex-scraper-firecrawl:${FIRECRAWL_TAG}"
 # A compressed copy of the compiled Firecrawl image, so clearing Docker's images or build
-# cache doesn't mean compiling it again. The tag names the version and variant.
+# cache doesn't mean compiling it again. The tag names the version, variant and Dockerfile.
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/nex-scraper"
 FIRECRAWL_CACHE="$CACHE_DIR/${FIRECRAWL_IMAGE//:/_}.tar.gz"
 TEMP_DIR="$(mktemp -d)"
