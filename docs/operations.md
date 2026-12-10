@@ -85,7 +85,7 @@ make restart                                   # afterwards, so the API and work
 
 ### Credentials and rotating the Postgres password
 
-Postgres reads `POSTGRES_PASSWORD` only when it initialises an empty volume; after that the password lives in the database. So don't delete `postgres-credentials` to get a new password: `deploy.sh` refuses to generate one while `postgres-data` exists, and explains how to recover. To rotate it, change the database first, then the Secret:
+Postgres reads `POSTGRES_PASSWORD` only when it initialises an empty volume; after that the password lives in the database. So don't delete `postgres-credentials` to get a new password: `deploy.sh` refuses to generate one while `postgres-data` exists (see [A missing postgres-credentials Secret](#a-missing-postgres-credentials-secret)). To rotate it, change the database first, then the Secret:
 
 ```bash
 NEW="$(openssl rand -hex 24)"
@@ -97,6 +97,27 @@ make restart   # the API and worker read the password from the Secret when they 
 Open connections stay valid; between the `ALTER USER` and `make restart`, new API or worker connections fail. `psql` inside the Postgres pod needs no password, so a lost password can be reset the same way.
 
 RustFS reads its keys from `rustfs-credentials` on every start and stores none on its volume. To rotate them, delete the Secret and run `make run`: `deploy.sh` generates new keys and restarts RustFS, the API and the worker together.
+
+#### A missing postgres-credentials Secret
+
+If `postgres-credentials` is missing but the `postgres-data` volume still holds a database, `deploy.sh` stops with an error instead of generating a password: the database accepts only the password it was created with, so a new random one would lock the API and worker out. Recover with one of these, then run `make run` again:
+
+1. If you have the old password, re-create the Secret with it:
+
+   ```bash
+   kubectl -n nex-scraper create secret generic postgres-credentials \
+     --from-literal=POSTGRES_USER=postgres --from-literal=POSTGRES_DB=nex_scraper \
+     --from-literal=POSTGRES_PASSWORD='<old password>'
+   ```
+
+2. Otherwise set a new password. Here the Secret comes first, because the Postgres pod can't start without it: create the Secret as in 1 with a new password, wait until the `postgres` pod is Running, then give the database the same password (`psql` inside the pod needs none) and make the API and worker reconnect:
+
+   ```bash
+   kubectl -n nex-scraper exec deployment/postgres -- psql -U postgres -c "ALTER USER postgres PASSWORD '<new password>'"
+   make restart
+   ```
+
+3. Or start over without the data: `make backup` first if you want a copy, then `make destroy`.
 
 ### Upgrading Postgres
 
