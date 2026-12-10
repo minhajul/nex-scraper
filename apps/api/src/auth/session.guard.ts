@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { AuthService } from "./auth.service";
+import { sessionToken } from "./session-cookie";
 
 export interface User {
   id: string;
@@ -13,21 +14,18 @@ export interface User {
 
 /** A request that passed SessionGuard: `user` is the signed-in account. */
 export interface AuthRequest {
-  headers: { authorization?: string };
+  headers: { cookie?: string };
   user: User;
 }
 
-/** Requires a bearer session token from sign-in; every route it guards acts for that user. */
+/** Requires the session cookie set at sign-in; every route it guards acts for that user. */
 @Injectable()
 export class SessionGuard implements CanActivate {
   constructor(private readonly auth: AuthService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthRequest>();
-    const authorization = request.headers.authorization;
-    const token = authorization?.toLowerCase().startsWith("bearer ")
-      ? authorization.slice(7).trim()
-      : undefined;
+    const token = sessionToken(request.headers.cookie);
     if (!token) throw new UnauthorizedException("Sign in to continue.");
     const user = await this.auth.userForToken(token);
     if (!user)

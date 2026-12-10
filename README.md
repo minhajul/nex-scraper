@@ -75,7 +75,7 @@ cp apps/api/.env.example apps/api/.env          # set DATABASE_URL, FIRECRAWL_AP
 cp apps/web/.env.example apps/web/.env.local
 
 make dev-api      # API on :3001
-make dev          # Next.js on :3000, proxying to :3001
+make dev          # Next.js on :3000, rewriting /api to :3001
 make dev-worker   # scrape worker
 ```
 

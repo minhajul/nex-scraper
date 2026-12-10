@@ -8,6 +8,8 @@ metadata:
 data:
   NODE_ENV: "production"
   PORT: "3000"
+  # Set to "true" when the app is served over HTTPS, so the session cookie is Secure.
+  COOKIE_SECURE: "false"
   # Uploaded files are stored in RustFS (k8s/rustfs.yaml).
   STORAGE_ENDPOINT: "http://rustfs.nex-scraper.svc.cluster.local:9000"
   STORAGE_BUCKET: "nex-uploads"

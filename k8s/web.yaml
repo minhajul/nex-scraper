@@ -31,8 +31,6 @@ spec:
           env:
             - name: API_URL
               value: http://nestjs-api:3000
-            - name: COOKIE_SECURE
-              value: "false"
           startupProbe:
             httpGet:
               path: /healthz

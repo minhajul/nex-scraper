@@ -49,6 +49,8 @@ export interface ApiEnv {
   NODE_ENV: string;
   PORT: number;
   DATABASE_URL: string;
+  /** Mark the session cookie Secure; set it when the app is served over HTTPS. */
+  COOKIE_SECURE: boolean;
 }
 
 export function validateApiEnv(config: Record<string, unknown>): Record<string, unknown> {
@@ -62,6 +64,7 @@ export function validateApiEnv(config: Record<string, unknown>): Record<string, 
     NODE_ENV: (config.NODE_ENV as string) ?? 'development',
     PORT: port,
     DATABASE_URL: requirePostgresUrl(config, 'DATABASE_URL'),
+    COOKIE_SECURE: optionalString(config, 'COOKIE_SECURE') === 'true',
   };
   return { ...config, ...env };
 }
