@@ -196,6 +196,13 @@ restore: cluster-guard
 	printf '==> Restored. Run make restart so the API and worker reconnect to the restored data.\n'
 
 destroy: cluster-guard
+	@if [ '$(CONFIRM)' != yes ]; then \
+	  printf 'This deletes namespace "%s" on context "%s": every pod, secret and both volumes,\n' '$(NAMESPACE)' '$(CONTEXT)'; \
+	  printf 'postgres-data (accounts, scrapes, chats) and rustfs-data (uploads). It cannot be undone.\n'; \
+	  printf 'Run make backup first to keep a copy.\nType the namespace name to confirm: '; \
+	  answer=; read -r answer || true; \
+	  [ "$$answer" = '$(NAMESPACE)' ] || { printf 'Aborted; nothing was deleted.\n' >&2; exit 1; }; \
+	fi
 	@printf '==> Tearing down Kubernetes namespace "%s" and all associated resources...\n' "$(NAMESPACE)"
 	$(KUBECTL) delete namespace $(NAMESPACE) --ignore-not-found=true
 	@printf '==> Namespace "%s" and all resources (pods, volumes, secrets) destroyed.\n' "$(NAMESPACE)"
