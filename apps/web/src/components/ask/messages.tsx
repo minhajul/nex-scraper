@@ -1,7 +1,7 @@
 "use client";
 import type { Answer, SearchResponse } from "@nex/shared";
 import Link from "next/link";
-import { type ReactNode, useState } from "react";
+import { memo, type ReactNode, useMemo, useState } from "react";
 import { Icon } from "../icon";
 import { btn, link, resultCard, statusPill } from "../ui";
 import { CitationBadge, Markdown } from "./markdown";
@@ -27,8 +27,12 @@ export function AssistantShell({ children }: { children: ReactNode }) {
   );
 }
 
-export function AssistantMessage({ turn }: { turn: Answer }) {
+/** Memoized: the chat re-renders on every keystroke, and a turn is never changed once shown
+ * (Chat only appends turns), so its Markdown is parsed once. */
+export const AssistantMessage = memo(function AssistantMessage({ turn }: { turn: Answer }) {
   const [copied, setCopied] = useState(false);
+  // With a single source, the chip below says it; a badge on every sentence is noise.
+  const showMarkers = useMemo(() => new Set(turn.answer.match(/\[\d+\]/g) ?? []).size > 1, [turn.answer]);
   async function copy() {
     await navigator.clipboard.writeText(turn.answer);
     setCopied(true);
@@ -38,8 +42,7 @@ export function AssistantMessage({ turn }: { turn: Answer }) {
     <AssistantShell>
       <div className="group">
         <div className="rounded-2xl rounded-tl-md bg-white px-4 py-3 shadow-soft ring-1 ring-slate-200/80">
-          {/* With a single source, the chip below says it; a badge on every sentence is noise. */}
-          <Markdown text={turn.answer} showMarkers={new Set(turn.answer.match(/\[\d+\]/g) ?? []).size > 1} />
+          <Markdown text={turn.answer} showMarkers={showMarkers} />
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           {turn.citations.map((c) => (
@@ -83,7 +86,7 @@ export function AssistantMessage({ turn }: { turn: Answer }) {
       </div>
     </AssistantShell>
   );
-}
+});
 
 /** A page's web address as a link; an uploaded file's name as plain text. */
 function SourceLink({ url, className }: { url: string; className: string }) {
