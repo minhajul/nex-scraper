@@ -38,6 +38,9 @@ spec:
         app.kubernetes.io/component: api-gateway
         app.kubernetes.io/part-of: nex-scraper
     spec:
+      # An Ask answer can take up to 180s; on SIGTERM the API stops taking requests and
+      # finishes the ones in flight (main.ts), so a rollout doesn't cut answers off.
+      terminationGracePeriodSeconds: 200
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -49,6 +52,12 @@ spec:
         - name: nestjs-api
           image: ghcr.io/your-org/nex-scraper-api:0.1.0
           imagePullPolicy: IfNotPresent
+          lifecycle:
+            # Keeps serving while the pod is taken out of the Service, so no new request
+            # reaches it after it stops listening.
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           ports:
             - name: http
               containerPort: 3000

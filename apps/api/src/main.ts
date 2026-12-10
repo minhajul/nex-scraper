@@ -3,15 +3,16 @@ import multipart from '@fastify/multipart';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule } from './app.module';
 import { isSameOrigin, readCookieSecure } from './auth/session-cookie';
+import { DrainingFastifyAdapter } from './draining-adapter';
 
 async function bootstrap(): Promise<void> {
   // 8 MiB: an Ask chat sends up to 10 earlier answers back (100k characters each, up to 3 bytes per character).
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    new FastifyAdapter({ bodyLimit: 8 * 1024 * 1024 }),
+    new DrainingFastifyAdapter({ bodyLimit: 8 * 1024 * 1024 }),
   );
   // File uploads (POST /api/uploads); per-file and per-request limits are set where files are read.
   await app.register(multipart);
@@ -24,6 +25,7 @@ async function bootstrap(): Promise<void> {
     }),
   );
 
+  // On SIGTERM, requests in flight finish before the database is closed (see DrainingFastifyAdapter).
   app.enableShutdownHooks();
 
   const config = app.get(ConfigService);

@@ -47,6 +47,7 @@ Settings live in `apps/api/src/jobs/policy.ts`.
 - Each user may have 20 jobs queued or running (`MAX_ACTIVE_JOBS_PER_USER`); more get `429`. Two requests at the same moment can overshoot it by a job or two.
 - A reaper runs every 60s and finds running jobs that have not reported for over 210s (their worker restarted or crashed). A job on its first attempt goes back to the queue, keeping its place, with its progress reset, and reruns from the start; one interrupted on its second attempt fails, so a job that keeps crashing the worker stops. A run that was requeued can no longer write to its job, and pages are only saved when a job completes, so a rerun never mixes in the cut run's pages. Progress updates keep active crawls from looking stale.
 - Shutdown drains for up to 150s within a 180s grace period; the Firecrawl sidecar stops after the worker. Firecrawl Local keeps crawls in memory, so a pod restart ends an active crawl; the reaper then requeues it and it reruns from the start.
+- The API, on shutdown, first pauses 5s (`preStop`) so the Service stops routing to it, then stops taking requests and finishes those in flight, such as an Ask (up to 180s), before it closes the database; its grace period is 200s.
 - Startup creates the schema under an advisory lock.
 - Markdown, completion and searchable pages are saved in one transaction, so a job is never completed without its content.
 
